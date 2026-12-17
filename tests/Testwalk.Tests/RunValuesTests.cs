@@ -10,13 +10,13 @@ public sealed class RunValuesTests
     {
         var values = new RunValues([]);
         values.Provide(TestService.Serve, new Dictionary<string, string> { ["app.port"] = "4000" },
-            new Dictionary<string, string> { ["WORKTRACK_TEST_APP_URL"] = "http://127.0.0.1:4000" });
+            new Dictionary<string, string> { ["TESTWALK_TEST_APP_URL"] = "http://127.0.0.1:4000" });
 
         Assert.Equal("4000", values.Placeholders("/r")["app.port"]);
         Assert.Equal("/r", values.Placeholders("/r")["reports"]);
         Assert.False(values.Placeholders(null).ContainsKey("reports"));
         Assert.Empty(values.Variables([]));
-        Assert.Equal("http://127.0.0.1:4000", values.Variables([TestService.Serve])["WORKTRACK_TEST_APP_URL"]);
+        Assert.Equal("http://127.0.0.1:4000", values.Variables([TestService.Serve])["TESTWALK_TEST_APP_URL"]);
         Assert.True(values.Provides(TestService.Serve));
         Assert.False(values.Provides(TestService.Postgres));
     }

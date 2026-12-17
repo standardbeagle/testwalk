@@ -91,4 +91,4 @@ tier "models" {
 ```
 
 The `gen` node regenerates the scenarios on every run, so they never drift from the model. `serve` starts the
-app on a free port; the driver finds it in `WORKTRACK_TEST_APP_URL`.
+app on a free port; the driver finds it in `TESTWALK_TEST_APP_URL`.

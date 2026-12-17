@@ -1,5 +1,5 @@
-// Worktrack.Testing {{worktrack-version}} sha256:{{content-sha256}}: written by `worktrack test init dotnet`; refresh it with init, never edit it.
-namespace Worktrack.Testing;
+// Testwalk.Testing {{testwalk-version}} sha256:{{content-sha256}}: written by `testwalk init dotnet`; refresh it with init, never edit it.
+namespace Testwalk.Testing;
 
 /// <summary>Clients for the warm server, every request timed into a route record.</summary>
 public static class AppClient
@@ -12,7 +12,7 @@ public static class AppClient
         new(() => new RouteTimer(new SocketsHttpHandler { UseCookies = false, AllowAutoRedirect = false }));
 
     /// <summary>
-    /// A new <see cref="HttpClient"/> on <c>WORKTRACK_TEST_APP_URL</c> through the shared
+    /// A new <see cref="HttpClient"/> on <c>TESTWALK_TEST_APP_URL</c> through the shared
     /// <see cref="RouteTimer"/>. Its headers and its cookies are its own (set a bearer per test; a
     /// session cookie the app sets is sent by this client only). A redirect is answered as it came:
     /// the test follows its <c>Location</c>. Disposing it leaves the shared handler open.

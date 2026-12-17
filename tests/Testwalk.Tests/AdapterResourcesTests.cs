@@ -5,7 +5,7 @@ namespace Testwalk.Tests;
 
 /// <summary>
 /// The test adapters ship inside the `worktrack` executable for `worktrack test init` to write into a
-/// project (the .NET one as the Worktrack.Testing project, the TypeScript one as worktrack-testing).
+/// project (the .NET one as the Testwalk.Testing project, the TypeScript one as testwalk-testing).
 /// </summary>
 [Trait("Tier", "Unit")]
 public sealed class AdapterResourcesTests
@@ -27,7 +27,7 @@ public sealed class AdapterResourcesTests
             .Order(StringComparer.Ordinal);
 
         Assert.Equal(tracked, embedded);
-        Assert.Contains(ResourcePrefix + "dotnet/Worktrack.Testing.csproj", embedded);
+        Assert.Contains(ResourcePrefix + "dotnet/Testwalk.Testing.csproj", embedded);
         Assert.Contains(ResourcePrefix + "ts/index.ts", embedded);
     }
 

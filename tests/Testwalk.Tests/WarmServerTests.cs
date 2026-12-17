@@ -80,7 +80,7 @@ public sealed class WarmServerTests
         using var ground = Ground("ok",
             RunnerGround.Tier("unit") + RunnerGround.Tier("api", NeedsServe) + RunnerGround.Tier("e2e", NeedsServe) + RunnerGround.Tier("lint"));
         foreach (var tier in new[] { "unit", "api", "e2e", "lint" }) ground.Cases(tier, $"{tier}1 passed 0.01");
-        const string seen = "if kill -0 \"$(cat server-pid.txt)\" 2>/dev/null; then echo up; else echo down; fi > \"server-$WORKTRACK_TEST_TIER.txt\"\n";
+        const string seen = "if kill -0 \"$(cat server-pid.txt)\" 2>/dev/null; then echo up; else echo down; fi > \"server-$TESTWALK_TEST_TIER.txt\"\n";
         foreach (var tier in new[] { "api", "e2e", "lint" }) ground.Write($"then-{tier}.sh", seen);
 
         var output = await ground.Run(TimeProvider.System);

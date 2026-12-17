@@ -154,12 +154,12 @@ public sealed class RunPostgres(HostService service, PostgresPlan plan, string r
         };
         var variables = new Dictionary<string, string>(StringComparer.Ordinal)
         {
-            ["WORKTRACK_TEST_PG_HOST"] = HostService.Host,
-            ["WORKTRACK_TEST_PG_PORT"] = port,
-            ["WORKTRACK_TEST_PG_DATABASE"] = database,
-            ["WORKTRACK_TEST_PG_OWNER_USER"] = owner.User,
-            ["WORKTRACK_TEST_PG_OWNER_PASSWORD"] = owner.Password,
-            ["WORKTRACK_TEST_PG_OWNER_URL"] = ownerUrl,
+            ["TESTWALK_TEST_PG_HOST"] = HostService.Host,
+            ["TESTWALK_TEST_PG_PORT"] = port,
+            ["TESTWALK_TEST_PG_DATABASE"] = database,
+            ["TESTWALK_TEST_PG_OWNER_USER"] = owner.User,
+            ["TESTWALK_TEST_PG_OWNER_PASSWORD"] = owner.Password,
+            ["TESTWALK_TEST_PG_OWNER_URL"] = ownerUrl,
         };
         if (app is not null)
         {
@@ -167,9 +167,9 @@ public sealed class RunPostgres(HostService service, PostgresPlan plan, string r
             placeholders["pg.app_password"] = app.Password;
             var appUrl = PostgresAdmin.Url(service, database, app.User, app.Password);
             placeholders["pg.app_url"] = appUrl;
-            variables["WORKTRACK_TEST_PG_APP_USER"] = app.User;
-            variables["WORKTRACK_TEST_PG_APP_PASSWORD"] = app.Password;
-            variables["WORKTRACK_TEST_PG_APP_URL"] = appUrl;
+            variables["TESTWALK_TEST_PG_APP_USER"] = app.User;
+            variables["TESTWALK_TEST_PG_APP_PASSWORD"] = app.Password;
+            variables["TESTWALK_TEST_PG_APP_URL"] = appUrl;
         }
         return (placeholders, variables);
     }

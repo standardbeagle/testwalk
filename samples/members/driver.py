@@ -4,7 +4,7 @@ Each action function is one arrow of the model: it makes the call a person's cli
 reads the member back and names the model state it is in. That is all this file holds; statewalk_io.py is the
 JSON-lines loop that calls it, the same for every adapter.
 
-The app's URL comes from WORKTRACK_TEST_APP_URL, which testwalk sets when it starts the app (the `serve` node in
+The app's URL comes from TESTWALK_TEST_APP_URL, which testwalk sets when it starts the app (the `serve` node in
 testwalk.kdl), or from MEMBERS_URL.
 """
 import json
@@ -14,7 +14,7 @@ import urllib.request
 
 import statewalk_io
 
-URL = os.environ.get("WORKTRACK_TEST_APP_URL") or os.environ.get("MEMBERS_URL", "http://127.0.0.1:8080")
+URL = os.environ.get("TESTWALK_TEST_APP_URL") or os.environ.get("MEMBERS_URL", "http://127.0.0.1:8080")
 
 
 def call(method, path, role="", body=None):

@@ -45,7 +45,7 @@ public sealed class ServiceReapSmokeTests
             new Dictionary<string, string> { ["HOME"] = ground.Home, [TestRun.ReportsVariable] = ground.Caller }, ground.Repo);
         var exited = runner.Exited(deadline.Token);
         var held = await ground.UntilHeld("both", exited.ContinueWith(t => new RunnerOutput(t.Result, "", runner.Tail()), TaskScheduler.Default));
-        var run = held.Env["WORKTRACK_TEST_RUN"];
+        var run = held.Env["TESTWALK_TEST_RUN"];
 
         runner.SignalAlone(ProcFs.SigKill);
         await exited;

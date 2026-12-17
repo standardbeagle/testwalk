@@ -44,7 +44,10 @@ public sealed record HostServiceImage(
     public ImmutableArray<string> CreateOptions => Kind == HostServiceKind.Keycloak ? KeycloakJvm : [];
 
     /// <summary>The label naming what a container was made with; one made otherwise is made again by <c>up</c>.</summary>
-    public const string ConfigLabel = "worktrack.service-config";
+    public const string ConfigLabel = "testwalk.service-config";
+
+    /// <summary>The label's name on a container made under testwalk's earlier name.</summary>
+    public const string EarlierConfigLabel = "worktrack.service-config";
 
     /// <summary>A digest of everything a container is made with but cannot change in place.</summary>
     public string ConfigDigest => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(
@@ -107,16 +110,19 @@ public sealed record HostServiceImage(
 /// container and never recreates one, waits for docker's health check, and proves the admin
 /// credentials by a status code. A container it makes has no restart policy, and one it keeps loses
 /// its policy: the host's services stop when nothing uses them (an idle stopper outside testwalk) and start
-/// on demand (<see cref="StartStoppedAsync"/>, which <c>worktrack test</c> runs before its builds). <c>status</c> prints each recorded service's container, port and
+/// on demand (<see cref="StartStoppedAsync"/>, which <c>testwalk</c> runs before its builds). <c>status</c> prints each recorded service's container, port and
 /// health. Neither prints a password. The host's services belong to no run and carry no
 /// <see cref="TmanRunLabel"/>; throwaway ones under <see cref="PrefixVariable"/> carry the making run's.
 /// </summary>
 public static partial class ServicesCommand
 {
-    /// <summary>A test may name the containers it makes apart from the host's own (<c>worktrack2-test-</c>).</summary>
-    public const string PrefixVariable = "WORKTRACK_TEST_SERVICES_PREFIX";
+    /// <summary>A test may name the containers it makes apart from the host's own (<c>testwalk-test-</c>).</summary>
+    public const string PrefixVariable = "TESTWALK_TEST_SERVICES_PREFIX";
 
-    public const string DefaultPrefix = "worktrack2-test-";
+    public const string DefaultPrefix = "testwalk-test-";
+
+    /// <summary>The host's own containers made under testwalk's earlier name, which its services file goes on naming.</summary>
+    public const string EarlierDefaultPrefix = "worktrack2-test-";
 
     public const string UpCommand = "testwalk services up";
 
@@ -215,13 +221,13 @@ public static partial class ServicesCommand
     private static async Task<int> UpHeldAsync(Func<string, string?> environment, string workingDirectory, string file,
         TextWriter stdout, TextWriter stderr, CancellationToken ct)
     {
-        var prefix = environment(PrefixVariable) is { Length: > 0 } p ? p : DefaultPrefix;
+        var prefix = Runs.EarlierNames.Read(environment, PrefixVariable) ?? DefaultPrefix;
         if (!ContainerName().IsMatch(prefix))
             return await FailAsync(stderr, CheckExitCodes.Usage, $"{PrefixVariable} '{prefix}' is not a container name prefix (lower case, digits, '.', '_', '-')");
         // The host's own services outlive every run by design and belong to none. Throwaway ones
         // (a test's, under its own prefix) are the making run's: tman removes them once that run is
         // gone, even when the test died before its fixture's end removed them.
-        string[] owner = prefix == DefaultPrefix ? [] : ["--label", TmanRunLabel.For(environment("TMAN_RUN_ID"))];
+        string[] owner = prefix is DefaultPrefix or EarlierDefaultPrefix ? [] : ["--label", TmanRunLabel.For(environment("TMAN_RUN_ID"))];
 
         ImmutableArray<(HostServiceKind Kind, string Major)> wanted;
         var plan = ModuleMap.PathIn(workingDirectory);
@@ -282,8 +288,10 @@ public static partial class ServicesCommand
                 // A container made with settings this build changed (its JVM's environment) cannot take them in place: it
                 // is made again on the port and admin password its entry keeps, and its runs' realms go with it. Only an
                 // image with such settings is judged, so a Postgres, which has none, is never made again for a label.
-                if (exists && service is not null && !image.CreateOptions.IsEmpty && (await docker.RunAsync(["container", "inspect", "-f",
-                        $"{{{{index .Config.Labels \"{HostServiceImage.ConfigLabel}\"}}}}", container], null, ct)).Trim() != image.ConfigDigest)
+                // A container made under testwalk's earlier name carries the label's earlier name: either one says it.
+                if (exists && service is not null && !image.CreateOptions.IsEmpty && !(await docker.RunAsync(["container", "inspect", "-f",
+                        $"{{{{index .Config.Labels \"{HostServiceImage.ConfigLabel}\"}}}}|{{{{index .Config.Labels \"{HostServiceImage.EarlierConfigLabel}\"}}}}", container], null, ct))
+                        .Trim().Split('|').Contains(image.ConfigDigest))
                 {
                     await docker.RunAsync(["rm", "-f", container], null, ct);
                     await stderr.WriteLineAsync($"testwalk: {container} was made with other settings; making it again");
@@ -305,6 +313,11 @@ public static partial class ServicesCommand
             {
                 HostServicesFile.Write(file, [.. recorded, .. added]);
                 await stderr.WriteLineAsync($"testwalk: wrote {file} (mode 0600) for {string.Join(", ", added.Select(s => s.Name))}");
+                // Until every reader uses testwalk's names, a host whose services file has its earlier name keeps one set in both.
+                if (Path.GetDirectoryName(Path.GetDirectoryName(file)) is { } config
+                    && Path.Combine(config, Runs.EarlierNames.EarlierDirectory, Path.GetFileName(file)) is var earlier
+                    && earlier != file && File.Exists(earlier))
+                    HostServicesFile.Write(earlier, [.. recorded, .. added]);
             }
 
             foreach (var (image, service, exists) in services)
