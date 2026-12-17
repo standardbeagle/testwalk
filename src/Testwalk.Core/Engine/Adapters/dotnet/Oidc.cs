@@ -1,9 +1,9 @@
-// Worktrack.Testing {{worktrack-version}} sha256:{{content-sha256}}: written by `worktrack test init dotnet`; refresh it with init, never edit it.
+// Testwalk.Testing {{testwalk-version}} sha256:{{content-sha256}}: written by `testwalk init dotnet`; refresh it with init, never edit it.
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Text.Json;
 
-namespace Worktrack.Testing;
+namespace Testwalk.Testing;
 
 /// <summary>Access tokens for the run's realm users, from the run's confidential client.</summary>
 public static class Oidc
@@ -14,7 +14,7 @@ public static class Oidc
     private static readonly ConcurrentDictionary<string, Lazy<Task<Token>>> Tokens = new(StringComparer.Ordinal);
 
     /// <summary>
-    /// An access token for <paramref name="user"/> (a key of <c>WORKTRACK_TEST_OIDC_USERS</c>), by a
+    /// An access token for <paramref name="user"/> (a key of <c>TESTWALK_TEST_OIDC_USERS</c>), by a
     /// direct grant at the issuer's token endpoint. One request per user serves every test until
     /// half its lifetime is gone; then the next caller fetches a new one. A failed request is not
     /// cached: it throws to its callers and the next call asks again.
@@ -53,7 +53,7 @@ public static class Oidc
         var users = TestServices.OidcUsers;
         if (!users.TryGetValue(user, out var account))
             throw new InvalidOperationException(
-                $"no user '{user}' in WORKTRACK_TEST_OIDC_USERS; it names {string.Join(", ", users.Keys)}");
+                $"no user '{user}' in TESTWALK_TEST_OIDC_USERS; it names {string.Join(", ", users.Keys)}");
         var endpoint = new Uri(TestServices.OidcIssuer.TrimEnd('/') + "/protocol/openid-connect/token");
         var form = new FormUrlEncodedContent(new Dictionary<string, string>
         {

@@ -4,7 +4,7 @@ using Testwalk.Reports;
 namespace Testwalk.Engine;
 
 /// <summary>
-/// <c>worktrack test [--tier &lt;name&gt;,...] [--select &lt;item&gt;...]</c> runs the repository's tiers
+/// <c>testwalk [--tier &lt;name&gt;,...] [--select &lt;item&gt;...]</c> runs the repository's tiers
 /// (<see cref="TestRunner"/>); <c>testwalk reap</c> only tears down what dead runs left;
 /// <c>testwalk init dotnet|ts</c> writes an adapter (<see cref="TestAdapters"/>). The
 /// exit and the stdout JSON are a check's (<see cref="CheckExitCodes"/>); the runner's lines, usage
@@ -37,7 +37,7 @@ public static class TestCommand
             return await Drivers.Builtin.DriverHost.ServeAsync(builtin, Console.In, stdout, stderr, ct);
         }
         if (environment("HOME") is not { Length: > 0 } home)
-            return await UsageAsync(stderr, "HOME is not set; the run's ledger lives under ~/.local/state/worktrack2/test-runs");
+            return await UsageAsync(stderr, "HOME is not set; the run's ledger lives under ~/.local/state/testwalk/test-runs");
         var ledgers = RunLedger.DirectoryUnder(home);
         var servicesFile = HostServicesFile.PathUnder(home);
 
@@ -208,7 +208,7 @@ public static class TestCommand
         }
 
         await ReapAsync(ledgers, services, time, stderr);
-        var reports = environment(TestRun.ReportsVariable) is { Length: > 0 } caller ? caller : null;
+        var reports = Runs.EarlierNames.Read(environment, TestRun.ReportsVariable);
         // The admin passwords are the host's, not the run's, but no output of the run may carry them either.
         ImmutableArray<RunSecret> held = [.. services.Select(s => new RunSecret($"{s.Name} admin password", s.AdminPassword))];
         var key = await Scheduling.ChangeContext.RepositoryKeyAsync(workingDirectory, ct);
@@ -238,7 +238,7 @@ public static class TestCommand
     private static async Task<bool> ReapAsync(string ledgers, ImmutableArray<HostService> services, TimeProvider time, TextWriter stderr)
     {
         var clean = true;
-        foreach (var reaped in await LedgerReaper.ReapDeadAsync(ledgers, services))
+        foreach (var reaped in (await LedgerReaper.ReapDeadAsync(ledgers, services)).AddRange(await LedgerReaper.ReapDeadAsync(EarlierLedgers(ledgers), services)))
         {
             if (reaped.Unreadable is { } why)
             {
@@ -254,7 +254,7 @@ public static class TestCommand
             else
                 await stderr.WriteLineAsync($"testwalk: reaped run {reaped.Run}, whose runner is gone");
         }
-        foreach (var realm in await RunRealmSweep.SweepAsync(ledgers, services, time.GetUtcNow(), CancellationToken.None))
+        foreach (var realm in await RunRealmSweep.SweepAsync(ledgers, services, time.GetUtcNow(), CancellationToken.None, earlierLedgers: EarlierLedgers(ledgers)))
         {
             if (realm.Failure is { } why)
             {
@@ -266,6 +266,10 @@ public static class TestCommand
         }
         return clean;
     }
+
+    // The ledgers' directory under testwalk's earlier name, beside ledgers: ~/.local/state/<name>/test-runs.
+    private static string EarlierLedgers(string ledgers) =>
+        Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(ledgers)!)!, Runs.EarlierNames.EarlierDirectory, Path.GetFileName(ledgers));
 
     private static async Task<int> UsageAsync(TextWriter stderr, string message)
     {

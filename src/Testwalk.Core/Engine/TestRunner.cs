@@ -15,7 +15,7 @@ namespace Testwalk.Engine;
 /// <summary>
 /// What one run is asked to do: the plan, the tiers chosen from it in file order, the command
 /// line's selection (empty for none), the repository it runs in, the ledger directory, the
-/// caller's reports directory (<c>WORKTRACK_TEST_REPORTS</c>), if any, the secrets the run
+/// caller's reports directory (<c>TESTWALK_TEST_REPORTS</c>), if any, the secrets the run
 /// holds before it starts (a host service's admin credentials), which the credentials scan looks
 /// for beside those the run makes, this host's test services (its services file), on which the
 /// run makes its database and realm, and the host's browser store
@@ -46,7 +46,7 @@ public sealed record BuildVerdict(PlanCommand Build, TimeSpan Wall, int ExitCode
 public sealed record SetupVerdict(string Step, string Detail, TimeSpan Wall, CheckResult Result);
 
 /// <summary>
-/// One run of <c>worktrack test</c>: ledger first, then the builds once each, then the tiers in
+/// One run of <c>testwalk</c>: ledger first, then the builds once each, then the tiers in
 /// order, each with a fresh reports directory outside the worktree and the env contract, judged
 /// from its reports; the first tier that does not pass (a vacuous one aside) ends the tiers. A
 /// Playwright project's browser is installed, when the host's store lacks it, before the first
@@ -57,8 +57,8 @@ public sealed record SetupVerdict(string Step, string Detail, TimeSpan Wall, Che
 /// </summary>
 public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure pressure)
 {
-    public const string TierVariable = "WORKTRACK_TEST_TIER";
-    public const string RoutesVariable = "WORKTRACK_TEST_ROUTES";
+    public const string TierVariable = "TESTWALK_TEST_TIER";
+    public const string RoutesVariable = "TESTWALK_TEST_ROUTES";
 
     // Where a re-measured tier's first measure is kept in the run's directory; a tier's name holds no dot.
     private const string FirstMeasureSuffix = ".first-measure";
@@ -88,7 +88,7 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
         using var orphans = OrphanReaper.Arm();
         var run = Ulid.NewUlid().ToString().ToLowerInvariant();
         var ledger = RunLedger.Open(request.LedgerDirectory, run, request.Repo);
-        var runDirectory = Path.Combine(Path.GetTempPath(), $"worktrack-test-{run}");
+        var runDirectory = Path.Combine(Path.GetTempPath(), $"testwalk-test-{run}");
         var builds = new List<BuildVerdict>();
         var setup = new List<SetupVerdict>();
         var tiers = new List<TierVerdict>();

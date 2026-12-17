@@ -168,7 +168,7 @@ public sealed class TierJudgeTests
         var tier = Tier("  route-p95 \"100ms\"\n");
 
         var finding = Assert.Single(Assert.IsType<CheckResult.Fail>(Judge(tier, Cases(1, 0.1))).Findings);
-        Assert.Contains("declares route-p95 but its tests wrote no route record to WORKTRACK_TEST_ROUTES", finding.Message);
+        Assert.Contains("declares route-p95 but its tests wrote no route record to TESTWALK_TEST_ROUTES", finding.Message);
         Assert.IsType<CheckResult.Pass>(Judge(tier, Cases(1, 0.1), selection: TierSelection.Selected));
     }
 

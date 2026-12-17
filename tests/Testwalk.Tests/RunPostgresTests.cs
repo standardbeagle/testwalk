@@ -33,7 +33,7 @@ public static partial class PostgresGround
     private const string Migrate = """
         echo ran >> migrations-ran.txt
         for file in migrations/*.sql; do
-          psql -q -X -v ON_ERROR_STOP=1 -d "$WORKTRACK_TEST_PG_OWNER_URL" -f "$file" || exit 1
+          psql -q -X -v ON_ERROR_STOP=1 -d "$TESTWALK_TEST_PG_OWNER_URL" -f "$file" || exit 1
         done
         """;
 
@@ -139,8 +139,8 @@ public sealed class HeldPostgresRuns : IAsyncLifetime
     }
 
     public NpgsqlDataSource Login(Dictionary<string, string> env, string role, string? database = null) =>
-        PostgresAdmin.DataSource(Postgres, database ?? env["WORKTRACK_TEST_PG_DATABASE"],
-            env[$"WORKTRACK_TEST_PG_{role}_USER"], env[$"WORKTRACK_TEST_PG_{role}_PASSWORD"]);
+        PostgresAdmin.DataSource(Postgres, database ?? env["TESTWALK_TEST_PG_DATABASE"],
+            env[$"TESTWALK_TEST_PG_{role}_USER"], env[$"TESTWALK_TEST_PG_{role}_PASSWORD"]);
 
     public async Task DisposeAsync()
     {
@@ -180,11 +180,11 @@ public sealed class RunPostgresTests(HeldPostgresRuns runs) : IClassFixture<Held
     [Fact]
     public void The_env_contract_and_the_placeholders_name_the_run_s_database_and_roles()
     {
-        var run = Env["WORKTRACK_TEST_RUN"];
-        Assert.Equal($"wtt_{run}", Env["WORKTRACK_TEST_PG_DATABASE"]);
-        Assert.Equal($"wtt_{run}_owner", Env["WORKTRACK_TEST_PG_OWNER_USER"]);
-        Assert.Equal($"wtt_{run}_app", Env["WORKTRACK_TEST_PG_APP_USER"]);
-        Assert.Equal([Env["WORKTRACK_TEST_PG_DATABASE"], Env["WORKTRACK_TEST_PG_OWNER_USER"]], runs.A.Argv("db"));
+        var run = Env["TESTWALK_TEST_RUN"];
+        Assert.Equal($"wtt_{run}", Env["TESTWALK_TEST_PG_DATABASE"]);
+        Assert.Equal($"wtt_{run}_owner", Env["TESTWALK_TEST_PG_OWNER_USER"]);
+        Assert.Equal($"wtt_{run}_app", Env["TESTWALK_TEST_PG_APP_USER"]);
+        Assert.Equal([Env["TESTWALK_TEST_PG_DATABASE"], Env["TESTWALK_TEST_PG_OWNER_USER"]], runs.A.Argv("db"));
     }
 
     // Npgsql reads no postgres:// URI, so the URL is taken apart as a URI reader would.
@@ -193,15 +193,15 @@ public sealed class RunPostgresTests(HeldPostgresRuns runs) : IClassFixture<Held
     [InlineData("OWNER")]
     public async Task The_urls_in_the_env_contract_log_in_as_the_run_s_roles_on_its_database(string role)
     {
-        var url = new Uri(Env[$"WORKTRACK_TEST_PG_{role}_URL"]);
+        var url = new Uri(Env[$"TESTWALK_TEST_PG_{role}_URL"]);
         var credentials = url.UserInfo.Split(':');
         await using var source = PostgresAdmin.DataSource(runs.Postgres with { Port = url.Port }, Uri.UnescapeDataString(url.AbsolutePath[1..]),
             Uri.UnescapeDataString(credentials[0]), Uri.UnescapeDataString(credentials[1]));
 
         Assert.Equal("postgres", url.Scheme);
         Assert.Equal(HostService.Host, url.Host);
-        Assert.Equal(Env[$"WORKTRACK_TEST_PG_{role}_USER"], await PostgresGround.Scalar(source, "select session_user"));
-        Assert.Equal(Env["WORKTRACK_TEST_PG_DATABASE"], await PostgresGround.Scalar(source, "select current_database()"));
+        Assert.Equal(Env[$"TESTWALK_TEST_PG_{role}_USER"], await PostgresGround.Scalar(source, "select session_user"));
+        Assert.Equal(Env["TESTWALK_TEST_PG_DATABASE"], await PostgresGround.Scalar(source, "select current_database()"));
     }
 
     [Fact]
@@ -230,7 +230,7 @@ public sealed class RunPostgresTests(HeldPostgresRuns runs) : IClassFixture<Held
     [InlineData("OWNER")]
     public async Task Neither_of_a_run_s_roles_reaches_the_other_run_s_database(string role)
     {
-        await using var across = runs.Login(Env, role, database: runs.HeldB.Env["WORKTRACK_TEST_PG_DATABASE"]);
+        await using var across = runs.Login(Env, role, database: runs.HeldB.Env["TESTWALK_TEST_PG_DATABASE"]);
 
         Assert.Equal("42501", await PostgresGround.Refused(across, "select 1"));
     }

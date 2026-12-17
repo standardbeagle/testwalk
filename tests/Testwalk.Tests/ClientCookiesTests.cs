@@ -4,7 +4,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 
-using Worktrack.Testing;
+using Testwalk.Testing;
 using Testwalk.Tests;
 
 namespace Testwalk.Tests;
