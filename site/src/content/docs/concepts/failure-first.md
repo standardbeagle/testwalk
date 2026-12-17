@@ -1,10 +1,11 @@
 ---
 title: Failure-first scheduling
-description: testwalk orders a driver tier's tests so a red change turns red in seconds, not at the end of the suite.
+description: How testwalk orders a driver tier's tests so that a failing change shows its first failure early in the run.
 ---
 
-A driver tier runs its likeliest failures first. If your change broke something, you hear about it in the first
-seconds of the run, not after the suite's slowest tests.
+A driver tier runs the tests most likely to fail first. When your change breaks a test that is new, recently
+failing or reached by the changed files, that failure is reported before the long tail of other tests. The whole
+run takes as long as before: every test still runs, and only the order changes.
 
 testwalk sorts every test into the first bucket that matches:
 

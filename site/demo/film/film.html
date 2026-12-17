@@ -31,6 +31,11 @@
 	#grid { position: absolute; left: 50px; top: 430px; width: 850px; opacity: 0; } #grid .cells { position: absolute; left: 230px; top: 46px; display: grid; grid-template-columns: repeat(6, 64px); gap: 12px; } #grid i { width: 64px; height: 54px; border-radius: 9px; background: var(--green); }
 	#grid p { position: absolute; font: 600 23px Inter; color: var(--dim); }
 	#gen .tally { display: flex; gap: 14px; padding: 22px 24px; border-top: 1px solid var(--line); position: absolute; bottom: 0; left: 0; right: 0; background: #13151e; } #gen .tally div { flex: 1; text-align: center; font: 600 21px/1.3 Inter; color: var(--dim); } #gen .tally strong { display: block; font: 700 50px Inter; color: var(--text); }
+	#story { left: 260px; width: 1400px; top: 110px; } #story img { display: block; width: 1400px; } #story .rec { font: 400 25px/1.5 'JetBrains Mono'; padding: 16px 24px; border-top: 1px solid var(--line); background: #13151e; } #story .rec b { color: var(--red); }
+	#races { justify-content: flex-start; padding-top: 96px; gap: 18px; }
+	#lanes text { font: 600 24px Inter; fill: var(--text); } #lanes .small { font: 400 20px Inter; fill: var(--dim); } #lanes .mono { font: 700 22px 'JetBrains Mono'; }
+	#builds { display: flex; gap: 30px; width: 1820px; } #builds > div { flex: 1; min-width: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 18px 24px; opacity: 0; display: none; text-align: left; } #lanes { flex: none; }
+	#builds h3 { font: 700 26px Inter; margin-bottom: 8px; } #builds .out { font: 400 21px/1.45 'JetBrains Mono'; color: var(--dim); white-space: pre-wrap; } #builds .say { font: 500 28px/1.5 Inter; color: var(--text); } #builds .say b { font-family: 'JetBrains Mono'; } #builds .verdict { font: 700 34px 'JetBrains Mono'; margin: 6px 0 10px; }
 	.card { position: absolute; left: 0; right: 0; top: 0; height: 984px; opacity: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 26px; text-align: center; }
 	.nums { display: flex; gap: 44px; } .nums div { width: 470px; background: var(--panel); border: 1px solid var(--line); border-radius: 18px; padding: 34px; font: 400 30px/1.35 Inter; } .nums strong { display: block; font: 700 104px/1 Inter; color: var(--amber); margin-bottom: 18px; }
 	#failure dl { display: grid; grid-template-columns: 190px 1fr; gap: 22px 28px; padding: 34px 40px; font: 400 29px/1.45 'JetBrains Mono'; } #failure dt { color: var(--dim); font: 600 27px/1.55 Inter; }
@@ -41,12 +46,13 @@
 <div id="panels"></div>
 <div id="verdict"><div id="says"></div><div id="shows"></div><div id="same"></div></div>
 <div id="cover"></div>
-<div id="grid"><p style="left:230px;top:0">m1 in each of its six states</p><p style="left:0;top:180px;width:200px">m2 in each<br>of its six states</p><div class="cells"></div></div>
-<div class="card" id="numbers"><h1 style="font:700 50px Inter">Found in our own projects</h1><div class="nums"><div><strong>6</strong>bugs in a C++ code indexer, one a use-after-free</div><div><strong>3</strong>bugs in a Go dev proxy</div><div><strong>1</strong>bug in a web app: the real version of this restore</div></div></div>
-<div class="card" id="yours"><h1 style="font:700 62px Inter">Run it, watch it fail, then fix it</h1><pre style="background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:30px 44px;font-size:34px;line-height:1.6;text-align:left"><span class="c">$</span> git clone https://github.com/standardbeagle/testwalk
+<div id="grid"><p style="left:230px;top:0">Jeff in each of his six states</p><p style="left:0;top:180px;width:200px">Kim in each<br>of her six states</p><div class="cells"></div></div>
+<div class="card" id="numbers"><h1 style="font:700 50px Inter">Found in our own projects</h1><div class="nums"><div><strong>6</strong>findings in lci-cpp, a C++ code indexer; the test for one fix found a seventh</div><div><strong>3</strong>bugs in agnt, a Go dev proxy: two from generated scenarios, one from writing the adapter</div><div><strong>1</strong>bug in a private web app: the original of this restore</div></div></div>
+<div class="card" id="yours"><h1 style="font:700 62px Inter">Run the sample</h1><pre style="background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:30px 44px;font-size:34px;line-height:1.6;text-align:left"><span class="c">$</span> git clone https://github.com/standardbeagle/testwalk
 <span class="c"># build testwalk and statewalk from source (.NET 10 SDK):</span>
 <span class="c">#   dev.standardbeagle.com/testwalk/start/install</span>
 <span class="c">$</span> cd testwalk/samples/members
 <span class="c">$</span> testwalk           <span class="c"># fails on purpose: 42 of 246</span></pre><p style="font:600 30px Inter;color:var(--dim)">The install page builds both from source, until they are on nuget.org.</p><p style="color:var(--dim)">MIT or Apache-2.0</p></div>
+<div class="card" id="races"><svg id="lanes" viewBox="0 0 1820 520" width="1820" height="520"></svg><div id="builds"></div></div>
 <footer><span class="mark">testwalk</span><span id="caption"></span><img src="../sb-logo-light.png" alt=""></footer>
 <script type="module" src="film.js"></script>
