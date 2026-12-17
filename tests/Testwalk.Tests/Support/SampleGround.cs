@@ -12,7 +12,7 @@ public sealed class SampleGround : IDisposable
 
     public SampleGround(string sample)
     {
-        _root = Directory.CreateTempSubdirectory($"testwalk-sample-{sample}-");
+        _root = Directory.CreateTempSubdirectory($"testwalk-sample-{sample.Replace('/', '-')}-");
         Repo = Path.Combine(_root.FullName, "repo");
         Home = Path.Combine(_root.FullName, "home");
         Directory.CreateDirectory(Home);
