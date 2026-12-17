@@ -83,7 +83,8 @@ return store.Save(job with { State = JobState.Completed, Result = result }) ? ..
 `Seams.At` is `[Conditional("STATEWALK_SEAMS")]`. The compiler drops the call and its argument from every build
 that does not define the symbol, so Debug and Release carry no pause point, not even a disabled check. Only the
 driver's build, `-c Seams`, defines it. The unit test `A_normal_build_carries_no_pause_point` reads the normal
-build's assembly and fails if it references the kit or holds either point's name.
+build's assembly and fails if it references the kit or holds either point's name. The guide to the technique is
+[Finding races with pause points](https://dev.standardbeagle.com/testwalk/models/races/).
 
 ## The adapter
 

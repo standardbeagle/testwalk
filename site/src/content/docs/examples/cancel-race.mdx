@@ -52,6 +52,7 @@ The code marks the step between each read and its write with `Seams.At("complete
 kit. The call is `[Conditional("STATEWALK_SEAMS")]`: every build that does not define the symbol drops it, so
 Debug and Release carry no pause point at all. Only the driver's build, `-c Seams`, keeps them. A unit test reads
 the normal build's assembly and fails if it references the kit or holds a point's name.
+[Finding races with pause points](/testwalk/models/races/) is the guide to the technique.
 
 ## The adapter
 
