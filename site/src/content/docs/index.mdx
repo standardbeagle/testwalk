@@ -82,7 +82,7 @@ That one wrong rule fails 42 of the 246 generated scenarios: every one that rest
 - **[tman](https://github.com/standardbeagle/tman/pull/50)**, a process runner: a race in which a killed run ended
   with exit 130 instead of 75, now covered by race models driven through test-only pause points. The video shows it.
 - **[BeagleTerm](https://github.com/standardbeagle/beagle-term/pull/411)** (open pull request): seven fleet-manager
-  races found by code review, each with a model that fails on the unfixed code and passes with the fix.
+  races found by code review. Each fix has a model, and the five driven through pause points fail on the unfixed code and pass with the fix.
 - **A private web app**: a restore that made a never-signed-in person active, found on 8 paths. The sample above
   reproduces it.
 

@@ -49,9 +49,17 @@ $('#lanes').innerHTML = laneName.map(([n, d], i) => `<rect x="0" y="${30 + i * 2
 	+ raceSteps.slice(1).map((s, i) => `<path id="ra${i}" d="M${raceSteps[i].x + 115} ${125 + raceSteps[i].lane * 230} C${raceSteps[i].x + 145} ${125 + raceSteps[i].lane * 230} ${s.x - 145} ${125 + s.lane * 230} ${s.x - 115} ${125 + s.lane * 230}" fill="none" stroke="#6d7390" stroke-width="3" opacity="0"/>`).join('')
 	+ ['p1', 'p2'].map((id) => `<g id="${id}" opacity="0"><rect width="150" height="34" rx="8" fill="${AMBER}"/><text x="75" y="24" style="font:700 19px Inter;fill:#0f1117;text-anchor:middle">⏸ held</text></g>`).join('');
 const verdictOf = (b) => { const r = b.steps.at(-1).run; return `${r.state} · exit ${r.exit ?? '?'}`; };
-$('#builds').innerHTML = [['before', 'tman with the fix taken out of the sweep', RED], ['fixed', 'tman main (PR #50)', GREEN]].map(([k, title, c]) => `<div id="b-${k}"><h3>${title}</h3><div class="verdict" style="color:${c}">${esc(verdictOf(R[k]))}</div><div class="out">${esc([R[k].summary, ...R[k].failure].filter(Boolean).join('\n'))}</div></div>`).join('')
-	+ `<div id="b-seams"><h3>Pause point names in each build of tman</h3><div class="out">${esc([...R.seams, '', 'SeamsCompiledOutTests: ' + R.seamtest[0].replace(/ - Tman.*$/, '')].join('\n'))}</div></div>`
-	+ `<div id="b-bt"><h3>BeagleTerm, pull request #411 (open)</h3><div class="out">Seven races in the fleet manager, found by code review.\nEach has a model. Its scenario fails on main with\nonly the pause points added, and passes with the fix.\n\ngithub.com/standardbeagle/beagle-term/pull/411</div></div>`;
+const seamTable = () => { // "plain build: reap.loaded x0, ..." and "seams build: ..." as one table, a row per pause point
+	const count = (l) => Object.fromEntries(l.split(': ')[1].split(', ').map((p) => p.split(' x')));
+	const [plain, seams] = R.seams.map(count);
+	return ['pause point      ordinary build   test build', ...Object.keys(plain).map((n) => `${n.padEnd(17)}${plain[n].padEnd(17)}${seams[n]}`)];
+};
+const raceOut = (k) => [R[k].summary, ...R[k].failure.filter((l) => !/^(state-mismatch|at: )/.test(l))].join('\n');
+$('#builds').innerHTML = `<div id="b-intro"><h3>What tman should record</h3><div class="say">tman kill &lt;run&gt; asks a run to stop.<br>Its record should then read <b>killed, exit 75</b>.<br>In one models run on a busy machine, it read <b style="color:${RED}">exit 130</b>.</div></div>`
+	+ `<div id="b-check"><h3>statewalk check race-outcome.kdl <span style="font-weight:400;color:var(--dim)">(recorded)</span></h3><div class="out">${esc(R.check.join('\n'))}</div></div>`
+	+ [['before', 'tman with the fix taken out of the sweep', RED], ['fixed', 'tman main (PR #50)', GREEN]].map(([k, title, c]) => `<div id="b-${k}"><h3>${title} <span style="font-weight:400;color:var(--dim)">(recorded)</span></h3><div class="verdict" style="color:${c}">${esc(verdictOf(R[k]))}</div><div class="out">${esc(raceOut(k))}</div></div>`).join('')
+	+ `<div id="b-seams"><h3>Pause point names in each build of tman <span style="font-weight:400;color:var(--dim)">(recorded)</span></h3><div class="out">${esc([...seamTable(), 'SeamsCompiledOutTests: ' + R.seamtest[0].replace(/ - Tman.*$/, '').replace(/\s+/g, ' ')].join('\n'))}</div></div>`
+	+ `<div id="b-bt"><h3>BeagleTerm, pull request #411 (open)</h3><div class="say" style="font-size:25px">Seven races in the fleet manager, found by code review.<br>Each fix has a model. Five of the models are driven through pause points: on main with only the pause points added they fail, and with the fixes they pass.</div><div class="out" style="margin-top:10px">github.com/standardbeagle/beagle-term/pull/411</div></div>`;
 const NAMES = [...diagram.actions, 'observe'];
 const handlers = document.createElement('div'); handlers.className = 'panel'; handlers.id = 'handlers'; handlers.style.height = '830px'; $('#panels').append(handlers);
 handlers.innerHTML = `<h2></h2><div class="name"></div>${NAMES.map((n) => `<div class="row"><b>${n}()</b><span class="dots"></span><u></u></div>`).join('')}<p style="font:400 22px/1.4 Inter;color:var(--dim);margin-top:24px"></p>`;
@@ -208,8 +216,10 @@ const scenes = {
 		const pin = (id, i, on) => { const s = raceSteps[i]; $(id).setAttribute('opacity', on); $(id).setAttribute('transform', `translate(${s.x - 75},${20 + s.lane * 230})`); };
 		pin('#p1', 1, during(t, at[1] + 0.3, at[3] + 0.4)); pin('#p2', 2, during(t, at[2] + 0.3, at[4] + 0.4));
 		const last = $('#rs4 rect'); if (t > L.c8.s + 3) last.setAttribute('stroke', t < L.c9.s ? RED : GREEN);
-		$('#b-before').style.opacity = during(t, L.c8.s + 4, b); $('#b-fixed').style.opacity = ramp(t, L.c9.s + 0.5) * during(t, a, b);
-		$('#b-seams').style.opacity = during(t, L.c10.s, b); $('#b-before').style.display = t > L.c10.s ? 'none' : ''; $('#b-fixed').style.display = t > L.c11.s ? 'none' : ''; $('#b-bt').style.display = t > L.c11.s ? '' : 'none'; $('#b-bt').style.opacity = during(t, L.c11.s, b);
+		const show = (id, from, to) => { const on = t >= from && t < to; $(id).style.display = on ? 'block' : 'none'; $(id).style.opacity = on ? ramp(t, from) * during(t, a, b) : 0; };
+		show('#b-intro', a, L.c3.s); show('#b-check', L.c3.s, L.c5.s);
+		show('#b-before', L.c8.s + 4, L.c10.s); show('#b-fixed', L.c9.s + 0.5, L.c11.s);
+		show('#b-seams', L.c10.s, b + 1); show('#b-bt', L.c11.s, b + 1);
 	},
 	yours(t) { S.hide = 1; S.pose = 1; S.numbers = during(t, L.y1.s - 0.2, L.y2.s - 0.1); S.yours = ramp(t, L.y2.s - 0.1); },
 };

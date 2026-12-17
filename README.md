@@ -21,7 +21,7 @@ moment it is found, with the steps that led to it.
 
 [![The members lifecycle as a diagram: restoring someone who never signed in should lead back to Invited, and the app makes them Active](site/public/videos/testwalk-demo.webp)](https://dev.standardbeagle.com/testwalk/start/tutorial/)
 
-<sub>[Watch the film](https://dev.standardbeagle.com/testwalk/start/tutorial/) (4:05, with sound and chapters): Sally and
+<sub>[Watch the film](https://dev.standardbeagle.com/testwalk/start/tutorial/) (6:34, with sound and chapters): Sally and
 Jeff in the sample's page, the model, the adapter, five passes through the diagram, the run, the fix, and a race in
 tman · [Run the sample](#try-it) ·
 [Docs](https://dev.standardbeagle.com/testwalk/)</sub>
@@ -48,8 +48,9 @@ on the docs site has the details.
   [#50](https://github.com/standardbeagle/tman/pull/50) (merged) fixes it and adds race models, driven through real
   tman processes held at pause points that only a test build compiles. The film shows this race.
 - **BeagleTerm's fleet manager.** An open pull request,
-  [#411](https://github.com/standardbeagle/beagle-term/pull/411), fixes seven races found by code review. Each has a
-  model whose scenario fails on the unfixed code and passes with the fix, using the same kind of pause points.
+  [#411](https://github.com/standardbeagle/beagle-term/pull/411), fixes seven races found by code review. Each fix has a
+  model; five of the models are driven through the same kind of pause points, and fail on the unfixed code and pass
+  with the fix.
 - **A web app (private): 1 bug, found on 8 paths.** It is the original of the sample's restore bug.
 
 ## Try it

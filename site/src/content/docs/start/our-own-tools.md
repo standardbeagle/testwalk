@@ -53,9 +53,10 @@ against tman with and without the fix.
 ## BeagleTerm, a terminal and agent fleet manager
 
 [beagle-term#411](https://github.com/standardbeagle/beagle-term/pull/411), an open pull request, fixes seven races in
-the fleet manager, for example a late poll overwriting a fresher one. Code review found them. Each has a model; on
-`main` with only the pause points added, the driven scenarios fail on the interleaving the model names, and with the
-fix they pass.
+the fleet manager, for example a late poll overwriting a fresher one. Code review found them. Each fix has a model.
+Five of the models are driven against the real handlers through pause points: on `main` with only the pause points
+added, their scenarios fail on the interleaving each model names, and with the fixes they pass. The other fixes have
+unit tests that fail before the fix.
 
 ## A private web app
 
