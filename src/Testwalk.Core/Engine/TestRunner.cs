@@ -93,6 +93,7 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
         var setup = new List<SetupVerdict>();
         var tiers = new List<TierVerdict>();
         var values = new RunValues(request.HeldSecrets.IsDefault ? [] : request.HeldSecrets);
+        values.Repo = Path.GetFullPath(request.Repo);
         _history = request.Options.HistoryPath is { } historyPath ? Scheduling.TestHistory.Load(historyPath) : Scheduling.TestHistory.Empty;
         _runId = run;
         var scan = new CredentialScan(values);
@@ -119,7 +120,15 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
         }
         finally
         {
-            survivors = await LedgerTeardown.TearDownAsync(ledger.Record, request.HostServices.IsDefault ? [] : request.HostServices);
+            try
+            {
+                survivors = await LedgerTeardown.TearDownAsync(ledger.Record, request.HostServices.IsDefault ? [] : request.HostServices);
+            }
+            catch (Exception e) when (e is not OperationCanceledException)
+            {
+                // A teardown that throws never crashes the run: its ledger is kept for `testwalk reap`, and the run says so.
+                survivors = [new LedgerSurvivor($"the teardown did not finish ({e.GetType().Name}: {e.Message})")];
+            }
             if (survivors.IsEmpty) ledger.Delete();
         }
 

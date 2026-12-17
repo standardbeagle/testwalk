@@ -106,13 +106,13 @@ the VSTest form (`--logger trx`) for it, and the reports come from xUnit's own `
 reads. xUnit's `--report-junit` names its files `*.junit`, which `reports "junit"` (files `*.xml`,
 as Vitest and Playwright write them) does not find, so a .NET tier reports `trx`.
 
-Placeholders: `{reports}` (the tier's own report directory),
-`{select}`, `{pg.host}`, `{pg.port}`, `{pg.database}`, `{pg.app_user}`, `{pg.app_password}`,
+Placeholders: `{reports}` (the tier's own report directory), `{repo}` (the repository's root, an absolute
+path: the directory holding the test file), `{select}`, `{pg.host}`, `{pg.port}`, `{pg.database}`, `{pg.app_user}`, `{pg.app_password}`,
 `{pg.app_url}`, `{pg.owner_user}`, `{pg.owner_password}`, `{pg.owner_url}`, `{oidc.issuer}`,
 `{oidc.client_id}`, `{oidc.client_secret}`, `{app.url}`, `{app.port}`. Each stands only where its
 value exists, and the reader refuses it anywhere else with its line: a `build` takes none (it runs
 before any service), `migrate` only `{pg.*}`, `serve` and its `env` the services the file declares,
-a tier's `run` and `select` `{reports}` and the services its `needs` names, and `{select}` only in a
+a tier's `run`, `select`, `env`, `build` and model nodes `{reports}`, `{repo}` and the services its `needs` names, and `{select}` only in a
 tier's `select`. The placeholders that carry a secret (`{pg.app_password}`, `{pg.app_url}`,
 `{pg.owner_password}`, `{pg.owner_url}`, `{oidc.client_secret}`) stand only in a `serve` `env`
 value: a command line is readable by every process on the host (`/proc/<pid>/cmdline`) for as long
@@ -935,7 +935,7 @@ under the original runner.
 | `statewalk "check"\|"tlc"\|"run" <model> <args>...` | tier (repeatable) | a `models` tier: run statewalk and join its results to the run (below) |
 | `kw "check"\|"verify"\|"conform"\|"diff" <app.kw> <args>...` | tier (repeatable) | a `models` tier: run kw on a kw app (below) |
 | `tlc "<module.tla>" <args>...` | tier (repeatable) | a `models` tier: run TLC on a hand-written TLA+ module (below) |
-| `env "NAME" "<value>"` | tier (repeatable) | set for every process the tier runs (its command, driver, statewalk and the driver statewalk starts); takes the tier's placeholders |
+| `env "NAME" "<value>"` | tier (repeatable) | set for every process the tier runs (its command, driver, statewalk and the driver statewalk starts); takes the tier's placeholders, `{repo}` among them (`env "TMAN_BIN" "{repo}/build/tman"`); no shell expands it, so `$PWD` stays as written |
 | `build <argv>...` | tier (repeatable) | built before the tier, only when the tier runs (`--tier unit` does not pay for the models tier's driver); a failure fails the tier |
 | `statewalk "gen" <model> "--out" <dir>` | models tier | write the scenarios a later `run` node reads, so they are never stale; one test, `gen <model>` |
 | `watch "<glob>"...` | tier | the paths that reach the tier in `testwalk fast` |
@@ -967,8 +967,13 @@ placeholders. `check` and `tlc` are one test each (`check <model>`, `tlc <model>
 truncated exploration or a TLC finding, each named in the failure; their exports go beside the tier's reports
 unless the node gives `--out`. `run` is one test per scenario (`run <model> > <scenario>`), a `not_checked`
 scenario a skip; a failed one carries statewalk's expected/observed table and the shortest path that reproduces
-it into its finding, its live event and its JUnit failure, and statewalk's coverage is kept beside the tier's
-reports (`statewalk-coverage-<line>.json`, copied to the caller's reports) unless the node gives `--coverage`.
+it into its finding, its live event and its JUnit failure, with a repro that runs it alone through testwalk
+(`testwalk --tier models --select 'run order.kdl > <scenario>'`). Selecting a run node, or one of its scenarios,
+also runs the `gen` node whose `--out` it reads. Unless the node gives `--coverage`, statewalk's coverage goes to
+`.testwalk/coverage/<tier>/<model>.json` in the repository (the model file's name without `.kdl`, with `-<line>`
+added when two run nodes in the tier share a model), and the run prints that path (`models  coverage:
+.testwalk/coverage/models/order.json`); `.testwalk/` ignores itself in git. A caller's `WORKTRACK_TEST_REPORTS`
+also receives it, as `<tier>-statewalk-coverage-<line>.json`.
 statewalk's exit 2 (a model or scenario that does not load) fails the tier with its message. A fault (exit 3, a
 scenario `error`, a tool that could not run) is never the change's, and it ends only its own node or scenario:
 the rest run, each one it kept from running is listed `NOT RUN` (and skipped, `not run: <why>`, in the JUnit),

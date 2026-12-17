@@ -19,6 +19,7 @@ public static partial class TestPlanFile
     private static readonly IReadOnlyDictionary<string, TestService?> Placeholders = new Dictionary<string, TestService?>
     {
         ["reports"] = null,
+        ["repo"] = null,
         ["select"] = null,
         ["pg.host"] = TestService.Postgres,
         ["pg.port"] = TestService.Postgres,
