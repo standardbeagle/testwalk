@@ -1,0 +1,29 @@
+stateDiagram-v2
+    %% cancel-race: machine Job
+    [*] --> Running
+    Completed --> [*]
+    Cancelled --> [*]
+
+stateDiagram-v2
+    %% cancel-race: machine Worker
+    Stale : Stale
+    note right of Stale : observed as Read, its copy is out of date  the cancel was written after it read
+    [*] --> Working
+    Working --> Read : read by system [j1 is Running]
+    Read --> Saved : save by system / every Job Running→Completed / every Canceller Read→Stale
+    Stale --> Lost : save by system
+    Working --> [*]
+    Saved --> [*]
+    Lost --> [*]
+
+stateDiagram-v2
+    %% cancel-race: machine Canceller
+    Stale : Stale
+    note right of Stale : observed as Read, its copy is out of date  the result was written after it read
+    [*] --> Idle
+    Idle --> Read : read by system [j1 is Running]
+    Read --> Confirmed : save by system / every Job Running→Cancelled / every Worker Read→Stale
+    Stale --> TooLate : save by system
+    Idle --> [*]
+    Confirmed --> [*]
+    TooLate --> [*]

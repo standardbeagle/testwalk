@@ -1,0 +1,7 @@
+// The race model with the store's protection taken out: the code as it is today. Both checkers find the
+// interleaving that loses a cancel or a result, so this run fails until the protection is in the code.
+//   cd unprotected && testwalk
+tier "models" {
+  statewalk "check" "race.kdl"
+  tlc "tla/cancel_race_unprotected.tla"                // the same model as TLA+, as statewalk check exports it
+}

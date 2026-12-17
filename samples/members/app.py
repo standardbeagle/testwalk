@@ -2,13 +2,15 @@
 
 Standard library only. Run it with `python3 app.py --port 8080`.
 
-  POST /members                 {"id": "m1"}   invite (owner)
+  POST /members                 {"id": "jeff"} invite (owner)
   POST /members/<id>/sign-in                   the invited person signs in (member)
   POST /members/<id>/suspend                   (owner)
   POST /members/<id>/reactivate                (owner)
   POST /members/<id>/remove                    (owner)
   POST /members/<id>/restore                   (owner)
   GET  /members/<id>                           {"id", "status", "signed_in"}
+  GET  /members                                every member, in the order invited
+  GET  /                                       a page to manage the team as its owner
   POST /reset                                  forget everyone (tests only)
   GET  /health
 
@@ -79,6 +81,16 @@ def make_handler(team):
 
         def do_GET(self):
             parts = self.path.strip("/").split("/")
+            if parts == [""]:
+                page = PAGE.encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(page)))
+                self.end_headers()
+                return self.wfile.write(page)
+            if parts == ["members"]:
+                with team.lock:
+                    return self.send(200, [dict(m) for m in team.members.values()])
             if parts == ["health"]:
                 return self.send(200, {"ok": True})
             if len(parts) == 2 and parts[0] == "members":
@@ -114,6 +126,38 @@ def make_handler(team):
                 self.send(r.status, {"code": r.code})
 
     return Handler
+
+
+# The owner's page: the member list, and the owner's actions. It calls the same API the tests and the adapter use.
+PAGE = """<!doctype html>
+<meta charset="utf-8">
+<title>Team members</title>
+<style>
+  body { font: 18px system-ui, sans-serif; margin: 2rem; max-width: 46rem; color: #1d2330; }
+  table { border-collapse: collapse; width: 100%; margin: 1rem 0; }
+  th, td { text-align: left; padding: .55rem .7rem; border-bottom: 1px solid #d8dce6; }
+  .status { font-weight: 600; } .yes { color: #1b7f3b; } .no { color: #a33; }
+  button { font: inherit; padding: .3rem .8rem; margin-right: .3rem; }
+</style>
+<h1>Team members</h1>
+<p>Signed in as <b>Sally</b>, the team owner.</p>
+<form id="invite"><input name="id" placeholder="name" aria-label="name to invite"> <button>Invite</button></form>
+<table><thead><tr><th>Member</th><th>Status</th><th>Signed in</th><th></th></tr></thead><tbody id="rows"></tbody></table>
+<script>
+const owner = { "X-Role": "owner", "Content-Type": "application/json" };
+async function act(path, body) { await fetch(path, { method: "POST", headers: owner, body: JSON.stringify(body || {}) }); await show(); }
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+async function show() {
+  const members = await (await fetch("/members")).json();
+  document.getElementById("rows").innerHTML = members.map((m) => `<tr data-member="${esc(m.id)}"><td>${esc(m.id)}</td>
+    <td class="status">${m.status}</td><td class="${m.signed_in ? "yes" : "no"}">${m.signed_in ? "yes" : "never"}</td>
+    <td>${m.status === "removed" ? `<button data-do="restore">Restore</button>` : `<button data-do="remove">Remove</button>`}</td></tr>`).join("");
+}
+document.getElementById("invite").onsubmit = (e) => { e.preventDefault(); act("/members", { id: e.target.id.value }); e.target.reset(); };
+document.getElementById("rows").onclick = (e) => { const b = e.target.closest("button"); if (b) act(`/members/${encodeURIComponent(b.closest("tr").dataset.member)}/${b.dataset.do}`); };
+show();
+</script>
+"""
 
 
 def serve(port, team=None):

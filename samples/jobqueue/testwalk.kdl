@@ -1,0 +1,12 @@
+// The job queue's unit tests, then its lease lifecycle checked against the model.
+//   testwalk                  every tier
+//   testwalk --tier models    the model only
+tier "unit" {
+  driver "go" "./..."
+}
+
+tier "models" {
+  statewalk "check" "models/jobqueue.kdl"
+  statewalk "gen" "models/jobqueue.kdl" "--out" "out/features"   // every transition, pair and refusal, as scenarios
+  statewalk "run" "models/jobqueue.kdl" "out/features" "--driver" "go run ./models/driver" "--refusals"
+}

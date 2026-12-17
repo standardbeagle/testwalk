@@ -158,18 +158,16 @@ public static class LedgerTeardown
                 survivors.Add(new LedgerSurvivor($"the run's databases, roles and realms (the driver that drops them did not load: {e.Message})"));
             }
         }
-        // A directory the run made can hold what this user cannot remove (a container that wrote its files as root):
-        // that directory survives and keeps the ledger, named, rather than throwing out of the reap and taking every
-        // later run on the host down with it (each run reaps first).
         foreach (var directory in record.Resources.OfType<LedgerDirectory>().Reverse())
         {
             try
             {
                 if (Directory.Exists(directory.Path)) Directory.Delete(directory.Path, recursive: true);
             }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            catch (Exception e) when (e is UnauthorizedAccessException or IOException)
             {
-                survivors.Add(new LedgerSurvivor($"the directory {directory.Path} ({e.Message})"));
+                // A file the runner cannot remove (one a container wrote as root): the ledger stays, naming it.
+                survivors.Add(new LedgerSurvivor($"directory {directory.Path} ({e.Message})"));
             }
         }
         return survivors.ToImmutable();

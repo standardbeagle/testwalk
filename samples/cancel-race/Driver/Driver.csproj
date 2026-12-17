@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The statewalk driver. It runs the Jobs code built with its pause points: dotnet run -c Seams. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Statewalk.DriverKit" Version="$(StatewalkVersion)" />
+    <PackageReference Include="Statewalk.Seams" Version="$(StatewalkVersion)" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Jobs/Jobs.csproj" />
+  </ItemGroup>
+</Project>
