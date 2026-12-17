@@ -2,15 +2,15 @@
 
 # testwalk
 
-**Your tests pass. The bug is three steps away, on a path nobody wrote a test for.**
+testwalk runs your app through every short sequence of actions its lifecycle model allows, and reports each
+sequence where the app ends in a different state from the one the model predicts.
 
-Invite someone to a team, remove them before they sign in, then restore them. The sample app in this repository
-now lists them as an active member, though they have never signed in. Every handler has a passing unit test.
-The restore test starts from someone who had already signed in, the case everyone thinks of; nobody wrote the
-one that starts from an invitation.
+An example from the sample app in this repository: invite a member, remove them before they sign in, then restore
+them. The model says they go back to Invited. The app makes them Active, though they have never signed in. The
+app's seven unit tests pass. Its restore test starts from a member who had already signed in.
 
-testwalk finds bugs like this. You write a short model of the lifecycle (states, actions, who may take them) and
-a small adapter that drives your app. Its companion model checker,
+To find bugs like this, you write a short model of the lifecycle (states, actions, who may take them) and
+a small adapter that drives your app. testwalk's companion model checker,
 [statewalk](https://github.com/standardbeagle/statewalk), explores every state the model can reach and generates
 a scenario for every step and every pair of steps from each of those states. testwalk starts your app, runs the
 scenarios beside your other tests, compares the app with the model after each step, and reports a mismatch the

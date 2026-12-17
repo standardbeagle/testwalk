@@ -1,4 +1,4 @@
-"""The members app's ordinary tests: one per handler, plus the restore path everyone thinks of.
+"""The members app's ordinary tests: one per handler, plus one restore test that starts from a member who has signed in.
 
 python3 -m unittest -v test_app
 They all pass. The bug they miss takes three steps to reach (see README.md).

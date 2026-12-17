@@ -19,8 +19,8 @@ clone.
 
 ## 1. The tests pass
 
-The app has a unit test per handler, plus the restore case everyone thinks of: remove an active member, restore
-them, and they are active again.
+The app has a unit test per handler, plus one restore test: remove an active member, restore them, and they are
+active again.
 
 ```sh
 python3 -m unittest test_app
@@ -77,7 +77,7 @@ wrote out/members/members.tla, .cfg, .mmd
 ```
 
 The picture shows one member. The model has two, and statewalk explores both at once: six states each, 36 together. From them statewalk generates one scenario per transition, per
-pair of transitions, and per forbidden attempt. Nobody writes these by hand.
+pair of transitions, and per forbidden attempt. You don't write these by hand.
 
 ## 3. The adapter
 

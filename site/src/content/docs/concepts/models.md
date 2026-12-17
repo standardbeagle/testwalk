@@ -3,9 +3,10 @@ title: The models tier
 description: Check your running app against a lifecycle model, and find the state bugs that hand-written tests never reach.
 ---
 
-Unit tests check the paths someone thought of. State bugs live on the paths nobody did: restore a member who
-was removed *before* they ever signed in; search while a reindex is finishing; restart the daemon while a proxy
-is half registered. Each one is two or three ordinary steps away from a state every test covers.
+A unit test checks the sequence of actions it was written for. Some bugs need a particular sequence: restore a
+member who was removed *before* they ever signed in; search while a reindex is finishing; restart the daemon while
+a proxy is half registered. A model lists the states and the actions allowed in each, so every such sequence up to
+a given length can be generated and run.
 
 The **models tier** checks a model of those lifecycles, then drives the real app through every transition and
 every pair of transitions the model allows, and every attempt it forbids. After each step it asks the app what
@@ -25,7 +26,7 @@ It is three pieces:
 1. **A model** in KDL: machines, states, actions, who may take them, and invariants.
    [statewalk](/testwalk/models/statewalk/) checks it, explores every reachable state, and exports TLA+ for TLC.
 2. **Scenarios** that `statewalk gen` writes from the model: one per transition, one per pair of transitions, one
-   per forbidden attempt. Nobody writes them by hand.
+   per forbidden attempt. You don't write them by hand.
 3. **A driver**: a small program that turns `perform invite on m1 as olive` into an HTTP call (or a click, or a
    function call) and answers `observe m1` with the state the app shows. Any language.
 
@@ -38,9 +39,8 @@ failure the tier is `unreadable` rather than failing your change. statewalk's co
 
 ## Why a model finds what tests miss
 
-A test suite grows one remembered path at a time. A model grows one rule at a time, and the paths come from the
-rules. The sample in the [tutorial](/testwalk/start/tutorial/) has seven unit tests, one per handler and the
-restore case everyone thinks of. They pass. Its model has six actions on two members: 36 reachable states, 18
+Each unit test adds one sequence. Each rule in a model adds every sequence that uses it. The sample in the [tutorial](/testwalk/start/tutorial/) has seven unit tests, one per handler and the
+restore of a member who had signed in. They pass. Its model has six actions on two members: 36 reachable states, 18
 transitions, 192 transition pairs and 52 refusal probes. One of those pairs, *remove an invited member, then
 restore them*, brings back a person who never signed in as active.
 
