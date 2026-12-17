@@ -21,7 +21,7 @@ moment it is found, with the steps that led to it.
 
 [![The members lifecycle as a diagram: restoring someone who never signed in should lead back to Invited, and the app makes them Active](site/public/videos/testwalk-demo.webp)](https://dev.standardbeagle.com/testwalk/start/tutorial/)
 
-<sub>[Watch the film](https://dev.standardbeagle.com/testwalk/start/tutorial/) (6:34, with sound and chapters): Sally and
+<sub>[Watch the film](https://dev.standardbeagle.com/testwalk/start/tutorial/) (6:48, with sound and chapters): Sally and
 Jeff in the sample's page, the model, the adapter, five passes through the diagram, the run, the fix, and a race in
 tman · [Run the sample](#try-it) ·
 [Docs](https://dev.standardbeagle.com/testwalk/)</sub>
