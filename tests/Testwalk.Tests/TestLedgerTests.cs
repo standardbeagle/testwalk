@@ -119,6 +119,7 @@ public sealed class TestLedgerTests
     // A container that ran as root can leave a file in the run's directory the runner cannot delete. The reap
     // keeps the ledger and names the directory; it never throws, so the next run is not stopped by it.
     [Fact]
+    [System.Runtime.Versioning.SupportedOSPlatform("linux")]
     public async Task A_reap_keeps_the_ledger_of_a_directory_it_cannot_delete_and_does_not_throw()
     {
         var root = Directory.CreateTempSubdirectory("testwalk-undeletable-");
