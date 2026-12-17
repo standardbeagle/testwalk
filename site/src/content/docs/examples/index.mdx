@@ -14,4 +14,5 @@ quoted on these pages is the output the run prints.
 |---|---|---|---|
 | [members](/testwalk/start/tutorial/) | Python, HTTP | restoring a member who never signed in makes them active | a lifecycle model, every step and pair of steps |
 | [jobqueue](/testwalk/examples/jobqueue/) | Go | a worker whose lease ran out acks the job another worker now holds | a lifecycle model and its refusals, with a test clock |
+| [cancel-race](/testwalk/examples/cancel-race/) | .NET | a cancel and a completion overlap, and the second write replaces the first | a race model driven through pause points, plus TLC |
 | [checkout-retry](/testwalk/examples/checkout-retry/) | TLA+ | a retry that overlaps the first request charges the card twice | TLC alone, on a hand-written spec |
