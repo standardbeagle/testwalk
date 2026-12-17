@@ -10,6 +10,9 @@ and ships with the bug, so the first run fails. Each page shows the model, the a
 one-line fix. The repository's tests run every example with the bug and with the fix, and check that the output
 quoted on these pages is the output the run prints.
 
+These are small apps written to show one bug each. [Found in our own tools](/testwalk/start/our-own-tools/) lists
+the models we ran against our own projects, with the pull requests for each model and fix.
+
 statewalk writes one scenario per transition and one per pair of transitions, each reached from the start by the
 shortest route, plus refusal scenarios that try what the model forbids in each state it reaches. TLC instead
 explores every state of a TLA+ spec.
