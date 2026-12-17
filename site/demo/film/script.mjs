@@ -32,7 +32,7 @@ export const chapters = [
 		{ id: 'a7', text: 'The adapter is these seven functions: one for each action, and one to read the state.', rest: 0.8 },
 	] },
 	{ id: 'passes', title: 'The passes', lines: [
-		{ id: 'p0', text: 'statewalk generates two hundred and forty-six scenarios from the model: eighteen single transitions and a hundred and ninety-two pairs of transitions, each reached by the shortest route from the start, and thirty-six refusal probes that try actions the model forbids. testwalk runs each scenario against the app, as a pass through this diagram.', rest: 0.4 },
+		{ id: 'p0', text: 'statewalk generates two hundred and forty-six scenarios from the model: eighteen single transitions and a hundred and ninety-two pairs of transitions, each reached by the shortest route from the start, and thirty-six refusal scenarios that try actions the model forbids. testwalk runs each scenario against the app, as a pass through this diagram.', rest: 0.4 },
 		{ id: 'p1', text: 'Pass one: invite, then sign in. After each step, observe asks the app which state the member is in. Each dot is one call.', least: 7.6 },
 		{ id: 'p2', text: 'Pass two continues with suspend and reactivate. It calls the same invite and sign-in functions again.', least: 7.4 },
 		{ id: 'p3', text: 'Pass three removes a member who has signed in, then restores them. The model expects active, and the app reports active.', least: 7 },

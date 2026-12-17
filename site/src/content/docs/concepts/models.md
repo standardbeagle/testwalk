@@ -1,15 +1,16 @@
 ---
 title: The models tier
-description: Check your running app against a lifecycle model, and find the state bugs that hand-written tests never reach.
+description: The models tier checks a lifecycle model, then drives your running app through each transition and each pair of transitions it allows, and through refusal probes for what it forbids.
 ---
 
 A unit test checks the sequence of actions it was written for. Some bugs need a particular sequence: restore a
 member who was removed *before* they ever signed in; search while a reindex is finishing; restart the daemon while
-a proxy is half registered. A model lists the states and the actions allowed in each, so every such sequence up to
-a given length can be generated and run.
+a proxy is half registered. A model lists the states and the actions allowed in each, so scenarios that reach
+those orders can be generated from it and run.
 
-The **models tier** checks a model of those lifecycles, then drives the real app through every transition and
-every pair of transitions the model allows, and every attempt it forbids. After each step it asks the app what
+The **models tier** checks a model of those lifecycles, then drives the real app through each transition and
+each pair of transitions the model allows, each reached by the shortest route from the start, and through refusal
+probes that try actions the model forbids. After each step it asks the app what
 state it is in and compares. A mismatch fails with the shortest path that reproduces it.
 
 ```kdl
@@ -25,10 +26,11 @@ It is three pieces:
 
 1. **A model** in KDL: machines, states, actions, who may take them, and invariants.
    [statewalk](/testwalk/models/statewalk/) checks it, explores every reachable state, and exports TLA+ for TLC.
-2. **Scenarios** that `statewalk gen` writes from the model: one per transition, one per pair of transitions, one
-   per forbidden attempt. You don't write them by hand.
-3. **A driver**: a small program that turns `perform invite on m1 as olive` into an HTTP call (or a click, or a
-   function call) and answers `observe m1` with the state the app shows. Any language.
+2. **Scenarios** that `statewalk gen` writes from the model: one per transition and one per pair of transitions,
+   each reached by the shortest route from the start, and refusal scenarios that try actions the model forbids.
+   You don't write them by hand.
+3. **A driver**: a small program that turns `perform invite on jeff as sally` into an HTTP call (or a click, or a
+   function call) and answers `observe jeff` with the state the app shows. Any language.
 
 testwalk runs these as one tier beside your others. Each scenario is a test: it joins the run's verdict and
 history, and a failing scenario is reported as soon as statewalk returns it, with statewalk's expected/observed
@@ -46,13 +48,11 @@ restore them*, brings back a person who never signed in as active.
 
 ## Found in our own tools
 
-Before testwalk was public we pointed the models tier at our own projects:
-
-<div class="tw-numbers">
-<div><strong>6</strong><span>bugs in a C++ code indexer, one a use-after-free when a search ran while a reindex finished</span></div>
-<div><strong>3</strong><span>bugs in a Go dev proxy, including proxies lost on a daemon restart</span></div>
-<div><strong>1</strong><span>wrong rule in a web app, behind 8 failing paths: a restore that brought back a never-signed-in person as active</span></div>
-</div>
+Before testwalk was public we wrote models for our own projects: [lci-cpp](https://github.com/standardbeagle/lci-cpp/pull/15),
+a C++ code indexer; [agnt](https://github.com/standardbeagle/agnt/pull/13), a Go dev proxy; race models for
+[tman](https://github.com/standardbeagle/tman/pull/50), a process runner; and a private web app whose restore bug
+the tutorial's sample reproduces. [Found in our own tools](/testwalk/start/our-own-tools/) says what each found, and how, with
+links to the fixes.
 
 ## Node kinds
 

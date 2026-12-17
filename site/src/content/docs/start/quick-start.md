@@ -35,7 +35,7 @@ FAIL models run members.kdl > remove jeff: Invited -> RemovedInvite, then restor
   path: invite on jeff as sally → remove on jeff as sally → restore on jeff as sally
 ```
 
-The scenario is a pair of steps, *remove then restore*, run from a state one step in, which is why the path is
+The scenario is a pair of transitions, *remove then restore*, run from a state one step in, which is why the path is
 three steps long. The full line ends with the command that reruns that one scenario; `testwalk --tier models`
 reruns them all.
 

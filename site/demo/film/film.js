@@ -37,7 +37,7 @@ const failure = panel('failure', 'the first of the 42 FAIL lines, split into its
 	Object.assign(failure.style, { left: '150px', width: '1620px', top: '190px' });
 }
 const gen = panel('gen', 'statewalk gen members.kdl', { height: 830, rows: data.names });
-gen.insertAdjacentHTML('beforeend', `<div class="tally">${[['transitions', 'single transitions'], ['pairs', 'pairs of transitions'], ['refusals', 'refusal probes']].map(([k, d]) => `<div><strong>${data.kinds[k]}</strong>${d}</div>`).join('')}</div>`);
+gen.insertAdjacentHTML('beforeend', `<div class="tally">${[['transitions', 'single transitions'], ['pairs', 'pairs of transitions'], ['refusals', 'refusal scenarios']].map(([k, d]) => `<div><strong>${data.kinds[k]}</strong>${d}</div>`).join('')}</div>`);
 const story = panel('story', 'the sample’s own page, in a browser · http://127.0.0.1/ (signed in as Sally)');
 story.lastChild.outerHTML = `<img alt=""><div class="rec"></div>`;
 // The races chapter: two lanes, one per tman process, and the five steps of the scenario in the order the driver forced.
@@ -242,7 +242,7 @@ function show(t) {
 	if (S.pass || S.totals != null) {
 		const pass = S.pass?.now >= 0 ? data.passes[S.pass.now] : null;
 		handlers.querySelector('h2').textContent = S.pass ? (pass ? `Pass ${S.pass.now + 1} of 5 shown` : 'The adapter’s functions') : 'Calls over the whole run';
-		handlers.querySelector('.name').textContent = S.pass ? (pass ? `${pass.name}${pass.steps.length > pass.name.split(', then ').length ? `, reached by ${pass.steps.slice(0, pass.steps.length - pass.name.split(', then ').length).map((s) => s.action).join(' → ')}` : ''}` : '') : `${data.scenarios} scenarios: single transitions, pairs of transitions, and refusal probes`;
+		handlers.querySelector('.name').textContent = S.pass ? (pass ? `${pass.name}${pass.steps.length > pass.name.split(', then ').length ? `, reached by ${pass.steps.slice(0, pass.steps.length - pass.name.split(', then ').length).map((s) => s.action).join(' → ')}` : ''}` : '') : `${data.scenarios} scenarios: single transitions, pairs of transitions, and refusal scenarios`;
 		[...handlers.querySelectorAll('.row')].forEach((row, j) => { const n = NAMES[j], c = n === 'observe' ? BLUE : AMBER, on = S.active?.name === n; const [b, dots, u] = row.children; b.style.color = c; row.style.background = on ? `${c}2e` : 'transparent'; row.style.boxShadow = on ? `inset 0 0 0 2px ${c}` : 'none';
 			if (S.pass) { const k = S.pass.done[n]; dots.innerHTML = `<i style="background:${c}"></i>`.repeat(k); u.textContent = k ? `× ${k}` : ''; }
 			else { const total = n === 'observe' ? data.observes : data.calls[n]; dots.innerHTML = `<i style="background:${c};border-radius:6px;height:22px;width:${total / data.observes * S.totals * 100}%"></i>`; u.textContent = Math.round(total * S.totals).toLocaleString('en'); } });

@@ -50,7 +50,7 @@ export default defineConfig({
 						{ label: 'Quick start', slug: 'start/quick-start' },
 						{ label: 'Install', slug: 'start/install' },
 						{ label: 'Tutorial: find a state bug', slug: 'start/tutorial' },
-						{ label: 'Examples: what models found', slug: 'examples' },
+						{ label: 'Found in our own tools', slug: 'start/our-own-tools' },
 					],
 				},
 				{

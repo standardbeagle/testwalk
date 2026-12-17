@@ -1,5 +1,5 @@
 ---
-title: 'Examples: what models found in our own tools'
+title: Found in our own tools
 description: Lifecycle and race models run with testwalk and statewalk against lci-cpp, agnt, tman and BeagleTerm, with the public pull requests for each model and fix.
 ---
 
@@ -30,18 +30,24 @@ Statewalk models of the reverse proxy, chaos rules and mock services, TLA+ for t
 configurations, and a Go adapter: [agnt#13](https://github.com/standardbeagle/agnt/pull/13).
 
 - **A daemon restart or crash lost every proxy, and the client was not told.** 28 of 141 generated proxy scenarios
-  failed; the shortest path was `start p1 → restart d`. Fixed in [agnt#19](https://github.com/standardbeagle/agnt/pull/19).
-- **A mock outlived the client that started it, and the end of one session stopped mocks another client used.**
-  22 generated mocks scenarios failed.
+  failed.
+- **Mocks belonged to the wrong session**: an `agnt mcp` outside `agnt run` attached to another session in the same
+  directory, so the mocks its agent started belonged to that session. Found by generated scenarios.
 - **MCP `proxy status` never reported `running`.** Found while writing the adapter, not by a scenario.
+
+All three are fixed in [agnt#19](https://github.com/standardbeagle/agnt/pull/19): proxy scenarios went from 113 of
+141 passing to 141 of 141. [agnt#18](https://github.com/standardbeagle/agnt/pull/18), a Postmark mock that accepted
+a wrong GUID, is a separate fix and was not a model finding.
 
 ## tman, a process runner
 
 [tman#50](https://github.com/standardbeagle/tman/pull/50) (merged) adds race models of tman processes writing the
 same run record, driven through real tman processes held at pause points. A run killed on request should end with
 exit 75; when a background sweep read the record before the run's own process wrote "killed" and exited, the sweep
-then saved its stale copy and the run ended with 130. The pause points are compiled only into a test build, and a
-unit test checks that the release build contains none. The [film](/testwalk/start/tutorial/) shows this race driven
+then saved its stale copy and the run ended with 130. It first showed when 4 of the 93 scenarios of tman's lifecycle
+model failed once on a busy machine; the race models then pinned down the order of steps that causes it, and four
+unit tests that force that order fail on the code before the fix. The pause points are compiled only into a test
+build: a unit test checks that the ordinary build has none, and CI checks the published binary. The [film](/testwalk/start/tutorial/) shows this race driven
 against tman with and without the fix.
 
 ## BeagleTerm, a terminal and agent fleet manager
@@ -54,12 +60,3 @@ fix they pass.
 ## A private web app
 
 A member restore rule that was wrong on 8 paths. The [members sample](/testwalk/start/tutorial/) reproduces it.
-
-## Samples you can run
-
-| sample | what it shows |
-|---|---|
-| [`samples/members`](https://github.com/standardbeagle/testwalk/tree/main/samples/members) | The restore bug: a 50-line model, a Python adapter, 246 scenarios, 42 failing. [Tutorial](/testwalk/start/tutorial/) |
-| [`samples/models`](https://github.com/standardbeagle/testwalk/tree/main/samples/models) | A minimal statewalk model and adapter |
-| [`samples/tla`](https://github.com/standardbeagle/testwalk/tree/main/samples/tla) | TLC on a hand-written TLA+ mutex, with an unguarded configuration expected to fail. [TLC](/testwalk/models/tlc/) |
-| [`templates/`](https://github.com/standardbeagle/testwalk/tree/main/templates) | Starter projects for .NET with React, Go, C++ and kw, each with a lifecycle model and an adapter |
