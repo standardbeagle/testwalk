@@ -1,0 +1,73 @@
+---
+title: 'A slow answer shows the wrong customer (React)'
+description: A support inbox's side panel hook shows an older request's customer after a newer one, because the AbortController it makes is never passed to fetch. Four unit tests pass; a hook lifetime model plays every order of answers.
+---
+
+import ModelDiagram from '../../../components/ModelDiagram.astro';
+
+The sample is [`samples/customer-panel`](https://github.com/standardbeagle/testwalk/tree/main/samples/customer-panel):
+a React hook, its Vitest unit tests, and an adapter built on statewalk's
+[React-hooks driver kit](https://github.com/standardbeagle/statewalk/tree/main/drivers/react-hooks).
+
+## The app
+
+A support agent works through an inbox. The side panel shows the customer whose conversation is open. Its header
+takes the customer's name from the inbox; everything under it (plan, open tickets, notes) comes from
+`useCustomer(id)`, which fetches `/api/customers/:id` and keeps the last customer on screen while the next loads.
+
+## What goes wrong
+
+The agent opens Alice's conversation, then Bob's, before Alice's request has answered. Bob's answer arrives first
+and the panel shows Bob. Then Alice's arrives, and the panel shows Alice's plan and tickets under Bob's name. The
+agent replies to Bob about Alice's account.
+
+The hook makes an `AbortController` per customer and aborts it in the effect's cleanup, but never passes the
+signal to `fetch`, so the abort cancels nothing. The four unit tests pass: their fetch mock answers each request
+as soon as it is made, so answers always arrive in order.
+
+## The model
+
+`Hook` is the panel: opened on a customer (`mount`), another customer selected (`rerender`), closed (`unmount`).
+`Request` is each fetch, answered or failed whenever the scenario says. A request for a customer no longer selected
+is `Superseded`; one out when the panel closed is `Orphaned`. An answer to either changes nothing. The kit's
+lifetime fields `stale` and `lateUpdates` are declared at 0.
+
+<ModelDiagram src="customer-panel/models/use-customer.mmd" alt="The hook and request machines: the hook goes None, Mounted, Changed, Unmounted; each request goes Pending, then Resolved or Rejected, or through Superseded and Orphaned to Ignored or Dropped." caption="models/use-customer.mmd, as statewalk check draws it from models/use-customer.kdl." />
+
+## The adapter
+
+```ts
+setup: (kit) => kit.installFetch({ respond: customerFor }), // every fetch is request rN, held until answered
+hook: ({ id }) => useCustomer(id),
+props: (_args, prev) => ({ id: prev ? 'bob' : 'alice' }), // open on alice, then select bob
+```
+
+The kit renders the hook with `renderHook`, holds each fetch until the scenario answers it, and counts state
+updates after unmount. statewalk starts the Vitest file as its driver through the kit's CLI.
+
+## The run
+
+```sh
+cd testwalk/samples/customer-panel && testwalk
+```
+
+```
+FAIL models run models/use-customer.kdl > resolve r2: Pending -> Resolved, then resolve r1: Superseded -> Ignored
+  (0.06 s): data-mismatch: h1.shown expected 'r2', observed 'r1', h1.stale expected 0, observed 1;
+  path: mount on h1 as agent → rerender on h1 as agent → resolve on r2 as api → resolve on r1 as api
+models  statewalk run models/use-customer.kdl: 22 passed, 31 failed, 0 not checked
+```
+
+Open on Alice (r1), select Bob (r2), Bob answers, Alice answers: the panel shows r1. The other failures are Alice's
+answer or error shown while Bob is still loading, and state updates after the panel closed.
+
+## The fix
+
+```diff
+-    fetch(`/api/customers/${encodeURIComponent(id)}`)
++    fetch(`/api/customers/${encodeURIComponent(id)}`, { signal: controller.signal })
+```
+
+```
+models  statewalk run models/use-customer.kdl: 53 passed, 0 failed, 0 not checked
+```

@@ -38,6 +38,8 @@ export default defineConfig({
 					items: [
 						{ label: 'Overview', slug: 'examples' },
 						{ label: 'A late ack in a job queue (Go)', slug: 'examples/jobqueue' },
+						{ label: 'A slow answer shows the wrong customer (React)', slug: 'examples/customer-panel' },
+						{ label: 'A pending save lands on the wrong note (React router)', slug: 'examples/notes-autosave' },
 						{ label: 'A double charge on retry (TLA+)', slug: 'examples/checkout-retry' },
 					],
 				},

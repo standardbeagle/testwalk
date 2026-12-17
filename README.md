@@ -88,6 +88,8 @@ Each ships with the bug, so the first run fails, and its README gives the one-li
 | sample | stack | what goes wrong |
 |---|---|---|
 | [`samples/jobqueue`](samples/jobqueue) | Go | a worker whose lease ran out acks a job another worker now holds |
+| [`samples/customer-panel`](samples/customer-panel) | React hook, TypeScript | an older request's answer shows after a newer one, under the wrong customer's name |
+| [`samples/notes-autosave`](samples/notes-autosave) | React hook, router | a debounced save fires after a route change and writes into the note just opened |
 | [`samples/checkout-retry`](samples/checkout-retry) | TLA+, TLC only | a retry that overlaps the first request charges the card twice |
 
 The [examples section](https://dev.standardbeagle.com/testwalk/examples/) of the docs walks through each one.

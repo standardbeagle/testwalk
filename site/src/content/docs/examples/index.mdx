@@ -14,4 +14,6 @@ quoted on these pages is the output the run prints.
 |---|---|---|---|
 | [members](/testwalk/start/tutorial/) | Python, HTTP | restoring a member who never signed in makes them active | a lifecycle model, every step and pair of steps |
 | [jobqueue](/testwalk/examples/jobqueue/) | Go | a worker whose lease ran out acks the job another worker now holds | a lifecycle model and its refusals, with a test clock |
+| [customer-panel](/testwalk/examples/customer-panel/) | React hook, TypeScript | an older request's answer shows after a newer one, under the wrong customer's name | a hook lifetime model, every order of answers |
+| [notes-autosave](/testwalk/examples/notes-autosave/) | React hook, virtual-router | a debounced save fires after a route change and writes into the note just opened | a hook model across a navigation, with fake timers |
 | [checkout-retry](/testwalk/examples/checkout-retry/) | TLA+ | a retry that overlaps the first request charges the card twice | TLC alone, on a hand-written spec |
