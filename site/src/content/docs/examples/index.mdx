@@ -1,0 +1,17 @@
+---
+title: Examples
+description: Small apps with real state bugs that their unit tests pass, each found by a lifecycle model or TLC, with the one-line fix.
+---
+
+Each example is a small app in the repository's
+[`samples`](https://github.com/standardbeagle/testwalk/tree/main/samples) folder with a bug of a kind that reaches
+production: its unit tests pass, and the model finds it. Each one runs in one command from its folder, `testwalk`,
+and ships with the bug, so the first run fails. Each page shows the model, the adapter, the failing output and the
+one-line fix. The repository's tests run every example with the bug and with the fix, and check that the output
+quoted on these pages is the output the run prints.
+
+| example | stack | what goes wrong | found by |
+|---|---|---|---|
+| [members](/testwalk/start/tutorial/) | Python, HTTP | restoring a member who never signed in makes them active | a lifecycle model, every step and pair of steps |
+| [jobqueue](/testwalk/examples/jobqueue/) | Go | a worker whose lease ran out acks the job another worker now holds | a lifecycle model and its refusals, with a test clock |
+| [checkout-retry](/testwalk/examples/checkout-retry/) | TLA+ | a retry that overlaps the first request charges the card twice | TLC alone, on a hand-written spec |

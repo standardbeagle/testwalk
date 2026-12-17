@@ -1,0 +1,90 @@
+---
+title: 'A double charge on retry (TLA+)'
+description: A checkout that reuses its idempotency key on retry still charges twice when the retry overlaps the first request. TLC finds the interleaving in a spec of under a hundred lines.
+---
+
+The sample is [`samples/checkout-retry`](https://github.com/standardbeagle/testwalk/tree/main/samples/checkout-retry):
+a TLA+ spec of a checkout calling its payments endpoint, run by testwalk's `tlc` node. No app runs. This is the case
+where the protocol is the thing to check, and TLC checks every way its requests and responses can interleave.
+
+## The checkout
+
+The checkout calls `POST /charges` with an `Idempotency-Key` header and retries when no response arrives in time.
+The endpoint looks the key up, charges the card if the key is new, and records the key with the result:
+
+```ts
+const seen = await db.oneOrNone("SELECT response FROM idempotency_keys WHERE key = $1", [key]);
+if (seen) return seen.response;                       // a retry of a charge already made
+const response = await gateway.charge(req.body);
+await db.none("INSERT INTO idempotency_keys (key, response) VALUES ($1, $2)", [key, response]);
+```
+
+A response can be lost, and the client's timeout can fire while the first request is still being processed.
+
+## What goes wrong
+
+The first client made a new key for every try, so a slow first request and its retry were two charges. The team
+moved the key above the retry loop. Customers are still charged twice, less often: when the retry reaches the
+server while the first request is between its `SELECT` and its `INSERT`, both find the key unused and both charge.
+
+## The spec
+
+[`Checkout.tla`](https://github.com/standardbeagle/testwalk/blob/main/samples/checkout-retry/Checkout.tla) has the
+client (send, time out and retry, receive, give up), the network (a response can be lost) and the endpoint, with
+each request's look-up and its charge as separate steps. `KeyPerAttempt` says which client it is: `as-built.cfg`
+is the first client, `fixed.cfg` the client after its fix. The property is one line:
+
+```tla
+ChargedAtMostOnce == charges <= 1
+```
+
+The sample's [`testwalk.kdl`](https://github.com/standardbeagle/testwalk/blob/main/samples/checkout-retry/testwalk.kdl):
+
+```kdl
+tier "models" {
+  tlc "Checkout.tla" "--config" "as-built.cfg" "--expect-violation"
+  tlc "Checkout.tla" "--config" "fixed.cfg"
+}
+```
+
+## The run
+
+```sh
+cd testwalk/samples/checkout-retry && testwalk      # needs docker
+```
+
+TLC finds the double charge in the first client, which the run expects, and again with the fixed client:
+
+```
+models  tlc Checkout.tla: 1 passed, 0 failed, 0 not checked (found as expected: invariant ChargedAtMostOnce is violated)
+FAIL models tlc Checkout.tla (fixed.cfg): invariant ChargedAtMostOnce is violated, shortest trace of 6 states:
+  1. Initial: seen={} sent=1 phase=<<"sent", "unsent">> client="waiting" charges=0;
+  2. Retry: seen={} sent=2 phase=<<"sent", "sent">> client="waiting" charges=0;
+  3. Check: seen={} sent=2 phase=<<"checked", "sent">> client="waiting" charges=0;
+  4. Check: seen={} sent=2 phase=<<"checked", "checked">> client="waiting" charges=0;
+  5. Charge: seen={1} sent=2 phase=<<"answered", "checked">> client="waiting" charges=1;
+  6. Charge: seen={1} sent=2 phase=<<"answered", "answered">> client="waiting" charges=2
+```
+
+The client retries before the first request is looked up. Both look-ups find no key, and both requests charge.
+
+## The fix
+
+The look-up has to claim the key. One line of the endpoint's `Check` step:
+
+```diff
+     /\ phase' = [phase EXCEPT ![t] = IF KeyOf(t) \in seen THEN "replayed" ELSE "checked"]
+-    /\ UNCHANGED seen
++    /\ seen' = seen \cup {KeyOf(t)}
+```
+
+In the endpoint, that is an `INSERT ... ON CONFLICT DO NOTHING` of the key before the charge; a request that inserts
+nothing returns the stored response, or 409 while the first request is still running. Then:
+
+```
+models  tlc Checkout.tla: 1 passed, 0 failed, 0 not checked (found as expected: invariant ChargedAtMostOnce is violated)
+models  tlc Checkout.tla: 1 passed, 0 failed, 0 not checked (37 distinct states, no error)
+```
+
+The first client's config keeps running with `--expect-violation`: its retries carry different keys, so it double
+charges whatever the endpoint does, and its test fails only if the spec stops being able to find that.

@@ -34,6 +34,14 @@ export default defineConfig({
 					],
 				},
 				{
+					label: 'Examples',
+					items: [
+						{ label: 'Overview', slug: 'examples' },
+						{ label: 'A late ack in a job queue (Go)', slug: 'examples/jobqueue' },
+						{ label: 'A double charge on retry (TLA+)', slug: 'examples/checkout-retry' },
+					],
+				},
+				{
 					label: 'Concepts',
 					items: [
 						{ label: 'Tiers and verdicts', slug: 'concepts/tiers' },

@@ -96,6 +96,11 @@ export PATH="$PATH:$HOME/.dotnet/tools"                    # if your shell canno
 cd testwalk/samples/members && testwalk                    # fails on purpose, in seconds
 ```
 
+More examples, each with a bug its unit tests pass and the one-line fix: a
+[Go job queue](/testwalk/examples/jobqueue/) that accepts a late ack, and a
+[checkout](/testwalk/examples/checkout-retry/) whose retry charges twice, found by TLC alone.
+[All examples](/testwalk/examples/).
+
 ## The rest of your suite, too
 
 The models tier is one tier in a general test runner. The same `testwalk.kdl` runs your existing tests through

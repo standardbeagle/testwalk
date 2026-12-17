@@ -1,0 +1,31 @@
+---
+/**
+ * A sample's model as statewalk draws it: the .mmd file `statewalk check` writes beside the model, one diagram per
+ * machine, rendered by Mermaid in the browser. The sample's tests keep the committed file equal to what check draws.
+ */
+import fs from 'node:fs';
+interface Props { src: string; alt: string; caption?: string }
+const { src, alt, caption } = Astro.props;
+const diagrams = fs.readFileSync(`../samples/${src}`, 'utf8').split(/\n(?=stateDiagram-v2)/).map((d) => d.trim()).filter(Boolean);
+---
+
+<figure class="model-diagram not-content" aria-label={alt}>
+	{diagrams.map((d) => <pre class="mermaid">{d}</pre>)}
+	{caption && <figcaption>{caption}</figcaption>}
+</figure>
+
+<script>
+	import mermaid from 'mermaid';
+	const draw = async () => {
+		const dark = document.documentElement.dataset.theme === 'dark';
+		mermaid.initialize({ startOnLoad: false, theme: dark ? 'dark' : 'neutral' });
+		await mermaid.run({ querySelector: '.model-diagram pre.mermaid' });
+	};
+	draw();
+</script>
+
+<style>
+	.model-diagram { margin: 1.5rem 0; display: flex; flex-wrap: wrap; gap: 1.5rem; align-items: flex-start; }
+	.model-diagram pre.mermaid { background: none; border: none; margin: 0; padding: 0; flex: 1 1 18rem; }
+	figcaption { flex-basis: 100%; font-size: var(--sl-text-sm); color: var(--sl-color-gray-2); }
+</style>
