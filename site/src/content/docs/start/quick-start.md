@@ -1,6 +1,6 @@
 ---
 title: Quick start
-description: Run testwalk on the sample app in two minutes, then point it at your own project.
+description: Run testwalk on the sample app, then set it up for your own project.
 ---
 
 ## See it find a bug
@@ -30,12 +30,12 @@ what differed and the steps that got there (trimmed and wrapped here; on screen 
 the scenario's file and line and the command that reruns it):
 
 ```
-FAIL models run members.kdl > remove m1: Invited -> RemovedInvite, then restore m1: RemovedInvite -> Invited
-  state-mismatch: m1 expected Invited, observed Active
-  path: invite on m1 as olive → remove on m1 as olive → restore on m1 as olive
+FAIL models run members.kdl > remove jeff: Invited -> RemovedInvite, then restore jeff: RemovedInvite -> Invited
+  state-mismatch: jeff expected Invited, observed Active
+  path: invite on jeff as sally → remove on jeff as sally → restore on jeff as sally
 ```
 
-The scenario is a pair of steps, *remove then restore*, run from a state one step in, which is why the path is
+The scenario is a pair of transitions, *remove then restore*, run from a state one step in, which is why the path is
 three steps long. The full line ends with the command that reruns that one scenario; `testwalk --tier models`
 reruns them all.
 

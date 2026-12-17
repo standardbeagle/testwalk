@@ -4,8 +4,8 @@
 model "members"
 fixture "empty-team"
 
-actor "olive" role="owner"
-actor "ivan" role="member"
+actor "sally" role="owner"
+actor "invitee" role="member"
 
 machine "Member" {
     state "None" unborn=#true description="not invited yet"
@@ -17,8 +17,8 @@ machine "Member" {
     // model keeps it apart because restore must remember the person never signed in.
     state "RemovedInvite" observe-as="Removed" description="removed before ever signing in"
 
-    instance "m1" initial="None"
-    instance "m2" initial="None"
+    instance "jeff" initial="None"
+    instance "kim" initial="None"
 
     action "invite" creates=#true {
         move from="None" to="Invited"

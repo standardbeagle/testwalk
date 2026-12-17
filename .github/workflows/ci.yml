@@ -41,6 +41,15 @@ jobs:
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
           export PATH="$HOME/.local/bin:$HOME/.dotnet/tools:$PATH"
           command -v statewalk || dotnet tool install -g Statewalk
+      - name: statewalk's driver packages
+        # samples/cancel-race builds against Statewalk.DriverKit and Statewalk.Seams. Until they are on nuget.org,
+        # they are packed from statewalk's main into a feed the sample's tests restore from (STATEWALK_FEED).
+        run: |
+          git clone --depth 1 https://github.com/standardbeagle/statewalk "$RUNNER_TEMP/statewalk"
+          for p in Statewalk.DriverKit Statewalk.Seams; do
+            dotnet pack "$RUNNER_TEMP/statewalk/src/$p" -c Release -o "$RUNNER_TEMP/statewalk-feed" -v:q -nologo
+          done
+          echo "STATEWALK_FEED=$RUNNER_TEMP/statewalk-feed" >> "$GITHUB_ENV"
       - name: build
         run: dotnet build Testwalk.slnx -c Release
       - name: host test services

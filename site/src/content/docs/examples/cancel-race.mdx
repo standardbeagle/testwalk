@@ -1,0 +1,103 @@
+---
+title: 'A cancel and a completion race (.NET)'
+description: A person cancels a job while a worker finishes it; both read, both write, and the second write replaces the first. A race model forces every interleaving through the real code at pause points compiled only into a test build.
+---
+
+import ModelDiagram from '../../../components/ModelDiagram.astro';
+
+The sample is [`samples/cancel-race`](https://github.com/standardbeagle/testwalk/tree/main/samples/cancel-race):
+a small .NET jobs service, its unit tests, a race model, and a driver that runs each interleaving the model names
+through the real code.
+
+## The app
+
+Two callers change a job. `Worker.Complete` runs when a worker has finished the job's work; `Canceller.Cancel`
+runs when a person presses Cancel. Both read the job, check that it is still running, and save it back as
+completed or cancelled. Every store call is atomic on its own; nothing makes the read and the write atomic
+together.
+
+## What goes wrong
+
+When the two overlap, both read the job as running and both write. The second write is made from a copy read
+before the first write, and replaces it. The person is told "cancelled" and the job ends up completed, or the
+worker is told its result was saved and the job ends up cancelled. `JobStore.Save` writes whatever copy it is
+given and never checks that the row is still the one the copy was read from.
+
+All five unit tests pass, and every one runs the two calls one after the other.
+
+This is the bug fixed in [tman PR #50](https://github.com/standardbeagle/tman/pull/50), where a sweep saved a
+stale copy of a run over a kill (exit 130 instead of 75), and the shape of the seven races closed in
+[BeagleTerm PR #411](https://github.com/standardbeagle/beagle-term/pull/411).
+
+## The model
+
+Three machines: the job, and one per side of the race. An action is one atomic step: a read of the row or a
+write of it. When one side writes, the other side's copy, if it has read, becomes `Stale`; a stale save is refused
+and the side is told so. Two invariants say that what each side was told is what the job says.
+
+<ModelDiagram src="cancel-race/race.mmd" alt="The race model: the worker goes Working, Read, then Saved, or Stale then Lost; the canceller goes Idle, Read, then Confirmed, or Stale then TooLate." caption="race.mmd, as statewalk check draws it from race.kdl. A save on one side moves the job and makes the other side's copy Stale." />
+
+`race.kdl` is the design with the protection; `statewalk check` and TLC pass it. `unprotected/race.kdl` takes
+the protection out, which is the code as it is, and both checkers find the interleaving that breaks it:
+
+```
+VIOLATION invariant a-confirmed-cancel-holds in j1=Completed, worker=Saved, canceller=Confirmed
+  shortest path: init → read on worker → read on canceller → save on canceller → save on worker
+```
+
+## The pause points
+
+The code marks the step between each read and its write with `Seams.At("complete.read")` and
+`Seams.At("cancel.read")`, from statewalk's [Statewalk.Seams](https://github.com/standardbeagle/statewalk/tree/main/src/Statewalk.Seams)
+kit. The call is `[Conditional("STATEWALK_SEAMS")]`: every build that does not define the symbol drops it, so
+Debug and Release carry no pause point at all. Only the driver's build, `-c Seams`, keeps them. A unit test reads
+the normal build's assembly and fails if it references the kit or holds a point's name.
+[Finding races with pause points](/testwalk/models/races/) is the guide to the technique.
+
+## The adapter
+
+In the driver, each side is an actor of a `SeamControl`. A side's `read` starts its call and lets it run to its
+pause point; its `save` lets it go and waits for its answer:
+
+```csharp
+_seams.Arm(side, Points[side]);
+var work = _seams.Run(side, () => Task.FromResult(side == "worker"
+    ? new Worker(_store).Complete("j1", "42 rows").ToString()
+    : new Canceller(_store).Cancel("j1").ToString()));
+var settled = await _seams.SettleAsync(side, work);   // parked at its point, or ended: refused
+```
+
+So "worker reads, canceller reads, canceller saves, worker saves" happens in the real code in that order, every
+run, with no sleeps and no load.
+
+## The run
+
+```sh
+cd testwalk/samples/cancel-race && testwalk
+```
+
+The unit tests pass, both checkers pass the model, and the scenarios that save from a stale copy fail:
+
+```
+models  tlc tla/cancel_race.tla: 1 passed, 0 failed, 0 not checked (10 distinct states, no error)
+FAIL models run race.kdl > save worker: Stale -> Lost (0.03 s): state-mismatch: j1 expected Cancelled, observed
+  Completed, worker expected Lost, observed Saved; path: read on worker as sys → read on canceller as sys →
+  save on canceller as sys → save on worker as sys
+models  statewalk run race.kdl: 18 passed, 6 failed, 0 not checked
+```
+
+## The fix
+
+`JobStore.Save` refuses a copy whose version is not the stored one:
+
+```diff
+     var stored = _rows[changed.Id];
++    if (stored.Version != changed.Version) return false;
+     _rows[changed.Id] = changed with { Version = stored.Version + 1 };
+```
+
+Both callers already handle a refused save. Then every interleaving passes:
+
+```
+models  statewalk run race.kdl: 24 passed, 0 failed, 0 not checked
+```

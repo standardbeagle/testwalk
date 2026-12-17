@@ -1,6 +1,6 @@
 ---
 title: 'Tutorial: find a state bug'
-description: Model a team-members lifecycle, drive the running app through every step and pair of steps, and find the restore bug that seven green unit tests miss.
+description: Model a team-members lifecycle, drive the running app through each transition and pair of transitions, and find the restore bug that seven green unit tests miss.
 ---
 
 import AdapterMap from '../../../components/AdapterMap.astro';
@@ -15,12 +15,15 @@ reactivate, remove and restore members.
 [Install](/testwalk/start/install/) testwalk and statewalk, have Python 3, and go to `testwalk/samples/members` in the
 clone.
 
-<DemoVideo scene="testwalk-demo" title="The tutorial as a film" description="4:05, with sound, captions and chapters" />
+<DemoVideo scene="testwalk-demo" title="The tutorial as a film" description="6:34, with sound, captions and chapters" />
+
+The film follows this tutorial, then adds a chapter on a race in tman, driven through pause points. That technique
+has its own guide: [Finding races with pause points](/testwalk/models/races/).
 
 ## 1. The tests pass
 
-The app has a unit test per handler, plus the restore case everyone thinks of: remove an active member, restore
-them, and they are active again.
+The app has a unit test per handler, plus one restore test: remove an active member, restore them, and they are
+active again.
 
 ```sh
 python3 -m unittest test_app
@@ -77,7 +80,7 @@ wrote out/members/members.tla, .cfg, .mmd
 ```
 
 The picture shows one member. The model has two, and statewalk explores both at once: six states each, 36 together. From them statewalk generates one scenario per transition, per
-pair of transitions, and per forbidden attempt. Nobody writes these by hand.
+pair of transitions, and per forbidden attempt. You don't write these by hand.
 
 ## 3. The adapter
 
@@ -128,27 +131,29 @@ testwalk
 
 ```
 unit  wall 0.04 s  ok
-serve  python3 app.py --port {app.port}  ready http://127.0.0.1:11181  0.06 s  ok
+serve  python3 app.py --port {app.port}  ready http://127.0.0.1:62039  0.06 s  ok
 models  statewalk check members.kdl: 1 passed, 0 failed, 0 not checked
 models  statewalk gen members.kdl: 1 passed, 0 failed, 0 not checked
-FAIL models run members.kdl > remove m1: Invited -> RemovedInvite, then restore m1: RemovedInvite -> Invited (0.01 s): state-mismatch: m1 expected Invited, observed Active; path: invite on m1 as olive → remove on m1 as olive → restore on m1 as olive (pairs.feature:94: Do restore on m1 as olive) — repro: testwalk --tier models --select 'run members.kdl > remove m1: Invited -> RemovedInvite, then restore m1: RemovedInvite -> Invited'
+FAIL models run members.kdl > remove jeff: Invited -> RemovedInvite, then restore jeff: RemovedInvite -> Invited (0.01 s): state-mismatch: jeff expected Invited, observed Active; path: invite on jeff as sally → remove on jeff as sally → restore on jeff as sally (pairs.feature:94: Do restore on jeff as sally) — repro: testwalk --tier models --select 'run members.kdl > remove jeff: Invited -> RemovedInvite, then restore jeff: RemovedInvite -> Invited'
 (41 more FAIL lines)
 models  statewalk run members.kdl: 204 passed, 42 failed, 0 not checked
 models  coverage: .testwalk/coverage/models/members.json
-models  248 tests  42 failed  1.86 s  133/s  wall 2.15 s  fail
-serve  stopped  0.00 s
-run 01ma2bwk7tzx9jkx4qqrg9aa02  2 tiers  wall 2.19 s  fail
+models  248 tests  42 failed  1.54 s  161/s  wall 1.84 s  fail
+serve  stopped  0.01 s
+run 01ma2mge89dj5340jc4a4fqvt3  2 tiers  wall 1.88 s  fail
 ```
 
 The unit tier passes. The models tier fails 42 of its 246 scenarios, every one a restore of someone who never
-signed in, and each `FAIL` line says what differed (`m1 expected Invited, observed Active`) and the path that
+signed in, and each `FAIL` line says what differed (`jeff expected Invited, observed Active`) and the path that
 got there, ending with the command that reruns that one scenario. (stdout carries the same failures as JSON lines,
 and the result last.)
 
 ## 5. The bug
 
-Follow the path: invite `m1`, remove them before they sign in, restore them. The model expects `Invited`. The app
-says `Active`: a person who never signed in, never accepted anything, is now an active member holding a seat.
+Follow the path. Sally, the team owner, invites Jeff, removes him before he accepts, and later restores him. The
+model expects `Invited`. The app says `Active`: Jeff never signed in and never accepted the invitation, yet he is
+listed as an active member with access he never set up, and he gets no new invitation. The sample serves a page for
+Sally at `/`, where you can click through the same three steps and see it.
 
 <Lifecycle bug actions={['restore']} alt="The same lifecycle with both restore arrows lit, and a dashed red arrow from RemovedInvite to Active labelled: the app went here." caption="The model's restore arrows, and where the app went." />
 
@@ -196,5 +201,5 @@ run 01ma2bwr6jmhrqa2ae3pktbpnt  2 tiers  wall 1.96 s  ok
 - The adapter is the only code that knows the app's API. Write a second one for the UI (Playwright) and the same model
   checks the UI.
 
-Next: [the models tier](/testwalk/concepts/models/), [statewalk](/testwalk/models/statewalk/), and
-[TLC](/testwalk/models/tlc/).
+Next: [the models tier](/testwalk/concepts/models/), [statewalk](/testwalk/models/statewalk/),
+[TLC](/testwalk/models/tlc/), and [what models found in our own tools](/testwalk/start/our-own-tools/).

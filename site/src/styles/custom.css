@@ -29,7 +29,3 @@
 	--sl-color-accent-high: #4a2f00;
 }
 .hero .tagline { max-width: 40rem; }
-.tw-numbers { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: 1rem; margin: 1.5rem 0; }
-.tw-numbers div { border: 1px solid var(--sl-color-hairline); border-radius: 0.5rem; padding: 1rem; }
-.tw-numbers strong { display: block; font-size: 2rem; line-height: 1.1; color: var(--sl-color-accent); }
-.tw-numbers span { color: var(--sl-color-gray-2); font-size: var(--sl-text-sm); }
