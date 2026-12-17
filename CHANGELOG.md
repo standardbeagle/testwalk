@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.4 (2026-12-17)
+
+- **No realm sweep where no Keycloak is expected.** A run of a project that uses no Keycloak no longer asks the host's
+  Keycloak to sweep stale run realms, so a stopped one prints nothing. `testwalk reap` still sweeps, and when it
+  cannot reach Keycloak it says so once and names `testwalk services up`.
+
 ## 0.2.3 (2026-12-17)
 
 - **testwalk's own names.** The env contract is `TESTWALK_TEST_*` (and `TESTWALK_KEEP_OUTPUT`, `TESTWALK_INPUT`,
