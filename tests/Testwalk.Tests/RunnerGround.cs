@@ -32,13 +32,13 @@ public sealed class RunnerGround : IDisposable
     /// </summary>
     public const string FakeTests = """
         reports="$1"; shift
-        tier="$WORKTRACK_TEST_TIER"
+        tier="$TESTWALK_TEST_TIER"
         printf '%s\n' "$@" > "argv-$tier.txt"
         echo "$reports" > "reports-$tier.txt"
         export -p > "env-$tier.txt"
         echo $$ > "pid-$tier.txt"
         read -r ledgers < ledger-dir.txt
-        while IFS= read -r line || [ -n "$line" ]; do printf '%s\n' "$line"; done < "$ledgers/$WORKTRACK_TEST_RUN.json" > "ledger-$tier.json"
+        while IFS= read -r line || [ -n "$line" ]; do printf '%s\n' "$line"; done < "$ledgers/$TESTWALK_TEST_RUN.json" > "ledger-$tier.json"
         status=0
         {
           echo '<testsuites><testsuite name="s">'
@@ -218,9 +218,9 @@ public sealed class RunnerGround : IDisposable
 
     public string[] Argv(string tier) => File.ReadAllLines(Path.Combine(Repo, $"argv-{tier}.txt"));
 
-    /// <summary>The <c>WORKTRACK_TEST_*</c> variables the tier's process had.</summary>
+    /// <summary>The <c>TESTWALK_TEST_*</c> variables the tier's process had.</summary>
     public Dictionary<string, string> EnvContract(string tier) => Exported(Read($"env-{tier}.txt"))
-        .Where(v => v.Key.StartsWith("WORKTRACK_TEST_", StringComparison.Ordinal)).ToDictionary();
+        .Where(v => v.Key.StartsWith("TESTWALK_TEST_", StringComparison.Ordinal)).ToDictionary();
 
     /// <summary>
     /// The variables in what <c>export -p</c> printed: <c>export NAME='value'</c> as dash prints it,

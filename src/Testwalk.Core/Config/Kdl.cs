@@ -91,7 +91,7 @@ public static class Kdl
                     var (atLine, atColumn) = (_line, Column);
                     var word = BareName();
                     throw new KdlSyntaxException(atLine, atColumn, _pos < text.Length && text[_pos] == '='
-                        ? $"properties ('{word}=') are not used in worktrack configuration; write a child node"
+                        ? $"properties ('{word}=') are not used in testwalk configuration; write a child node"
                         : $"'{word}' is not a value; quote a string");
                 }
             }
@@ -175,13 +175,13 @@ public static class Kdl
                 var c = text[_pos];
                 if (c is ' ' or '\t' or '\r' or '﻿') _pos++;
                 else if (c == '\n' && newlines) NewLine();
-                else if (c == '\\') throw Error("line continuations are not used in worktrack configuration");
+                else if (c == '\\') throw Error("line continuations are not used in testwalk configuration");
                 else if (c == '/' && Peek(1) == '/')
                 {
                     while (_pos < text.Length && text[_pos] != '\n') _pos++;
                 }
                 else if (c == '/' && Peek(1) == '*') BlockComment();
-                else if (c == '/' && Peek(1) == '-') throw Error("slashdash comments are not used in worktrack configuration");
+                else if (c == '/' && Peek(1) == '-') throw Error("slashdash comments are not used in testwalk configuration");
                 else return;
             }
         }

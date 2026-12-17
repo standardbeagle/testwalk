@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.3 (2026-12-17)
+
+- **testwalk's own names.** The env contract is `TESTWALK_TEST_*` (and `TESTWALK_KEEP_OUTPUT`, `TESTWALK_INPUT`,
+  `TESTWALK_REPO`); state lives under `~/.config/testwalk`, `~/.local/state/testwalk` and `~/.cache/testwalk`; new host
+  services are `testwalk-test-pg<major>` and `testwalk-test-kc<major>`; `testwalk init` writes `tests/Testwalk.Testing`
+  and `tests/testwalk-testing`; a test host reports query counts in `x-testwalk-query-cost`. The earlier names keep
+  working (docs/config.md, "Migrating from worktrack"): every variable is handed under both, read under either; an
+  existing services file, its containers, ledgers, Playwright store and adapter copies are used where they are.
+
 ## Unreleased
 
 - **The members sample reads as an adapter should.** `driver.py` is one function per action and an `observe`; the

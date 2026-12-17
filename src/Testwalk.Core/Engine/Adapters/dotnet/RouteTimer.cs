@@ -1,4 +1,4 @@
-// Worktrack.Testing {{worktrack-version}} sha256:{{content-sha256}}: written by `worktrack test init dotnet`; refresh it with init, never edit it.
+// Testwalk.Testing {{testwalk-version}} sha256:{{content-sha256}}: written by `testwalk init dotnet`; refresh it with init, never edit it.
 using System.Buffers;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
@@ -6,14 +6,14 @@ using System.Text.Json;
 using Microsoft.Win32.SafeHandles;
 using Xunit;
 
-namespace Worktrack.Testing;
+namespace Testwalk.Testing;
 
 /// <summary>
-/// Appends one route record per request to the file <c>WORKTRACK_TEST_ROUTES</c> names:
+/// Appends one route record per request to the file <c>TESTWALK_TEST_ROUTES</c> names:
 /// <c>{"test","method","path","ms"}</c>, the running test's display name (null outside a test, as
 /// in a fixture's setup), the method, the path without its query and still raw (the runner turns
 /// ids into <c>{id}</c>), and the milliseconds until the response's headers arrived. When the test
-/// host answers with its query counts (the <c>x-worktrack-query-cost</c> header, one JSON object),
+/// host answers with its query counts (the <c>x-testwalk-query-cost</c> header, one JSON object),
 /// their fields join the record as they came: the runner reads them, this writes them.
 /// </summary>
 /// <remarks>
@@ -24,7 +24,10 @@ namespace Worktrack.Testing;
 /// </remarks>
 public sealed partial class RouteTimer : DelegatingHandler
 {
-    private const string QueryCountsHeader = "x-worktrack-query-cost";
+    private const string QueryCountsHeader = "x-testwalk-query-cost";
+
+    // The header's name before testwalk's own: a test host written for it still reports its counts.
+    private const string EarlierQueryCountsHeader = "x-worktrack-query-cost";
 
     private readonly SafeFileHandle _routes;
 
@@ -46,7 +49,8 @@ public sealed partial class RouteTimer : DelegatingHandler
         var started = Stopwatch.GetTimestamp();
         var response = await base.SendAsync(request, cancellationToken);
         var ms = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
-        var counts = response.Headers.TryGetValues(QueryCountsHeader, out var values) ? values.Single() : null;
+        var counts = response.Headers.TryGetValues(QueryCountsHeader, out var values) ? values.Single()
+            : response.Headers.TryGetValues(EarlierQueryCountsHeader, out var earlier) ? earlier.Single() : null;
         Append(test, request.Method.Method, path, ms, counts);
         return response;
     }
@@ -84,12 +88,12 @@ public sealed partial class RouteTimer : DelegatingHandler
     private static SafeFileHandle OpenForAppend(string path)
     {
         if (!OperatingSystem.IsLinux())
-            throw new PlatformNotSupportedException("RouteTimer appends with Linux's O_APPEND; `worktrack test` runs its tiers on Linux");
+            throw new PlatformNotSupportedException("RouteTimer appends with Linux's O_APPEND; `testwalk` runs its tiers on Linux");
         var fd = Open(path, WriteOnly | Create | AppendAtEnd | CloseOnExec, 420 /* 0644 */);
         if (fd < 0)
         {
             var errno = Marshal.GetLastPInvokeError();
-            throw new IOException($"cannot open {path} (WORKTRACK_TEST_ROUTES) to append: {Marshal.GetPInvokeErrorMessage(errno)}");
+            throw new IOException($"cannot open {path} (TESTWALK_TEST_ROUTES) to append: {Marshal.GetPInvokeErrorMessage(errno)}");
         }
         return new SafeFileHandle(fd, ownsHandle: true);
     }

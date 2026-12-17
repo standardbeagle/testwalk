@@ -25,7 +25,7 @@ public sealed record QueryCounts(long Statements, long RowsRead, long RowsWritte
 }
 
 /// <summary>
-/// The one reader of a tier's route records (<c>WORKTRACK_TEST_ROUTES</c>): one JSON object per
+/// The one reader of a tier's route records (<c>TESTWALK_TEST_ROUTES</c>): one JSON object per
 /// line with exactly <c>test</c>, <c>method</c>, <c>path</c> and <c>ms</c>, and either all of a
 /// request's query counts or none. A line that is not that, or whose counts contradict themselves,
 /// is <see cref="CheckUnreadableException"/> naming the line: a judge over records it had to guess
@@ -36,7 +36,7 @@ public static partial class RouteRecords
     public const string FileName = "routes.jsonl";
 
     /// <summary>The response header a project's test host puts a request's counts in, as one JSON object, for the adapters to copy into its record.</summary>
-    public const string QueryCountsHeader = "x-worktrack-query-cost";
+    public const string QueryCountsHeader = "x-testwalk-query-cost";
 
     private static readonly string[] Keys = ["test", "method", "path", "ms"];
     private static readonly string[] CountKeys = ["statements", "rows_read", "rows_written", "write_statements", "repeat_reads"];

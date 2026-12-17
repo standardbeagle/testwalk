@@ -17,7 +17,7 @@ public sealed record RealmUser(string Username, string Password, string Subject)
 /// <para>The client the env contract names is the export's one confidential client that is not
 /// Keycloak's own (<c>account</c>, <c>admin-cli</c>, ...) and not bearer-only: a test gets a token
 /// for a user from it by the direct grant. An export with none or several such is refused rather
-/// than guessed between. Its users are named in <c>WORKTRACK_TEST_OIDC_USERS</c> by username,
+/// than guessed between. Its users are named in <c>TESTWALK_TEST_OIDC_USERS</c> by username,
 /// service-account users aside (they have no password; their client's secret is theirs).</para>
 /// </summary>
 public sealed class RunRealm(HostService service, KeycloakPlan plan, string run, string repo, RunLedger ledger)
@@ -63,7 +63,7 @@ public sealed class RunRealm(HostService service, KeycloakPlan plan, string run,
             if (BuiltInClients.Contains(id)) continue;
             if (clientId is not null)
                 throw new CheckUnreadableException(
-                    $"{plan.Realm} has two confidential clients, {clientId} and {id}; the env contract names one (WORKTRACK_TEST_OIDC_CLIENT_ID), so make the other public or bearer-only");
+                    $"{plan.Realm} has two confidential clients, {clientId} and {id}; the env contract names one (TESTWALK_TEST_OIDC_CLIENT_ID), so make the other public or bearer-only");
             if (!Flag(client, "directAccessGrantsEnabled"))
                 throw new CheckUnreadableException(
                     $"{plan.Realm}: client {id} does not enable direct access grants; a test gets a user's token from it by the direct grant, so set \"directAccessGrantsEnabled\": true");
@@ -115,10 +115,10 @@ public sealed class RunRealm(HostService service, KeycloakPlan plan, string run,
             },
             new Dictionary<string, string>(StringComparer.Ordinal)
             {
-                ["WORKTRACK_TEST_OIDC_ISSUER"] = Issuer,
-                ["WORKTRACK_TEST_OIDC_CLIENT_ID"] = clientId,
-                ["WORKTRACK_TEST_OIDC_CLIENT_SECRET"] = clientSecret,
-                ["WORKTRACK_TEST_OIDC_USERS"] = usersJson.ToJsonString(),
+                ["TESTWALK_TEST_OIDC_ISSUER"] = Issuer,
+                ["TESTWALK_TEST_OIDC_CLIENT_ID"] = clientId,
+                ["TESTWALK_TEST_OIDC_CLIENT_SECRET"] = clientSecret,
+                ["TESTWALK_TEST_OIDC_USERS"] = usersJson.ToJsonString(),
             });
     }
 

@@ -47,7 +47,7 @@ public static class RunRealmSweep
 
     /// <summary>Removes the stale run realms of every Keycloak in <paramref name="services"/>; a Keycloak that cannot be asked is reported, not fatal.</summary>
     public static async Task<ImmutableArray<SweptRealm>> SweepAsync(string ledgers, ImmutableArray<HostService> services, DateTimeOffset now, CancellationToken ct,
-        TimeSpan? within = null)
+        TimeSpan? within = null, string? earlierLedgers = null)
     {
         var wait = within ?? Deadline;
         var swept = ImmutableArray.CreateBuilder<SweptRealm>();
@@ -67,7 +67,7 @@ public static class RunRealmSweep
                 continue;
             }
             // Read after the realms: a run that starts in between has a fresh realm, which the age keeps.
-            var ledgered = LedgeredRuns(ledgers);
+            var ledgered = earlierLedgers is null ? LedgeredRuns(ledgers) : LedgeredRuns(ledgers).Concat(LedgeredRuns(earlierLedgers)).ToHashSet(StringComparer.Ordinal);
             foreach (var realm in Stale(realms, ledgered, now))
             {
                 try

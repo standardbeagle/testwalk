@@ -19,7 +19,13 @@ public static class BrowserStore
     public const string Shell = "chromium-headless-shell";
 
     /// <summary>The host's store under <paramref name="home"/>.</summary>
-    public static string StoreUnder(string home) => Path.Combine(home, ".cache", "worktrack2", "ms-playwright");
+    public static string StoreUnder(string home)
+    {
+        // A host that filled the store under testwalk's earlier name keeps it, rather than download every browser again.
+        var own = Path.Combine(home, ".cache", "testwalk", "ms-playwright");
+        var earlier = Runs.EarlierNames.Earlier(home, ".cache", "ms-playwright");
+        return !Directory.Exists(own) && Directory.Exists(earlier) ? earlier : own;
+    }
 
     /// <summary>Whether <paramref name="store"/> holds a whole install of the shell at <paramref name="revision"/> (Playwright writes the marker last).</summary>
     public static bool Installed(string store, string revision) =>
