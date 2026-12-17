@@ -71,7 +71,7 @@ public sealed class ModelsTierTests
         var failed = run.Of("fail");
         Assert.Equal(3, failed.Length);
         Assert.All(failed, e => Assert.StartsWith("run lamp.kdl > ", e.GetProperty("test").GetString()));
-        Assert.All(failed, e => Assert.StartsWith("statewalk run lamp.kdl features --driver", e.GetProperty("repro").GetString()));
+        Assert.All(failed, e => Assert.StartsWith("testwalk --tier models --select 'run lamp.kdl > ", e.GetProperty("repro").GetString()));
         Assert.Contains("state-mismatch", failed[0].GetProperty("message").GetString());
         // The failure line says what differed and how to get there, not only where it was noticed.
         Assert.All(failed, e => Assert.Contains("l1 expected Off, observed On", e.GetProperty("message").GetString()));
