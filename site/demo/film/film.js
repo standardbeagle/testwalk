@@ -72,7 +72,7 @@ function rowsOf(p, test) { return p.rows.flatMap((r, i) => (test(r) ? [i] : []))
 function mark(p, i, c, on) { const el = p.lastChild.children[i]; if (on > 0) { el.style.background = `${c}${Math.round(on * 38).toString(16).padStart(2, '0')}`; el.style.borderLeftColor = `${c}${Math.round(on * 255).toString(16).padStart(2, '0')}`; } }
 function wipe(p) { for (const el of p.lastChild.children) { el.style.background = ''; el.style.borderLeftColor = 'transparent'; } }
 const bodyOf = (p) => p.querySelector('.body');
-const scrollTo = (p, px) => { bodyOf(p).style.transform = `translateY(${-px}px)`; };
+const scrollTo = (p, px) => { if (!p.classList.contains('term')) px = Math.round(px / 31) * 31; bodyOf(p).style.transform = `translateY(${-px}px)`; };
 const rowY = (p, i) => p.lastChild.children[i].offsetTop + p.lastChild.children[i].offsetHeight / 2;
 const limit = (p) => Math.max(0, p.lastChild.scrollHeight - (p.clientHeight - p.firstChild.offsetHeight));
 
@@ -128,7 +128,8 @@ const scenes = {
 		states.forEach((i, j) => { const at = inA + j * dA, name = model.rows[i].match(/"(\w+)"/)[1]; S.placed[name] = ramp(t, at); const on = during(t, at, at + dA + 0.3, 0.25); mark(model, i, BLUE, on); light(N, name, BLUE, on); });
 		moves.forEach((i, j) => { const at = inB + j * dB, [, from, to] = model.rows[i].match(/from="(\w+)" to="(\w+)"/), act = model.rows.slice(0, i).findLast((r) => r.includes('action ')).match(/"(\w+)"/)[1]; const id = `${act}-${from}-${to}`; S.drawn[id] = ramp(t, at, 0.5); const on = during(t, at, at + dB + 0.3, 0.25); mark(model, i, AMBER, on); light(E, id, AMBER, on); });
 		const max = limit(model), down = max * ease((t - inB) / (L.m3.e - inB)), back = ramp(t, L.m4.s - 0.1, 0.8);
-		scrollTo(model, mix(down, Math.min(max, rowY(model, moves[4]) - 420), back));
+		const toState = Math.min(max, rowY(model, states[5]) - 300), toMove = Math.min(max, rowY(model, moves[4]) - 420), half = ramp(t, (L.m4.s + L.m4.e) / 2, 0.8);
+		scrollTo(model, mix(down, mix(toState, toMove, half), back));
 		if (t > L.m4.s) { const q = during(t, L.m4.s + 0.3, L.m5.s); const apart = [states[5], ...moves.filter((i) => /RemovedInvite/.test(model.rows[i]))]; apart.forEach((i) => mark(model, i, AMBER, q)); N.RemovedInvite = { c: AMBER, p: q }; N.Removed = { c: BLUE, p: q }; light(E, 'restore-RemovedInvite-Invited', AMBER, q); light(E, 'restore-Removed-Active', BLUE, q); }
 		S.show = { model: during(t, a, L.m5.s + 0.1), check: during(t, L.m5.s, b - 0.1) };
 		replay(terms.check, data.terminal.check, t, L.m5.s + 0.1);

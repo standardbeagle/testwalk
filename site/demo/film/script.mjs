@@ -4,7 +4,7 @@ export const VOICE = 'en-US-AndrewMultilingualNeural', RATE = '+2%';
 
 export const chapters = [
 	{ id: 'bug', title: 'The bug', lines: [
-		{ id: 'b1', text: 'This team app passes all seven of its unit tests. Watch one member.', least: 4 },
+		{ id: 'b1', text: 'testwalk found a bug in this team app, and the app passes all seven of its unit tests. Watch one member.', least: 5.2 },
 		{ id: 'b2', text: 'Invite them, then remove them before they ever sign in.', least: 3.6 },
 		{ id: 'b3', text: 'Restore them.', least: 2.4, rest: 0.4 },
 		{ id: 'b4', text: 'They should be invited again. The app makes them an active member, and they have never signed in.', rest: 0.6 },
@@ -53,6 +53,6 @@ export const chapters = [
 	] },
 	{ id: 'yours', title: 'Try it', lines: [
 		{ id: 'y1', text: 'On our own projects, this found six bugs in a C plus plus code indexer, three in a Go dev proxy, and the real version of this one, in a web app.', caption: 'On our own projects, this found six bugs in a C++ code indexer, three in a Go dev proxy, and the real version of this one, in a web app.', rest: 0.5 },
-		{ id: 'y2', text: 'The app, the model and the adapter are in the repository, under samples, members. Build testwalk and statewalk as the quick start shows, and run testwalk there. It fails, on purpose. Then fix it.', caption: 'The app, the model and the adapter are in the repository, under samples/members. Build testwalk and statewalk as the quick start shows, and run testwalk there. It fails, on purpose. Then fix it.', rest: 2.5 },
+		{ id: 'y2', text: 'The app, the model and the adapter are in the repository, under samples, members. Build testwalk and statewalk from source, run testwalk there, and watch it fail. Then fix it.', caption: 'The app, the model and the adapter are in the repository, under samples/members. Build testwalk and statewalk from source, run testwalk there, and watch it fail. Then fix it.', rest: 2.5 },
 	] },
 ];
