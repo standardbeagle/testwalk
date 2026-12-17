@@ -1,0 +1,57 @@
+// The job queue's leases: a job is enqueued, a worker leases it, and acks it when the work is done. A lease lasts
+// 30 seconds; a worker that has not acked by then has lost the job, and another worker may lease it.
+//   statewalk check models/jobqueue.kdl
+model "jobqueue"
+
+actor "svc" role="service"
+
+machine "Job" {
+    state "None" unborn=#true description="not enqueued yet"
+    state "Queued" initial=#true observe="queued: ready to lease"
+    state "Leased" observe="leased: a worker holds a live lease on it"
+    state "Done" terminal=#true observe="done"
+
+    instance "j1" initial="None"
+
+    action "enqueue" creates=#true {
+        move from="None" to="Queued"
+        roles "service"
+    }
+    // Thirty seconds pass with no ack. The job is ready again; the worker that held it does not know yet.
+    action "expire" environment=#true {
+        move from="Leased" to="Queued"
+        roles "service"
+        clock by="PT31S"
+        effect machine="Worker" from="Holding" to="Lapsed"
+    }
+}
+
+machine "Worker" {
+    state "Idle" initial=#true observe="holds no lease"
+    state "Holding" observe="holds a live lease"
+    // The worker still has its lease in hand, and it has run out. Its ack must be refused: the job is queued
+    // again, or another worker is working on it.
+    state "Lapsed" observe="holds a lease that has run out"
+
+    instance "w1"
+    instance "w2"
+
+    action "lease" {
+        move from="Idle" to="Holding"
+        move from="Lapsed" to="Holding"
+        requires "j1 is Queued"
+        roles "service"
+        effect machine="Job" from="Queued" to="Leased"
+        refusal "empty" reason="guard"
+        refusal "busy" from="Holding" reason="state"
+    }
+    action "ack" {
+        move from="Holding" to="Idle"
+        roles "service"
+        effect machine="Job" from="Leased" to="Done"
+        refusal "lease_expired" from="Lapsed" reason="state"
+    }
+}
+
+// One worker at a time holds the job.
+invariant "one-holder" "count(Worker, Holding) <= 1"

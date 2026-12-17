@@ -1,0 +1,98 @@
+---
+title: 'A late ack in a job queue (Go)'
+description: A Go job queue accepts an ack from a worker whose lease ran out, and finishes a job another worker is working on. Seven unit tests pass; the model's refusals find it.
+---
+
+import ModelDiagram from '../../../components/ModelDiagram.astro';
+
+The sample is [`samples/jobqueue`](https://github.com/standardbeagle/testwalk/tree/main/samples/jobqueue): a job
+queue with leases, its unit tests, and the adapter statewalk drives it through, all in Go.
+
+## The app
+
+A worker leases the oldest ready job and holds it for 30 seconds. It acks the job when the work is done. A worker
+that has not acked in 30 seconds loses the lease: the job goes back to the queue, and another worker can lease it.
+These are the rules of a Postgres `SKIP LOCKED` table or a cloud queue's visibility timeout.
+
+A worker that took too long must not be able to finish the job anyway, because by then the job is queued again or
+another worker holds it. Its ack has to be refused.
+
+## What goes wrong
+
+`Ack` checks that the job is still leased and that the lease has not run out:
+
+```go
+if j.state != leased || !q.now().Before(j.expires) {
+	return ErrLeaseExpired
+}
+```
+
+`j.expires` is the deadline of the job's current lease, which is not necessarily the caller's. When worker 1 runs
+past its 30 seconds and worker 2 leases the job, the job has a fresh deadline. Worker 1's late ack passes both
+checks and marks the job done while worker 2 is still working on it.
+
+The seven unit tests pass, including "an ack after the lease expired is refused". In that test nobody leased the
+job again before the late ack, so the job is still queued and the first check refuses it.
+
+## The model
+
+Two machines: the job, and each of two workers. `Lapsed` is a worker that still has its lease in hand after the
+lease ran out. Thirty seconds passing is an environment action, `expire`, which the adapter carries out by moving
+the queue's test clock. `ack` has no move from `Lapsed`, so the model expects a lapsed worker's ack to be refused.
+
+<ModelDiagram src="jobqueue/models/jobqueue.mmd" alt="The job queue model: a job goes None, Queued, Leased, Done, and back to Queued when its lease expires; a worker goes Idle, Holding, and Lapsed when the lease expires under it." caption="models/jobqueue.mmd, as statewalk check draws it from models/jobqueue.kdl. The lease and ack arrows on the worker move the job too; the expire arrow on the job moves every holding worker to Lapsed." />
+
+## The adapter
+
+One Go function per action, each calling the queue's exported API, and `observe`, which reads a job's status and
+each worker's lease status back:
+
+```go
+func lease(worker string) error {
+	l, err := q.Lease(worker)
+	if err == nil {
+		leases[worker] = l
+	}
+	return err
+}
+
+// ack hands back the lease the worker holds, live or not, as a worker that finished late would.
+func ack(worker string) error { return q.Ack(leases[worker]) }
+
+// expire lets the time a lease lasts go by.
+func expire(by time.Duration) { now = now.Add(by) }
+```
+
+The rest of [`models/driver/main.go`](https://github.com/standardbeagle/testwalk/blob/main/samples/jobqueue/models/driver/main.go)
+is the JSON-lines loop statewalk talks to.
+
+## The run
+
+```sh
+cd testwalk/samples/jobqueue && testwalk
+```
+
+The `unit` tier passes; the `models` tier fails 4 of its 34 scenarios, each on a lapsed worker's ack that the
+queue accepted:
+
+```
+unit  7 tests  0.00 s  wall 2.47 s  ok
+FAIL models run models/jobqueue.kdl > refusals when j1=Leased, w1=Lapsed, w2=Holding (0.02 s): accepted-forbidden:
+  the product performed ack on w1 as svc, which the model forbids (state: w1 is Lapsed and ack has no move from it);
+  path: enqueue on j1 as svc → lease on w1 as svc → expire on j1 as svc → lease on w2 as svc → ack on w1 as svc
+  (expect refused)
+models  statewalk run models/jobqueue.kdl: 30 passed, 4 failed, 0 not checked
+```
+
+## The fix
+
+The ack must come from the job's current lease. One condition in `Ack`:
+
+```diff
+-	if j.state != leased || !q.now().Before(j.expires) {
++	if j.state != leased || j.lease != l.ID || !q.now().Before(j.expires) {
+```
+
+```
+models  statewalk run models/jobqueue.kdl: 34 passed, 0 failed, 0 not checked
+```

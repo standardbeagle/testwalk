@@ -1,0 +1,15 @@
+stateDiagram-v2
+    %% jobqueue: machine Job
+    None : None
+    note right of None : not enqueued yet
+    [*] --> None
+    None --> Queued : enqueue by service
+    Leased --> Queued : expire by service / every Worker Holding→Lapsed
+    Done --> [*]
+
+stateDiagram-v2
+    %% jobqueue: machine Worker
+    [*] --> Idle
+    Idle --> Holding : lease by service [j1 is Queued] / every Job Queued→Leased
+    Lapsed --> Holding : lease by service [j1 is Queued] / every Job Queued→Leased
+    Holding --> Idle : ack by service / every Job Leased→Done

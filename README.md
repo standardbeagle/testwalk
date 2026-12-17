@@ -103,6 +103,18 @@ The fix is one line in `app.py`:
 Run `testwalk` again and every path passes. The [tutorial](https://dev.standardbeagle.com/testwalk/start/tutorial/)
 goes through it step by step.
 
+## More examples
+
+Each of these is a small app with a bug its unit tests pass, and runs in one command, `testwalk`, from its folder.
+Each ships with the bug, so the first run fails, and its README gives the one-line fix.
+
+| sample | stack | what goes wrong |
+|---|---|---|
+| [`samples/jobqueue`](samples/jobqueue) | Go | a worker whose lease ran out acks a job another worker now holds |
+| [`samples/checkout-retry`](samples/checkout-retry) | TLA+, TLC only | a retry that overlaps the first request charges the card twice |
+
+The [examples section](https://dev.standardbeagle.com/testwalk/examples/) of the docs walks through each one.
+
 ## What you write
 
 **A model**, in KDL: the states a member can be in, and the actions that move them. statewalk draws it, so this is
