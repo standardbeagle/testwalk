@@ -13,7 +13,7 @@ public sealed class WorktrackProcess : IAsyncDisposable
 {
     // The tool's own build output, beside its own deps file: the test project's output resolves shared
     // framework assemblies (ASP.NET Core's logging) the tool's runtimeconfig does not name.
-    private static readonly string Stem = Path.Combine(RepoFiles.Root, "src", "Testwalk", "bin",
+    public static readonly string Stem = Path.Combine(RepoFiles.Root, "src", "Testwalk", "bin",
         new DirectoryInfo(AppContext.BaseDirectory).Parent!.Name, new DirectoryInfo(AppContext.BaseDirectory).Name, "testwalk");
 
     private readonly Process _process;

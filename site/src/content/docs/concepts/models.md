@@ -31,10 +31,10 @@ It is three pieces:
 
 testwalk runs these as one tier beside your others. Each scenario is a test: it joins the run's verdict and
 history, and a failing scenario is reported as soon as statewalk returns it, with statewalk's expected/observed
-table, the shortest path to it, and the `statewalk` command that replays it. A driver that cannot reach the app
+table, the shortest path to it, and the `testwalk --select` command that replays it alone. A driver that cannot reach the app
 ends only its own node: the rest of the tier runs, what did not run is listed `NOT RUN`, and with no product
-failure the tier is `unreadable` rather than failing your change. statewalk's coverage report is kept beside the
-tier's reports (`statewalk-coverage-<line>.json`).
+failure the tier is `unreadable` rather than failing your change. statewalk's coverage report goes to
+`.testwalk/coverage/<tier>/<model>.json` in your repository, and the run prints the path.
 
 ## Why a model finds what tests miss
 

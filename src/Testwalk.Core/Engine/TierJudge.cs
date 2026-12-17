@@ -113,7 +113,7 @@ public static class TierJudge
         var findings = new List<Finding>();
         foreach (var test in failed)
             findings.Add(new Finding(tier.Name, test.Message is { } why ? $"{test.Name} failed: {Bounded(why)}" : $"{test.Name} failed",
-                tier.DeclaresSelect ? $"testwalk --tier {tier.Name} --select {test.Name}" : $"run tier '{tier.Name}' and read {test.File}"));
+                tier.DeclaresSelect ? $"testwalk --tier {tier.Name} --select {Drivers.Shell.Quote(test.Name)}" : $"run tier '{tier.Name}' and read {test.File}"));
         if (failed.Length == 0 && output.ExitCode != 0)
             findings.Add(new Finding(tier.Name, $"failed with no failed test in its reports, {output.Cited(tier.Name)}",
                 "a build or load error before any test ran; the output says which"));

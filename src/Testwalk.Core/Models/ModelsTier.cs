@@ -73,10 +73,11 @@ public sealed class ModelsTier(TestTier tier, Notifier notifier, TextWriter line
         // A fault (a driver that broke, a tool that could not run) is never a verdict on the product, and it ends only
         // its own node: the rest still run, and what it kept from running is listed as not run.
         var faults = new List<string>();
+        var picked = Picked(tier.Models, selection);
         foreach (var check in tier.Models)
         {
             var id = check.Id;
-            if (!selection.IsDefaultOrEmpty && !selection.Any(s => id.Contains(s, StringComparison.Ordinal))) continue;
+            if (!picked.Contains(check)) continue;
             List<Case> found;
             try
             {
@@ -101,7 +102,7 @@ public sealed class ModelsTier(TestTier tier, Notifier notifier, TextWriter line
                 {
                     ModelCheck.Kw => [KwCase(check, output, reports, repro)],
                     ModelCheck.Tlc => [TlcCase(check, output, reports, repro)],
-                    _ => StatewalkCases(check, output, repro),
+                    _ => StatewalkCases(check, output, repro, tier.Name),
                 };
             }
             catch (CheckUnreadableException e)
@@ -129,6 +130,12 @@ public sealed class ModelsTier(TestTier tier, Notifier notifier, TextWriter line
                 + $"{found.Count(c => c.Outcome == 'F')} failed, {found.Count(c => c.Outcome == 'S')} not checked"
                 + (notRun > 0 ? $", {notRun} not run" : "")
                 + (found.Count == 1 && found[0].Outcome == 'P' && found[0].Message is { } note ? $" ({note})" : ""));
+            if (!check.Args.Contains("--coverage") && CoverageFile(check) is { } coverage && File.Exists(Path.Combine(repo, coverage)))
+            {
+                await lines.WriteLineAsync($"{tier.Name}  coverage: {coverage}");
+                // And beside the tier's reports, which a caller's reports receive.
+                File.Copy(Path.Combine(repo, coverage), Path.Combine(reports, $"statewalk-coverage-{check.Line}.json"), overwrite: true);
+            }
         }
         WriteJunit(Path.Combine(reports, ReportFile), cases);
         // A product failure is a verdict whatever else broke; with none, a fault leaves the tier unjudged, never passed.
@@ -139,8 +146,37 @@ public sealed class ModelsTier(TestTier tier, Notifier notifier, TextWriter line
             [.. cases.Select(c => new TestObservation(tier.Name, c.Id, null, c.Outcome == 'N' ? 'S' : c.Outcome, c.Seconds))]);
     }
 
+    /// <summary>Where a models tier's coverage goes, relative to the repository; it ignores itself in git.</summary>
+    public const string CoverageRoot = ".testwalk";
+
+    /// <summary>A run node's coverage file: <c>.testwalk/coverage/&lt;tier&gt;/&lt;model&gt;.json</c>, with the node's line when two run nodes share a model.</summary>
+    private string? CoverageFile(ModelCheck check)
+    {
+        if (check.Command != "run" || check.Tool != ModelCheck.Statewalk) return null;
+        var stem = Path.GetFileNameWithoutExtension(check.Model);
+        var shared = tier.Models.Count(m => m.Tool == ModelCheck.Statewalk && m.Command == "run" && Path.GetFileNameWithoutExtension(m.Model) == stem) > 1;
+        return $"{CoverageRoot}/coverage/{tier.Name}/{stem}{(shared ? $"-{check.Line}" : "")}.json";
+    }
+
+    /// <summary>
+    /// The nodes a selection reaches: each whose id holds a selected item, or whose scenario a selected item names
+    /// (<c>run m.kdl &gt; Scenario</c>); and with a run node, the gen nodes that write the scenarios it reads, so a
+    /// selected run never fails for scenarios nobody generated.
+    /// </summary>
+    public static HashSet<ModelCheck> Picked(ImmutableArray<ModelCheck> models, ImmutableArray<string> selection)
+    {
+        if (selection.IsDefaultOrEmpty) return [.. models];
+        var picked = models.Where(m => selection.Any(s => m.Id.Contains(s, StringComparison.Ordinal)
+            || s.StartsWith(m.Id + " > ", StringComparison.Ordinal))).ToHashSet();
+        foreach (var run in picked.Where(m => m.Tool == ModelCheck.Statewalk && m.Command == "run").ToList())
+            foreach (var gen in models.Where(g => g.Tool == ModelCheck.Statewalk && g.Command == "gen"))
+                if (gen.Args.IndexOf("--out") is var o and >= 0 && o + 1 < gen.Args.Length && run.Args.Skip(1).Contains(gen.Args[o + 1]))
+                    picked.Add(gen);
+        return picked;
+    }
+
     /// <summary>The argv a node runs and the command that reproduces it by hand.</summary>
-    private static (ImmutableArray<string> Argv, ImmutableArray<string> Repro) Command(ModelCheck check, string reports, Func<string, string?> environment, string repo)
+    private (ImmutableArray<string> Argv, ImmutableArray<string> Repro) Command(ModelCheck check, string reports, Func<string, string?> environment, string repo)
     {
         var inTman = !string.IsNullOrEmpty(environment("TMAN_RUN_ID"));
         var tman = !inTman && ProgramPath.Resolve("tman", repo, environment("PATH")) is not null;
@@ -175,16 +211,21 @@ public sealed class ModelsTier(TestTier tier, Notifier notifier, TextWriter line
                 // check and tlc write their exports; they go beside the tier's reports, never into the repository.
                 if (check.Command is "check" or "tlc" && !check.Args.Contains("--out"))
                     argv = [.. argv, "--out", Path.Combine(reports, $"statewalk-{check.Line}")];
-                // run keeps statewalk's coverage beside the tier's reports, which the caller's reports receive.
-                if (check.Command == "run" && !check.Args.Contains("--coverage"))
-                    argv = [.. argv, "--coverage", Path.Combine(reports, $"statewalk-coverage-{check.Line}.json")];
+                // run keeps statewalk's coverage where the run says: .testwalk/coverage/<tier>/<model>.json in the repository.
+                if (check.Command == "run" && !check.Args.Contains("--coverage") && CoverageFile(check) is { } coverage)
+                {
+                    Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(repo, coverage))!);
+                    var ignore = Path.Combine(repo, CoverageRoot, ".gitignore");
+                    if (!File.Exists(ignore)) File.WriteAllText(ignore, "*\n");
+                    argv = [.. argv, "--coverage", Path.Combine(repo, coverage)];
+                }
                 if (check.Command == "tlc" && tman) argv = ["tman", "run", "--", .. argv];
                 return (argv, ["statewalk", check.Command, .. check.Args]);
             }
         }
     }
 
-    private static List<Case> StatewalkCases(ModelCheck check, ProcessOutput output, ImmutableArray<string> repro)
+    private static List<Case> StatewalkCases(ModelCheck check, ProcessOutput output, ImmutableArray<string> repro, string tierName)
     {
         var json = LastJson(output.Stdout);
         // exit 3 is a driver or tool fault; a run that got as far as its scenarios still says which ran.
@@ -196,7 +237,7 @@ public sealed class ModelsTier(TestTier tier, Notifier notifier, TextWriter line
             ("gen", 0, _) => [new Case(check.Id, 'P', null, null, null, repro)],
             (_, 2, _) => [new Case(check.Id, 'F', null, $"statewalk refused the input (exit 2): {ErrorOf(json) ?? Excerpt(output)}", output.Printed, repro)],
             (_, _, null) => throw new CheckUnreadableException($"statewalk {check.Command} {check.Model} printed no JSON (exit {output.ExitCode}): {Excerpt(output)}"),
-            ("run", _, { } j) => Scenarios(check, j, repro),
+            ("run", _, { } j) => Scenarios(check, j, tierName),
             (_, _, { } j) => [Whole(check.Id, check, j, output.ExitCode, repro)],
         };
     }
@@ -285,7 +326,7 @@ public sealed class ModelsTier(TestTier tier, Notifier notifier, TextWriter line
         return new Case(id, 'F', null, message, json.GetRawText(), repro);
     }
 
-    private static List<Case> Scenarios(ModelCheck check, JsonElement json, ImmutableArray<string> repro)
+    private static List<Case> Scenarios(ModelCheck check, JsonElement json, string tierName)
     {
         var cases = new List<Case>();
         if (!json.TryGetProperty("scenarios", out var scenarios) || scenarios.ValueKind != JsonValueKind.Array) return cases;
@@ -293,6 +334,9 @@ public sealed class ModelsTier(TestTier tier, Notifier notifier, TextWriter line
         {
             var name = Str(s, "name") ?? "?";
             var id = $"run {check.Model} > {name}";
+            // The scenario alone, through testwalk, so its gen node runs first: statewalk's own line needs scenarios
+            // already on disk.
+            ImmutableArray<string> repro = ["testwalk", "--tier", tierName, "--select", id];
             var seconds = s.TryGetProperty("seconds", out var sec) && sec.ValueKind == JsonValueKind.Number ? sec.GetDouble() : (double?)null;
             switch (Str(s, "outcome"))
             {
