@@ -208,7 +208,8 @@ tier "e2e"  { needs "serve"; driver "playwright" "e2e" }
   [install and building from source](https://dev.standardbeagle.com/testwalk/start/install/)
 - [The models tier](https://dev.standardbeagle.com/testwalk/concepts/models/),
   [drivers](https://dev.standardbeagle.com/testwalk/concepts/drivers/),
-  [TLC on TLA+](https://dev.standardbeagle.com/testwalk/models/tlc/)
+  [TLC on TLA+](https://dev.standardbeagle.com/testwalk/models/tlc/),
+  [finding races with pause points](https://dev.standardbeagle.com/testwalk/models/races/)
 - Reference: [testwalk.kdl](docs/config.md), [the driver protocol](docs/driver-protocol.md),
   [scheduling](docs/scheduling.md), [CHANGELOG](CHANGELOG.md)
 
