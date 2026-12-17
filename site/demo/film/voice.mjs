@@ -35,10 +35,12 @@ run('ffmpeg', ['-v', 'error', '-y', ...inputs, '-filter_complex', graph, '-map',
 
 // Captions: at most 56 characters at a time, broken at punctuation where there is some.
 const captions = Object.values(lines).flatMap(({ s, said, caption }) => {
-	const parts = ['']; for (const word of caption.split(' ')) {
-		const last = parts.at(-1);
-		if (last && (last.length + word.length > 56 || (last.length > 22 && /[.,:]$/.test(last)))) parts.push(word); else parts[parts.length - 1] = `${last} ${word}`.trim();
-	}
+	// Sentences first, then each split into the fewest pieces of at most 56 characters, of about equal length.
+	const parts = caption.split(/(?<=[.:;]) /).flatMap((sentence) => {
+		const n = Math.ceil(sentence.length / 56), size = sentence.length / n, out = [''];
+		for (const word of sentence.split(' ')) { const last = out.at(-1); if (last && out.length < n && last.length + word.length / 2 > size) out.push(word); else out[out.length - 1] = `${last} ${word}`.trim(); }
+		return out;
+	});
 	let at = s; return parts.map((text) => { const c = { text, s: at, e: at += said * text.length / (caption.length - parts.length + 1) }; return c; });
 });
 const clock = (x) => new Date(x * 1000).toISOString().slice(11, 23);

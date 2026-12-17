@@ -112,7 +112,7 @@ const allSteps = passAt.flat();
 const scenes = {
 	bug(t, a, b) {
 		const first = data.passes[4].steps, p = ramp(t, L.b5.s - 0.2, 0.9); S.pose = p;
-		if (t < L.b5.s - 0.3) { step(t, first[0], L.b1.s + 1, 2.1); step(t, first[1], L.b2.s + 0.3, 2.1); step(t, first[2], L.b3.s + 0.2, 2); if (S.verdict) S.verdict = null; S.active = null; S.tokenOn = ramp(t, a + 0.2); S.token ??= rest('None'); S.tags = ramp(t, L.b4.s + 0.2); }
+		if (t < L.b5.s - 0.3) { step(t, first[0], L.b2.s, 1.7); step(t, first[1], L.b2.s + 1.75, 1.8); step(t, first[2], L.b3.s + 0.2, 2); if (S.verdict) S.verdict = null; S.active = null; S.tokenOn = ramp(t, a + 0.2); S.token ??= rest('None'); S.tags = ramp(t, L.b4.s + 0.2); }
 		S.show = { unit: during(t, L.b5.s, b - 0.1), test: during(t, L.b6.s - 0.1, b - 0.1) };
 		replay(terms.unit, data.terminal.unit, t, L.b5.s + 0.1);
 		const good = data.passes[2].steps, rows = rowsOf(test, (r) => r.includes('change(')), w = (L.b6.e - L.b6.s) / 4;
@@ -210,12 +210,12 @@ function show(t) {
 
 	if (S.pass || S.totals != null) {
 		const pass = S.pass?.now >= 0 ? data.passes[S.pass.now] : null;
-		handlers.querySelector('h2').textContent = S.pass ? (pass ? `Pass ${S.pass.now + 1}` : 'The adapter’s functions') : 'The same functions, over the whole run';
-		handlers.querySelector('.name').textContent = S.pass ? pass?.name ?? '' : `${data.scenarios} scenarios: every step, every pair of steps, and every attempt the model forbids`;
+		handlers.querySelector('h2').textContent = S.pass ? (pass ? `Pass ${S.pass.now + 1} of 5 shown` : 'The adapter’s functions') : 'The same functions, over the whole run';
+		handlers.querySelector('.name').textContent = S.pass ? (pass ? `${pass.name}${pass.steps.length > pass.name.split(', then ').length ? `, reached by ${pass.steps.slice(0, pass.steps.length - pass.name.split(', then ').length).map((s) => s.action).join(' → ')}` : ''}` : '') : `${data.scenarios} scenarios: every step, every pair of steps, and every attempt the model forbids`;
 		[...handlers.querySelectorAll('.row')].forEach((row, j) => { const n = NAMES[j], c = n === 'observe' ? BLUE : AMBER, on = S.active?.name === n; const [b, dots, u] = row.children; b.style.color = c; row.style.background = on ? `${c}2e` : 'transparent'; row.style.boxShadow = on ? `inset 0 0 0 2px ${c}` : 'none';
 			if (S.pass) { const k = S.pass.done[n]; dots.innerHTML = `<i style="background:${c}"></i>`.repeat(k); u.textContent = k ? `× ${k}` : ''; }
 			else { const total = n === 'observe' ? data.observes : data.calls[n]; dots.innerHTML = `<i style="background:${c};border-radius:6px;height:22px;width:${total / data.observes * S.totals * 100}%"></i>`; u.textContent = Math.round(total * S.totals).toLocaleString('en'); } });
-		handlers.querySelector('p').textContent = S.pass ? (pass ? 'One dot is one call made for the steps you see.' : '') : `${data.performs.toLocaleString('en')} action calls and ${data.observes.toLocaleString('en')} observes, counted by a proxy between statewalk and the adapter.`;
+		handlers.querySelector('p').textContent = S.pass ? (pass ? 'One dot is one call. They add up over the passes so far: the same seven functions, called again.' : '') : `${data.performs.toLocaleString('en')} action calls and ${data.observes.toLocaleString('en')} observes, counted by a proxy between statewalk and the adapter.`;
 	}
 }
 window.show = show; window.end = end; show(0); window.ready = true;

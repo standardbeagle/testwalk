@@ -22,7 +22,7 @@ const tip = `tip-${Math.random().toString(36).slice(2, 8)}`;
 				<text x={e.label.x} y={e.label.y}>{e.action}</text>
 			</g>
 		))}
-		{bug && <g class="edge wrong"><path d={arrow('RemovedInvite', 'Active', 0).d} marker-end={`url(#${tip})`} /><text x="640" y="420">the app went here</text></g>}
+		{bug && <g class="edge wrong"><path d={arrow('RemovedInvite', 'Active', 0).d} marker-end={`url(#${tip})`} /><text x="548" y="486" style="text-anchor: start">the app went here</text></g>}
 		{nodes.map((n) => (
 			<g class:list={['node', states.includes(n.name) && 'lit', bug && n.name === 'Active' && 'wrong']}>
 				<rect x={n.x - n.w / 2} y={n.y - n.h / 2} width={n.w} height={n.h} rx="14" />

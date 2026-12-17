@@ -1,256 +1,286 @@
 WEBVTT
 
-00:00:00.950 --> 00:00:02.953
-This is a team app. You invite someone.
+00:00:00.950 --> 00:00:03.976
+This team app passes all seven of its unit tests.
 
-00:00:04.450 --> 00:00:06.594
-You remove them, before they ever sign in.
+00:00:03.976 --> 00:00:05.026
+Watch one member.
 
-00:00:07.550 --> 00:00:08.390
-Then you restore them.
+00:00:05.326 --> 00:00:08.463
+Invite them, then remove them before they ever sign in.
 
-00:00:10.650 --> 00:00:12.049
+00:00:09.226 --> 00:00:09.822
+Restore them.
+
+00:00:12.026 --> 00:00:13.426
 They should be invited again.
 
-00:00:12.049 --> 00:00:13.786
+00:00:13.426 --> 00:00:15.163
 The app makes them an active member,
 
-00:00:13.786 --> 00:00:15.233
+00:00:15.163 --> 00:00:16.610
 and they have never signed in.
 
-00:00:15.933 --> 00:00:17.795
-All seven of its unit tests pass.
+00:00:17.210 --> 00:00:18.407
+Here are the tests.
 
-00:00:18.833 --> 00:00:20.391
+00:00:18.407 --> 00:00:19.352
+All seven pass.
+
+00:00:20.310 --> 00:00:21.868
 One of them does test restore.
 
-00:00:20.391 --> 00:00:22.936
+00:00:21.868 --> 00:00:24.413
 It starts with someone who had already signed in.
 
-00:00:24.533 --> 00:00:27.074
+00:00:26.010 --> 00:00:28.551
 Nobody wrote the one that starts from an invitation.
 
-00:00:28.874 --> 00:00:30.260
+00:00:30.351 --> 00:00:31.737
 testwalk starts from a model.
 
-00:00:30.260 --> 00:00:32.984
-It is a short text file that says what should happen to a
+00:00:31.737 --> 00:00:33.888
+It is a short text file that says what should
 
-00:00:32.984 --> 00:00:34.705
-member, and nothing about your code.
+00:00:33.888 --> 00:00:36.182
+happen to a member, and nothing about your code.
 
-00:00:35.005 --> 00:00:36.940
+00:00:36.482 --> 00:00:38.417
 Each state is somewhere a member can be.
 
-00:00:39.505 --> 00:00:41.216
+00:00:40.982 --> 00:00:42.670
 Each action is an arrow:
 
-00:00:41.216 --> 00:00:43.568
-who may take it, where it starts,
+00:00:42.670 --> 00:00:46.329
+who may take it, where it starts, and where it ends.
 
-00:00:43.568 --> 00:00:44.852
-and where it ends.
-
-00:00:46.805 --> 00:00:48.436
+00:00:48.282 --> 00:00:50.045
 Removed is two states here.
 
-00:00:48.436 --> 00:00:51.821
-Someone who never signed in has to come back as invited,
+00:00:50.045 --> 00:00:52.920
+Someone who never signed in has to come back
 
-00:00:51.821 --> 00:00:53.634
-so the model keeps them apart.
+00:00:52.920 --> 00:00:55.664
+as invited, so the model keeps them apart.
 
-00:00:54.234 --> 00:00:55.990
+00:00:55.664 --> 00:00:59.192
+The app shows both as removed, and observe-as says so.
+
+00:00:59.792 --> 00:01:01.531
 That picture is one member.
 
-00:00:55.990 --> 00:00:57.941
-testwalk explores two at once:
+00:01:01.531 --> 00:01:03.914
+statewalk, the model checker testwalk
 
-00:00:57.941 --> 00:00:59.696
-thirty-six combined states,
+00:01:03.914 --> 00:01:05.653
+runs, explores two at once:
 
-00:00:59.696 --> 00:01:03.013
-and a hundred and ninety-two pairs of steps to try.
+00:01:05.653 --> 00:01:08.294
+thirty-six combined states, and a hundred
 
-00:01:04.713 --> 00:01:07.306
+00:01:08.294 --> 00:01:10.678
+and ninety-two pairs of steps to try.
+
+00:01:12.378 --> 00:01:14.971
 The model does not know how to reach your app.
 
-00:01:07.306 --> 00:01:08.660
+00:01:14.971 --> 00:01:16.325
 So you write an adapter:
 
-00:01:08.660 --> 00:01:10.633
+00:01:16.325 --> 00:01:18.298
 one small function for each action.
 
-00:01:10.933 --> 00:01:12.904
+00:01:18.598 --> 00:01:20.569
 Invite makes one call to the app.
 
-00:01:12.904 --> 00:01:14.038
+00:01:20.569 --> 00:01:21.703
 That is this arrow.
 
-00:01:15.033 --> 00:01:18.302
+00:01:22.698 --> 00:01:25.967
 Sign in, suspend and reactivate are the same shape.
 
-00:01:19.833 --> 00:01:22.370
-Remove is three arrows in the model,
+00:01:27.498 --> 00:01:29.542
+Remove is three arrows in the
 
-00:01:22.370 --> 00:01:23.991
-and still one function.
+00:01:29.542 --> 00:01:31.656
+model, and still one function.
 
-00:01:24.291 --> 00:01:26.818
+00:01:31.956 --> 00:01:34.483
 Restore is two arrows, and one function.
 
-00:01:27.991 --> 00:01:30.189
+00:01:35.656 --> 00:01:37.854
 Then one function that reads the state.
 
-00:01:30.189 --> 00:01:33.289
-It asks the app, and turns the word the app uses into a
+00:01:37.854 --> 00:01:40.052
+It asks the app, and turns the word the
 
-00:01:33.289 --> 00:01:34.360
-state in the model.
+00:01:40.052 --> 00:01:42.025
+app uses into a state in the model.
 
-00:01:35.791 --> 00:01:37.669
-One function for each action,
+00:01:43.456 --> 00:01:47.035
+One function for each action, and one to read the state.
 
-00:01:37.669 --> 00:01:39.353
-and one to read the state.
-
-00:01:39.353 --> 00:01:40.648
+00:01:47.035 --> 00:01:48.313
 That is the adapter.
 
-00:01:42.348 --> 00:01:44.030
+00:01:50.013 --> 00:01:51.824
 Now the model does the work.
 
-00:01:44.030 --> 00:01:46.373
-It generates a scenario for every step,
+00:01:51.824 --> 00:01:55.446
+statewalk generates a scenario for every step, for every
 
-00:01:46.373 --> 00:01:48.055
-and for every pair of steps.
+00:01:55.446 --> 00:01:59.003
+pair of steps, and for every attempt the model forbids:
 
-00:01:48.055 --> 00:01:50.458
-Each one is a pass through this picture,
+00:01:59.003 --> 00:02:00.685
+two hundred and forty-six.
 
-00:01:50.458 --> 00:01:51.899
-against the running app.
+00:02:00.685 --> 00:02:02.690
+Each one is a pass through this
 
-00:01:52.299 --> 00:01:54.472
-Pass one. Invite, then sign in.
+00:02:02.690 --> 00:02:04.824
+picture, against the running app.
 
-00:01:54.472 --> 00:01:58.257
-After each step, observe asks the app where the member
+00:02:05.224 --> 00:02:05.830
+Pass one.
 
-00:01:58.257 --> 00:01:58.957
-really is.
+00:02:05.830 --> 00:02:07.244
+Invite, then sign in.
 
-00:01:59.257 --> 00:02:02.167
+00:02:07.244 --> 00:02:09.467
+After each step, observe asks the
+
+00:02:09.467 --> 00:02:11.554
+app where the member really is.
+
+00:02:11.554 --> 00:02:13.237
+The dots count the calls.
+
+00:02:13.537 --> 00:02:16.447
 Pass two goes on to suspend and reactivate.
 
-00:02:02.167 --> 00:02:05.279
-Invite and sign in are the same two functions,
+00:02:16.447 --> 00:02:18.544
+Invite and sign in are the same
 
-00:02:05.279 --> 00:02:06.159
-called again.
+00:02:18.544 --> 00:02:20.439
+two functions, called again.
 
-00:02:06.957 --> 00:02:09.586
-Pass three removes someone who had signed in,
+00:02:21.237 --> 00:02:23.243
+Pass three removes someone who had
 
-00:02:09.586 --> 00:02:11.980
-and restores them. The model says active.
+00:02:23.243 --> 00:02:24.953
+signed in, and restores them.
 
-00:02:11.980 --> 00:02:12.915
+00:02:24.953 --> 00:02:26.251
+The model says active.
+
+00:02:26.251 --> 00:02:27.195
 So does the app.
 
-00:02:14.257 --> 00:02:16.083
+00:02:28.537 --> 00:02:30.363
 Pass four leaves from suspended.
 
-00:02:16.083 --> 00:02:17.110
+00:02:30.363 --> 00:02:31.390
 Still no new code.
 
-00:02:19.557 --> 00:02:21.020
-Pass five. Invite.
+00:02:33.837 --> 00:02:36.094
+Pass five is remove, then restore.
 
-00:02:22.157 --> 00:02:22.631
+00:02:36.094 --> 00:02:38.152
+To get there, it invites first.
+
+00:02:38.452 --> 00:02:38.926
 Remove.
 
-00:02:24.057 --> 00:02:24.598
+00:02:40.352 --> 00:02:40.892
 Restore.
 
-00:02:26.357 --> 00:02:27.797
+00:02:42.652 --> 00:02:44.091
 The model says invited.
 
-00:02:27.797 --> 00:02:29.048
+00:02:44.091 --> 00:02:45.343
 The app says active.
 
-00:02:29.648 --> 00:02:32.365
-There is the bug. Nobody had to think of that path.
+00:02:45.943 --> 00:02:46.855
+There is the bug.
 
-00:02:32.365 --> 00:02:34.390
+00:02:46.855 --> 00:02:48.627
+Nobody had to think of that path.
+
+00:02:48.627 --> 00:02:50.668
 It is one more walk through the model,
 
-00:02:34.390 --> 00:02:36.521
+00:02:50.668 --> 00:02:52.816
 using functions that were already there.
 
-00:02:38.321 --> 00:02:40.758
+00:02:54.616 --> 00:02:56.942
 Here is the whole run, as it happened.
 
-00:02:40.758 --> 00:02:42.298
-testwalk starts the app,
+00:02:56.942 --> 00:02:59.697
+testwalk runs the unit tests, starts the app,
 
-00:02:42.298 --> 00:02:45.825
-runs the unit tests, then all two hundred and forty-six
+00:02:59.697 --> 00:03:02.451
+and has statewalk check the model and run all
 
-00:02:45.825 --> 00:02:46.467
-scenarios.
+00:03:02.451 --> 00:03:04.655
+two hundred and forty-six scenarios.
 
-00:02:46.767 --> 00:02:49.931
-Forty-two fail, and every one of them restores somebody
+00:03:04.955 --> 00:03:07.084
+Forty-two fail, and every one of them
 
-00:02:49.931 --> 00:02:51.082
-who never signed in.
+00:03:07.084 --> 00:03:09.270
+restores somebody who never signed in.
 
-00:02:51.382 --> 00:02:52.994
+00:03:09.570 --> 00:03:11.183
 Each failure says what differed,
 
-00:02:52.994 --> 00:02:54.657
+00:03:11.183 --> 00:03:12.846
 and the steps that get you there.
 
-00:02:56.882 --> 00:02:59.772
-In that run, the six action functions were called about
+00:03:15.070 --> 00:03:17.407
+In that run, the six action
 
-00:02:59.772 --> 00:03:00.981
-nineteen hundred times.
+00:03:17.407 --> 00:03:20.350
+functions were called 1,909 times.
 
-00:03:03.382 --> 00:03:06.847
-The fix is one line. Restore has to ask whether they ever
+00:03:21.850 --> 00:03:23.066
+The fix is one line.
 
-00:03:06.847 --> 00:03:07.454
-signed in.
+00:03:23.066 --> 00:03:25.923
+Restore has to ask whether they ever signed in.
 
-00:03:09.082 --> 00:03:09.662
+00:03:27.550 --> 00:03:28.130
 Run it again.
 
-00:03:13.682 --> 00:03:16.286
+00:03:32.150 --> 00:03:34.754
 All two hundred and forty-six scenarios pass.
 
-00:03:16.286 --> 00:03:19.353
+00:03:34.754 --> 00:03:37.821
 Restoring an invitation gives you back an invitation.
 
-00:03:21.053 --> 00:03:24.702
-On our own projects, this found six bugs in a C++ code
+00:03:39.521 --> 00:03:42.539
+On our own projects, this found six bugs in a
 
-00:03:24.702 --> 00:03:26.932
-indexer, three in a Go dev proxy,
+00:03:42.539 --> 00:03:45.624
+C++ code indexer, three in a Go dev proxy, and
 
-00:03:26.932 --> 00:03:29.162
-and the real version of this one,
+00:03:45.624 --> 00:03:48.508
+the real version of this one, in a web app.
 
-00:03:29.162 --> 00:03:30.040
-in a web app.
+00:03:49.008 --> 00:03:51.706
+The app, the model and the adapter are in
 
-00:03:30.540 --> 00:03:34.296
-The app, the model and the adapter are in the repository,
+00:03:51.706 --> 00:03:54.206
+the repository, under samples/members.
 
-00:03:34.296 --> 00:03:36.405
-under samples/members. Clone it,
+00:03:54.206 --> 00:03:56.903
+Build testwalk and statewalk as the quick
 
-00:03:36.405 --> 00:03:37.722
-and break something.
+00:03:56.903 --> 00:03:59.272
+start shows, and run testwalk there.
+
+00:03:59.272 --> 00:04:00.654
+It fails, on purpose.
+
+00:04:00.654 --> 00:04:01.443
+Then fix it.

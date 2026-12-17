@@ -22,7 +22,7 @@ const words = cut('STATES = {', '\n\n\ndef reset');
 
 {rows.map(({ code, actions, says }) => (
 	<div class="pair not-content">
-		<Code code={code} lang="python" />
+		<Code code={code} lang="python" wrap />
 		<Lifecycle actions={actions} alt={`The ${actions[0]} function serves these arrows of the lifecycle: ${arrows(actions[0])}.`} caption={says} />
 	</div>
 ))}
@@ -32,7 +32,7 @@ const words = cut('STATES = {', '\n\n\ndef reset');
 </div>
 
 <style>
-	.pair { display: grid; gap: 1rem 1.5rem; align-items: center; margin: 1.5rem 0; padding-bottom: 1rem; border-bottom: 1px solid var(--sl-color-hairline); }
+	.pair { display: grid; gap: 0.75rem; margin: 1.5rem 0; padding-bottom: 1rem; border-bottom: 1px solid var(--sl-color-hairline); }
 	.pair > :global(*) { margin: 0; min-width: 0; }
-	@media (min-width: 60rem) { .pair { grid-template-columns: 1fr 1fr; } }
+	.pair > :global(figure) { max-width: 44rem; }
 </style>
