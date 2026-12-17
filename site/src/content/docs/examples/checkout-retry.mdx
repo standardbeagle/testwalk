@@ -34,7 +34,7 @@ client (send, time out and retry, receive, give up), the network (a response can
 each request's look-up and its charge as separate steps. `KeyPerAttempt` says which client it is: `as-built.cfg`
 is the first client, `fixed.cfg` the client after its fix. The property is one line:
 
-```tla
+```text
 ChargedAtMostOnce == charges <= 1
 ```
 
