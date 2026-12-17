@@ -1,9 +1,10 @@
 ---
-title: testwalk
-description: testwalk checks your app against a lifecycle model to find the state bugs ordinary tests miss, runs the tests likeliest to fail first, and reports each failure the moment it happens.
+title: Model-based testing for app lifecycles
+description: testwalk runs your app through each action and each pair of actions its lifecycle model allows, and reports each mismatch with the steps that reproduce it. It also runs the rest of your test suite.
 template: splash
 hero:
-  tagline: Your tests pass. The bug is three steps away, on a path nobody wrote a test for. testwalk checks your running app against a model of its lifecycle and hands you the path that breaks.
+  title: testwalk
+  tagline: testwalk runs your app through each action and each pair of actions its lifecycle model allows, and reports each one where the app ends in a different state from the one the model predicts.
   image:
     file: ../../assets/icon.svg
   actions:
@@ -23,16 +24,16 @@ import DemoVideo from '../../components/DemoVideo.astro';
 import Lifecycle from '../../components/Lifecycle.astro';
 import { Card, CardGrid } from '@astrojs/starlight/components';
 
-<DemoVideo scene="testwalk-demo" title="testwalk finds a restore bug seven green unit tests miss" description="The bug, the model, the adapter, five passes through the diagram, the whole run, the fix" />
+<DemoVideo scene="testwalk-demo" title="testwalk finds a restore bug seven green unit tests miss" description="Sally and Jeff in the sample's page, the model, the adapter, five passes through the diagram, the whole run, the fix, and a race in tman" />
 
 ## The bug in the video
 
-Invite someone, remove them before they sign in, then restore them: the sample app makes them an active member.
-Its seven unit tests pass, because the restore test starts from someone who had already signed in. Bugs like this
-depend on what happened two or three steps earlier, and example-based tests only cover the orders someone thought
-to write down.
+Sally, the team owner, invites Jeff. She removes him before he accepts, and later restores him. The sample app
+now lists Jeff as an active member, though he never signed in. Its seven unit tests pass, because the restore test
+starts from someone who had already signed in. The bug only shows after that order of actions, and the unit tests
+don't include it.
 
-(The sample is distilled from a real bug: the third entry under "Found in our own tools" below.)
+(The sample is distilled from a real bug: the last entry under "Found in our own tools" below.)
 
 You write two things. A **model** of the lifecycle in KDL, where a restored invitee goes back to invited:
 
@@ -58,14 +59,15 @@ def observe(member):
     return "None" if status == 404 else STATES.get(body["status"], body["status"])
 ```
 
-statewalk, testwalk's model checker, walks to every state the model can reach and generates a scenario for every
-step and every pair of steps from there. testwalk starts the app, runs them, and reports each mismatch as it
-comes:
+statewalk, testwalk's model checker, explores every state the model can reach. It writes one scenario for each
+transition and each pair of transitions, each reached by the shortest route from the start, and refusal scenarios
+that try actions the model forbids: 18, 192 and 36 for this model. testwalk starts the app, runs them, and reports
+each mismatch as it comes:
 
 ```
-FAIL models run members.kdl > remove m1: Invited -> RemovedInvite, then restore m1: RemovedInvite -> Invited
-  state-mismatch: m1 expected Invited, observed Active
-  path: invite on m1 as olive → remove on m1 as olive → restore on m1 as olive
+FAIL models run members.kdl > remove jeff: Invited -> RemovedInvite, then restore jeff: RemovedInvite -> Invited
+  state-mismatch: jeff expected Invited, observed Active
+  path: invite on jeff as sally → remove on jeff as sally → restore on jeff as sally
   … (trimmed: the line goes on with the scenario's file and line, and the command that reruns it)
 ```
 
@@ -73,13 +75,21 @@ That one wrong rule fails 42 of the 246 generated scenarios: every one that rest
 
 ## Found in our own tools
 
-<div class="tw-numbers">
-<div><strong>6</strong><span>bugs in a C++ code indexer, one a use-after-free when a search ran while a reindex finished</span></div>
-<div><strong>3</strong><span>bugs in a Go dev proxy, including proxies lost on a daemon restart</span></div>
-<div><strong>1</strong><span>wrong rule in a private web app, found on 8 paths: a restore that made a never-signed-in person active. The sample above reproduces it.</span></div>
-</div>
+- **[lci-cpp](https://github.com/standardbeagle/lci-cpp/pull/15)**, a C++ code indexer: six findings, among them a
+  crash when a search ran while a reindex replaced the search engine.
+- **[agnt](https://github.com/standardbeagle/agnt/pull/13)**, a Go dev proxy: proxies lost on a daemon restart and
+  mocks owned by the wrong session, found by generated scenarios, and a status field found while writing the adapter.
+- **[tman](https://github.com/standardbeagle/tman/pull/50)**, a process runner: a race in which a killed run ended
+  with exit 130 instead of 75, now covered by race models driven through test-only pause points. The video shows it, and
+  [Finding races with pause points](/testwalk/models/races/) shows how.
+- **[BeagleTerm](https://github.com/standardbeagle/beagle-term/pull/411)** (open pull request): seven fleet-manager
+  races found by code review. Each fix has a model, and the five driven through pause points fail on the unfixed code and pass with the fix.
+- **A private web app**: a restore that made a never-signed-in person active, found on 8 paths. The sample above
+  reproduces it.
 
-## Try it in two minutes
+[Found in our own tools](/testwalk/start/our-own-tools/) links each model and fix.
+
+## Try it
 
 Linux (or WSL2; macOS is untested) with git, the [.NET 10 SDK](https://dotnet.microsoft.com/download) and
 Python 3. The sample uses the standard library only, and testwalk picks a free port for the app.
@@ -109,7 +119,7 @@ built-in drivers, likeliest failures first:
 
 <CardGrid>
 	<Card title="Lifecycle models" icon="puzzle">
-		Describe states and actions in KDL. statewalk explores every reachable state, and testwalk drives the real app through every step, every pair of steps, and every forbidden attempt. [The models tier](/testwalk/concepts/models/)
+		Describe states and actions in KDL. statewalk explores every reachable state, and testwalk drives the real app through each transition, each pair of transitions, and refusal scenarios for what the model forbids. [The models tier](/testwalk/concepts/models/)
 	</Card>
 	<Card title="Likeliest failures first" icon="rocket">
 		Unknown tests, recent failures and tests your change reaches run before the long tail, ranked by chance of failing per second. [Failure-first](/testwalk/concepts/failure-first/)

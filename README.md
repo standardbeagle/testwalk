@@ -2,35 +2,57 @@
 
 # testwalk
 
-**Your tests pass. The bug is three steps away, on a path nobody wrote a test for.**
+testwalk runs your app through each action and each pair of actions its lifecycle model allows, and reports each
+one where the app ends in a different state from the one the model predicts.
 
-Invite someone to a team, remove them before they sign in, then restore them. The sample app in this repository
-now lists them as an active member, though they have never signed in. Every handler has a passing unit test.
-The restore test starts from someone who had already signed in, the case everyone thinks of; nobody wrote the
-one that starts from an invitation.
+An example from the sample app in this repository. Sally, the team owner, invites Jeff. She removes him before he
+accepts, and later restores him. The app now lists Jeff as an active member, though he never signed in: he has
+access he never set up, and no new invitation. The model says a member restored before signing in goes back to
+Invited. The app's seven unit tests pass; its restore test starts from a member who had already signed in.
 
-testwalk finds bugs like this. You write a short model of the lifecycle (states, actions, who may take them) and
-a small adapter that drives your app. Its companion model checker,
-[statewalk](https://github.com/standardbeagle/statewalk), explores every state the model can reach and generates
-a scenario for every step and every pair of steps from each of those states. testwalk starts your app, runs the
+To find bugs like this, you write a short model of the lifecycle (states, actions, who may take them) and
+a small adapter that drives your app. testwalk's companion model checker,
+[statewalk](https://github.com/standardbeagle/statewalk), explores every state the model can reach and writes one
+scenario for each transition and each pair of transitions, each reached by the shortest route from the start, plus
+refusal scenarios that try actions the model forbids. For the sample that is 246: 18 transitions, 192 pairs and 36
+refusal scenarios. testwalk starts your app, runs the
 scenarios beside your other tests, compares the app with the model after each step, and reports a mismatch the
 moment it is found, with the steps that led to it.
 
 [![The members lifecycle as a diagram: restoring someone who never signed in should lead back to Invited, and the app makes them Active](site/public/videos/testwalk-demo.webp)](https://dev.standardbeagle.com/testwalk/start/tutorial/)
 
-<sub>[Watch the film](https://dev.standardbeagle.com/testwalk/start/tutorial/) (4:05, with sound and chapters): the bug, the
-model, the adapter, five passes through the diagram, the run, the fix · [Run the sample](#try-it) ·
+<sub>[Watch the film](https://dev.standardbeagle.com/testwalk/start/tutorial/) (6:34, with sound and chapters): Sally and
+Jeff in the sample's page, the model, the adapter, five passes through the diagram, the run, the fix, and a race in
+tman · [Run the sample](#try-it) ·
 [Docs](https://dev.standardbeagle.com/testwalk/)</sub>
 
 ## Found in our own tools
 
-Before publishing it, we pointed testwalk at our own projects. They are private, so the numbers are all we can
-show; the sample below reproduces the same kind of bug.
+Before publishing it, we wrote models for our own projects and ran them with testwalk and statewalk. The models
+and fixes are public pull requests, except the web app's. [Found in our own tools](https://dev.standardbeagle.com/testwalk/start/our-own-tools/)
+on the docs site has the details.
 
-- **C++ code indexer: 6 bugs**, including a use-after-free when a search overlapped the end of a reindex (the
-  model has "search starts" and "reindex finishes" as separate steps, so their interleavings are paths too).
-- **Go dev proxy: 3 bugs**, including the loss of every proxy on a daemon restart.
-- **Web app: 1 bug, found on 8 paths**: the real-world version of the sample's restore bug.
+- **[lci-cpp](https://github.com/standardbeagle/lci-cpp), a C++ code indexer.** Models:
+  [#15](https://github.com/standardbeagle/lci-cpp/pull/15). Six findings, each reproduced against a real server,
+  among them a crash (SIGSEGV) when a search ran while a reindex replaced the search engine; that one came from
+  replaying a TLC trace against the server. The regression test for it found a seventh bug. Fixes:
+  [#17](https://github.com/standardbeagle/lci-cpp/pull/17), [#18](https://github.com/standardbeagle/lci-cpp/pull/18),
+  [#19](https://github.com/standardbeagle/lci-cpp/pull/19). One intermittent mismatch in the models is still open.
+- **[agnt](https://github.com/standardbeagle/agnt), a Go dev proxy.** Models:
+  [#13](https://github.com/standardbeagle/agnt/pull/13). Generated scenarios found that a daemon restart lost every
+  proxy without telling the client, and that mocks were owned by the wrong session; writing the adapter found that
+  MCP `proxy status` never reported `running`. All three are fixed in
+  [#19](https://github.com/standardbeagle/agnt/pull/19).
+- **[tman](https://github.com/standardbeagle/tman), a process runner.** A run killed on request sometimes ended
+  with exit 130 instead of 75, because a background sweep saved a stale copy of its record.
+  [#50](https://github.com/standardbeagle/tman/pull/50) (merged) fixes it and adds race models, driven through real
+  tman processes held at pause points that only a test build compiles. The film shows this race, and
+  [Finding races with pause points](https://dev.standardbeagle.com/testwalk/models/races/) shows how to do the same.
+- **BeagleTerm's fleet manager.** An open pull request,
+  [#411](https://github.com/standardbeagle/beagle-term/pull/411), fixes seven races found by code review. Each fix has a
+  model; five of the models are driven through the same kind of pause points, and fail on the unfixed code and pass
+  with the fix.
+- **A web app (private): 1 bug, found on 8 paths.** It is the original of the sample's restore bug.
 
 ## Try it
 
@@ -57,10 +79,11 @@ output:
 unit  wall 0.04 s  ok
 models  statewalk check members.kdl: 1 passed, 0 failed, 0 not checked
 models  statewalk gen members.kdl: 1 passed, 0 failed, 0 not checked
-FAIL models run members.kdl > remove m1: Invited -> RemovedInvite, then restore m1: RemovedInvite -> Invited
-  (0.01 s): state-mismatch: m1 expected Invited, observed Active; path: invite on m1 as olive → remove on m1
-  as olive → restore on m1 as olive (pairs.feature:94: Do restore on m1 as olive) — repro: testwalk --tier
-  models --select 'run members.kdl > remove m1: Invited -> RemovedInvite, then restore m1: RemovedInvite -> Invited'
+FAIL models run members.kdl > remove jeff: Invited -> RemovedInvite, then restore jeff: RemovedInvite -> Invited
+  (0.01 s): state-mismatch: jeff expected Invited, observed Active; path: invite on jeff as sally → remove on
+  jeff as sally → restore on jeff as sally (pairs.feature:94: Do restore on jeff as sally) — repro: testwalk
+  --tier models --select 'run members.kdl > remove jeff: Invited -> RemovedInvite, then restore jeff:
+  RemovedInvite -> Invited'
 models  statewalk run members.kdl: 204 passed, 42 failed, 0 not checked
 ```
 
@@ -171,8 +194,8 @@ tier "models" {
 ```
 
 [statewalk](https://github.com/standardbeagle/statewalk) checks the model, explores its states and generates the
-scenarios: one per step, one per pair of steps, and one per forbidden attempt (`--refusals`), each reached by the
-shortest route from the start. testwalk starts the app, runs them with the rest of your tiers, and reports each
+scenarios: one per transition and one per pair of transitions, each reached by the shortest route from the start,
+and refusal scenarios that try actions the model forbids (`--refusals`). testwalk starts the app, runs them with the rest of your tiers, and reports each
 failure as it comes.
 
 To start on your own project, `testwalk init models` writes a starter model, an adapter skeleton for your stack

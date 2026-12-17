@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.4 (2026-12-17)
+
+- **No realm sweep where no Keycloak is expected.** A run of a project that uses no Keycloak no longer asks the host's
+  Keycloak to sweep stale run realms, so a stopped one prints nothing. `testwalk reap` still sweeps, and when it
+  cannot reach Keycloak it says so once and names `testwalk services up`.
+
 ## 0.2.3 (2026-12-17)
 
 - **testwalk's own names.** The env contract is `TESTWALK_TEST_*` (and `TESTWALK_KEEP_OUTPUT`, `TESTWALK_INPUT`,
@@ -14,6 +20,9 @@
 - **The members sample reads as an adapter should.** `driver.py` is one function per action and an `observe`; the
   JSON-lines loop is `statewalk_io.py`. `members.mmd` is the model's diagram, held to the model by a test, and the
   README, the tutorial and the demo film all draw it.
+- **The members sample has people.** Sally owns the team and Jeff is the member she invites, removes and restores,
+  in the model, the tests and every quoted run. `app.py` serves Sally's page at `/`, where the bug can be clicked
+  through, and lists members at `GET /members`.
 
 ## 0.2.2 (2026-12-17)
 

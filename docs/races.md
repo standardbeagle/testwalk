@@ -22,15 +22,18 @@ Two worked examples, both public:
   sweep that read a run before its runner wrote "killed" saved its stale copy afterwards, so a killed run ended as
   exit 130 instead of 75, 4 times in 93. The models are `tests/Statewalk/models/race-*.kdl`; the seams are
   `Seams.cs` under `#if TMAN_STATEWALK_SEAMS`; `SeamsCompiledOutTests` proves a normal build has none.
-- **BeagleTerm** ([standardbeagle/beagle-term#411](https://github.com/standardbeagle/beagle-term/pull/411), a pull
-  request at the time of writing). Seven races in the daemon's fleet handling (a lease restored after a restart
-  raced by renewals, a lease granted to a terminal that is exiting, two overlapping polls of one machine, ...),
-  each fixed and held by a model driven through eight pause points under `#if STATEWALK_SEAMS` and a `Statewalk`
-  build configuration. Each model has an `unprotected/` variant; on main with only the pause points added (no
-  fixes), the driven scenarios fail on the same interleavings.
+- **BeagleTerm** ([standardbeagle/beagle-term#411](https://github.com/standardbeagle/beagle-term/pull/411), an
+  open pull request at the time of writing). Seven races in the daemon's fleet handling (a lease restored after a
+  restart raced by renewals, a lease granted to a terminal that is exiting, two overlapping polls of one machine,
+  ...), found by code review and each fixed. Race models confirmed them: five are driven through eight pause points
+  under `#if STATEWALK_SEAMS` and a `Statewalk` build configuration, a sixth (two daemons saving one file) is checked
+  by statewalk and TLC only, and the remaining fixes are held by unit tests that fail before the fix. Each model has
+  an `unprotected/` variant; on main with only the pause points added (no fixes), the driven scenarios fail on the
+  same interleavings.
 
-The pause-point machinery both projects built by hand is now a package: `Statewalk.Seams` (from 1.2.0, beside
-Statewalk.DriverKit). Go and C++ use the same pattern with build tags and `#ifdef` (below).
+The pause-point machinery both projects built by hand is now a package, `Statewalk.Seams`, beside
+Statewalk.DriverKit. It ships with statewalk 1.2.0, the next release; until that is on nuget.org, build it from
+source (`dotnet pack src/Statewalk.Seams` in the statewalk repository) into a local feed. Go and C++ use the same pattern with build tags and `#ifdef` (below).
 
 ## 1. Model the threads, not the feature
 
@@ -117,7 +120,8 @@ That is a **pause point**: a named call at a step's boundary in the product's co
 ### .NET: Statewalk.Seams
 
 ```xml
-<!-- The product's project. A build with -p:StatewalkSeams=true keeps the points; every other build drops them. -->
+<!-- The product's project. A build with -p:StatewalkSeams=true keeps the points; every other build drops them.
+     1.2.0 is the next statewalk release; until it is published, pack it from source into a local feed. -->
 <PackageReference Include="Statewalk.Seams" Version="1.2.0" PrivateAssets="all" />
 ```
 
@@ -236,8 +240,9 @@ release target.
 - tman: the stale-copy save (exit 130 for a kill), an admission written over a waiter's own end, a `--replace`
   that killed nothing, and a lock unlinked between a claim's open and its flock. Each one's unprotected model fails
   on the interleaving from the incident.
-- BeagleTerm: seven fleet races; on main with only the pause points added, the driven scenarios fail on the same
-  interleavings the unprotected models print, and pass with the fixes.
+- BeagleTerm: seven fleet races, found by code review. For the five driven models, on main with only the pause
+  points added, the driven scenarios fail on the same interleavings the unprotected models print, and pass with the
+  fixes; the other fixes are held by a check-and-TLC-only model or by unit tests that fail before the fix.
 
 See also: [the models tier](config.md#the-models-tier), statewalk's
 [Statewalk.Seams README](https://github.com/standardbeagle/statewalk/blob/main/src/Statewalk.Seams/README.md).
