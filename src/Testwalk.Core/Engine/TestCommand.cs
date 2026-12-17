@@ -84,7 +84,7 @@ public static class TestCommand
         if (args.Count > 0 && args[0] == "reap")
         {
             if (args.Count != 1) return await UsageAsync(stderr, "reap takes no arguments");
-            return await ReapAsync(ledgers, services, time, stderr) ? CheckExitCodes.Pass : CheckExitCodes.Unreadable;
+            return await ReapAsync(ledgers, services, time, stderr, sweepRealms: true) ? CheckExitCodes.Pass : CheckExitCodes.Unreadable;
         }
         if (args.Count > 0 && args[0] == "init")
         {
@@ -207,7 +207,9 @@ public static class TestCommand
             }
         }
 
-        await ReapAsync(ledgers, services, time, stderr);
+        // Stale realms are swept only by a run that uses Keycloak, whose Keycloak is up by now: a project that uses none
+        // never asks the host's (which may be stopped, and then answers nothing).
+        await ReapAsync(ledgers, services, time, stderr, sweepRealms: plan.Keycloak is not null);
         var reports = Runs.EarlierNames.Read(environment, TestRun.ReportsVariable);
         // The admin passwords are the host's, not the run's, but no output of the run may carry them either.
         ImmutableArray<RunSecret> held = [.. services.Select(s => new RunSecret($"{s.Name} admin password", s.AdminPassword))];
@@ -235,7 +237,7 @@ public static class TestCommand
     }
 
     /// <summary>Reaps every dead run's ledger, a line each; false when a ledger could not be read or something survived.</summary>
-    private static async Task<bool> ReapAsync(string ledgers, ImmutableArray<HostService> services, TimeProvider time, TextWriter stderr)
+    private static async Task<bool> ReapAsync(string ledgers, ImmutableArray<HostService> services, TimeProvider time, TextWriter stderr, bool sweepRealms)
     {
         var clean = true;
         foreach (var reaped in (await LedgerReaper.ReapDeadAsync(ledgers, services)).AddRange(await LedgerReaper.ReapDeadAsync(EarlierLedgers(ledgers), services)))
@@ -254,12 +256,19 @@ public static class TestCommand
             else
                 await stderr.WriteLineAsync($"testwalk: reaped run {reaped.Run}, whose runner is gone");
         }
+        if (!sweepRealms) return clean;
         foreach (var realm in await RunRealmSweep.SweepAsync(ledgers, services, time.GetUtcNow(), CancellationToken.None, earlierLedgers: EarlierLedgers(ledgers)))
         {
-            if (realm.Failure is { } why)
+            if (realm.Failure is { } why && realm.Realm == "*")
             {
                 clean = false;
-                await stderr.WriteLineAsync($"testwalk: could not sweep run realm {realm.Realm} on {HostService.Host}:{realm.Port}: {why}");
+                await stderr.WriteLineAsync($"testwalk: could not reach Keycloak on {HostService.Host}:{realm.Port} to sweep stale run realms ({why}); "
+                    + $"`{ServicesCommand.UpCommand}` starts it, and the next sweep removes them");
+            }
+            else if (realm.Failure is { } failed)
+            {
+                clean = false;
+                await stderr.WriteLineAsync($"testwalk: could not sweep run realm {realm.Realm} on {HostService.Host}:{realm.Port}: {failed}");
             }
             else
                 await stderr.WriteLineAsync($"testwalk: removed realm {realm.Realm} on {HostService.Host}:{realm.Port}, whose run no ledger names and started over a day ago");
