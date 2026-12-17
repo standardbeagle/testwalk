@@ -28,7 +28,7 @@ public sealed class HeldRealmRun : IAsyncLifetime
 
     public Dictionary<string, string> Env => Held.Env;
 
-    public string Realm => $"wtt-{Env["WORKTRACK_TEST_RUN"]}";
+    public string Realm => $"wtt-{Env["TESTWALK_TEST_RUN"]}";
 
     public async Task InitializeAsync()
     {
@@ -69,14 +69,14 @@ public sealed class RunRealmTests(HeldRealmRun held, ITestOutputHelper output) :
 
     private Dictionary<string, string> Env => held.Env;
 
-    private JsonObject Users => JsonNode.Parse(Env["WORKTRACK_TEST_OIDC_USERS"])!.AsObject();
+    private JsonObject Users => JsonNode.Parse(Env["TESTWALK_TEST_OIDC_USERS"])!.AsObject();
 
     [Fact]
     public void The_env_contract_names_the_run_s_realm_its_client_a_generated_secret_and_the_export_s_users()
     {
-        Assert.Equal($"http://127.0.0.1:{held.Keycloak.Port}/realms/{held.Realm}", Env["WORKTRACK_TEST_OIDC_ISSUER"]);
-        Assert.Equal("app", Env["WORKTRACK_TEST_OIDC_CLIENT_ID"]);
-        Assert.NotEqual(RealmExports.ExportedSecret, Env["WORKTRACK_TEST_OIDC_CLIENT_SECRET"]);
+        Assert.Equal($"http://127.0.0.1:{held.Keycloak.Port}/realms/{held.Realm}", Env["TESTWALK_TEST_OIDC_ISSUER"]);
+        Assert.Equal("app", Env["TESTWALK_TEST_OIDC_CLIENT_ID"]);
+        Assert.NotEqual(RealmExports.ExportedSecret, Env["TESTWALK_TEST_OIDC_CLIENT_SECRET"]);
         Assert.Equal(["Bob", "alice"], Users.Select(u => u.Key).Order(StringComparer.Ordinal));
     }
 
@@ -85,7 +85,7 @@ public sealed class RunRealmTests(HeldRealmRun held, ITestOutputHelper output) :
     {
         foreach (var (_, user) in Users)
         {
-            var (status, subject) = await Token(Env["WORKTRACK_TEST_OIDC_CLIENT_SECRET"], (string)user!["username"]!, (string)user["password"]!);
+            var (status, subject) = await Token(Env["TESTWALK_TEST_OIDC_CLIENT_SECRET"], (string)user!["username"]!, (string)user["password"]!);
             Assert.Equal(HttpStatusCode.OK, status);
             Assert.Equal((string)user["subject"]!, subject);
         }
@@ -94,7 +94,7 @@ public sealed class RunRealmTests(HeldRealmRun held, ITestOutputHelper output) :
     [Fact]
     public async Task The_export_s_password_and_secret_log_no_one_in()
     {
-        var secret = Env["WORKTRACK_TEST_OIDC_CLIENT_SECRET"];
+        var secret = Env["TESTWALK_TEST_OIDC_CLIENT_SECRET"];
         foreach (var (name, _) in Users)
             Assert.Equal(HttpStatusCode.Unauthorized, (await Token(secret, name, RealmExports.ExportedPassword)).Status);
         Assert.Equal(HttpStatusCode.Unauthorized, (await Token(RealmExports.ExportedSecret, "alice", (string)Users["alice"]!["password"]!)).Status);
@@ -112,7 +112,7 @@ public sealed class RunRealmTests(HeldRealmRun held, ITestOutputHelper output) :
         var second = await HostServicesFixture.Run(other);
 
         Assert.True(second.Exit == 0, second.ToString());
-        var realm = $"wtt-{other.EnvContract("auth")["WORKTRACK_TEST_RUN"]}";
+        var realm = $"wtt-{other.EnvContract("auth")["TESTWALK_TEST_RUN"]}";
         Assert.NotEqual(held.Realm, realm);
         Assert.False(await new KeycloakAdmin(held.Keycloak).RealmExistsAsync(realm, CancellationToken.None), $"realm {realm} outlived its run");
         Assert.True(await new KeycloakAdmin(held.Keycloak).RealmExistsAsync(held.Realm, CancellationToken.None), "the second run's teardown took the held run's realm");
@@ -121,11 +121,11 @@ public sealed class RunRealmTests(HeldRealmRun held, ITestOutputHelper output) :
 
     private async Task<(HttpStatusCode Status, string? Subject)> Token(string secret, string username, string password)
     {
-        using var response = await Http.PostAsync($"{Env["WORKTRACK_TEST_OIDC_ISSUER"]}/protocol/openid-connect/token",
+        using var response = await Http.PostAsync($"{Env["TESTWALK_TEST_OIDC_ISSUER"]}/protocol/openid-connect/token",
             new FormUrlEncodedContent(new Dictionary<string, string>
             {
                 ["grant_type"] = "password",
-                ["client_id"] = Env["WORKTRACK_TEST_OIDC_CLIENT_ID"],
+                ["client_id"] = Env["TESTWALK_TEST_OIDC_CLIENT_ID"],
                 ["client_secret"] = secret,
                 ["username"] = username,
                 ["password"] = password,

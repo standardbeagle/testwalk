@@ -185,7 +185,7 @@ public sealed class QueryCostJudgeTests
     {
         var verdict = Judged([Request(1, 2, rowsRead: 5), new RouteRecord(2, "t", "GET", "/old", 1)]);
 
-        Assert.Equal("tier 'api': 1 of its 2 route records carry no query counts, first routes.jsonl line 2 (GET /old): the test host must answer every request with its counts in the x-worktrack-query-cost header",
+        Assert.Equal("tier 'api': 1 of its 2 route records carry no query counts, first routes.jsonl line 2 (GET /old): the test host must answer every request with its counts in the x-testwalk-query-cost header",
             Assert.IsType<CheckResult.Unreadable>(verdict.Result).Reason);
     }
 
@@ -205,7 +205,7 @@ public sealed class QueryCostJudgeTests
     [Fact]
     public void A_whole_tier_with_no_record_fails_where_a_selection_only_says_so()
     {
-        Assert.Contains("declares query-cost but its tests wrote no route record to WORKTRACK_TEST_ROUTES", OnlyFinding(Judged([])).Message);
+        Assert.Contains("declares query-cost but its tests wrote no route record to TESTWALK_TEST_ROUTES", OnlyFinding(Judged([])).Message);
 
         var selected = Judged([], selection: TierSelection.Selected);
         Assert.IsType<CheckResult.Pass>(selected.Result);
@@ -231,7 +231,7 @@ public sealed class QueryCostJudgeTests
     {
         var fix = OnlyFinding(Judged([Request(1, 0)])).Fix;
 
-        Assert.Contains("x-worktrack-query-cost", fix);
+        Assert.Contains("x-testwalk-query-cost", fix);
         foreach (var field in new[] { "statements", "rows_read", "rows_written", "write_statements", "repeat_reads" }) Assert.Contains(field, fix);
         Assert.DoesNotContain("DESIGN.md", fix);
     }

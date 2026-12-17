@@ -7,12 +7,12 @@ namespace Testwalk.Tests;
 
 /// <summary>
 /// The host's shared test services, the ones <c>worktrack test services up</c> keeps on this host
-/// (<c>worktrack2-test-pg18</c>, <c>worktrack2-test-kc26</c>), read from the services file under
+/// (<c>testwalk-test-pg18</c>, <c>testwalk-test-kc26</c>), read from the services file under
 /// the real HOME. The runner's integration tests run on them as the store tests run on
 /// <c>worktrack2-testpg</c>: a run's database, roles and realm are its own and its teardown drops
 /// them, so nothing a test makes is shared with another. A host without them fails each such test
 /// naming the command that brings them up. One that is stopped (a host may stop a service nobody
-/// used for 30 minutes) is started, as <c>worktrack test</c> starts it; nothing here makes, removes or
+/// used for 30 minutes) is started, as <c>testwalk</c> starts it; nothing here makes, removes or
 /// changes a container.
 /// <para>The first use also reaps what a killed test process left on them: the runs in the
 /// ledgers of every ground whose owner is gone (<see cref="RunnerGround.ReapDeadGroundsAsync"/>).</para>
@@ -23,9 +23,10 @@ public static partial class SharedTestServices
 
     private static readonly Lazy<Task<ImmutableArray<HostService>>> Services = new(LoadAsync);
 
-    public static async Task<HostService> Postgres() => (await Services.Value).Single(s => s.Kind == HostServiceKind.Postgres);
+    // A host may run other majors beside these (a project pinned to Postgres 16, say), so each is chosen by its major.
+    public static async Task<HostService> Postgres() => (await Services.Value).Single(s => s.Kind == HostServiceKind.Postgres && s.Major == "18");
 
-    public static async Task<HostService> Keycloak() => (await Services.Value).Single(s => s.Kind == HostServiceKind.Keycloak);
+    public static async Task<HostService> Keycloak() => (await Services.Value).Single(s => s.Kind == HostServiceKind.Keycloak && s.Major == "26");
 
     /// <summary>Gives <paramref name="ground"/>'s HOME the host's services file.</summary>
     public static async Task Serve(RunnerGround ground) => HostServicesFile.Write(HostServicesFile.PathUnder(ground.Home), await Services.Value);

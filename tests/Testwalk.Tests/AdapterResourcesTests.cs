@@ -4,8 +4,8 @@ using Testwalk.Tests;
 namespace Testwalk.Tests;
 
 /// <summary>
-/// The test adapters ship inside the `worktrack` executable for `worktrack test init` to write into a
-/// project (the .NET one as the Worktrack.Testing project, the TypeScript one as worktrack-testing).
+/// The test adapters ship inside the `testwalk` executable for `testwalk init` to write into a
+/// project (the .NET one as the Testwalk.Testing project, the TypeScript one as testwalk-testing).
 /// </summary>
 [Trait("Tier", "Unit")]
 public sealed class AdapterResourcesTests
@@ -27,7 +27,7 @@ public sealed class AdapterResourcesTests
             .Order(StringComparer.Ordinal);
 
         Assert.Equal(tracked, embedded);
-        Assert.Contains(ResourcePrefix + "dotnet/Worktrack.Testing.csproj", embedded);
+        Assert.Contains(ResourcePrefix + "dotnet/Testwalk.Testing.csproj", embedded);
         Assert.Contains(ResourcePrefix + "ts/index.ts", embedded);
     }
 
@@ -43,8 +43,10 @@ public sealed class AdapterResourcesTests
             {
                 using var reader = new StreamReader(Host.GetManifestResourceStream(n)!);
                 var (first, rest) = (reader.ReadLine() ?? "", reader.ReadToEnd());
-                return !first.Contains("{{worktrack-version}}", StringComparison.Ordinal) || !first.Contains("{{content-sha256}}", StringComparison.Ordinal)
-                    || rest.Contains("{{worktrack-version}}", StringComparison.Ordinal) || rest.Contains("{{content-sha256}}", StringComparison.Ordinal);
+                // The adapters as an earlier testwalk wrote them keep their placeholder's earlier name.
+                var version = n.Contains("/legacy-", StringComparison.Ordinal) ? "{{worktrack-version}}" : Testwalk.Engine.TestAdapters.VersionPlaceholder;
+                return !first.Contains(version, StringComparison.Ordinal) || !first.Contains("{{content-sha256}}", StringComparison.Ordinal)
+                    || rest.Contains(version, StringComparison.Ordinal) || rest.Contains("{{content-sha256}}", StringComparison.Ordinal);
             })
             .ToArray();
 

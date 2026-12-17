@@ -496,7 +496,7 @@ public sealed class TestCommandTests
         using var ground = RunnerGround.Create(RunnerGround.Tier("unit") + RunnerGround.Tier("web"));
         ground.Cases("unit", "a passed 0.01");
         ground.Cases("web", "b passed 0.01");
-        const string Inherited = "WORKTRACK_TEST_INHERITED_FROM_AN_OUTER_RUN";
+        const string Inherited = "TESTWALK_TEST_INHERITED_FROM_AN_OUTER_RUN";
         Environment.SetEnvironmentVariable(Inherited, "outer");
 
         RunnerOutput output;
@@ -511,16 +511,16 @@ public sealed class TestCommandTests
 
         Assert.True(output.Exit == 0, output.ToString());
         var (unit, web) = (ground.EnvContract("unit"), ground.EnvContract("web"));
-        Assert.Equal(["WORKTRACK_TEST_REPORTS", "WORKTRACK_TEST_ROUTES", "WORKTRACK_TEST_RUN", "WORKTRACK_TEST_TIER"],
+        Assert.Equal(["TESTWALK_TEST_REPORTS", "TESTWALK_TEST_ROUTES", "TESTWALK_TEST_RUN", "TESTWALK_TEST_TIER"],
             unit.Keys.Order(StringComparer.Ordinal));
-        Assert.Matches("^[0-9a-z]{26}$", unit["WORKTRACK_TEST_RUN"]);
-        Assert.Equal(unit["WORKTRACK_TEST_RUN"], web["WORKTRACK_TEST_RUN"]);
-        Assert.Equal(("unit", "web"), (unit["WORKTRACK_TEST_TIER"], web["WORKTRACK_TEST_TIER"]));
-        Assert.NotEqual(unit["WORKTRACK_TEST_REPORTS"], web["WORKTRACK_TEST_REPORTS"]);
-        Assert.False(unit["WORKTRACK_TEST_REPORTS"].StartsWith(ground.Repo, StringComparison.Ordinal));
-        Assert.Equal(Path.Combine(Path.GetDirectoryName(unit["WORKTRACK_TEST_REPORTS"])!, "routes.jsonl"), unit["WORKTRACK_TEST_ROUTES"]);
+        Assert.Matches("^[0-9a-z]{26}$", unit["TESTWALK_TEST_RUN"]);
+        Assert.Equal(unit["TESTWALK_TEST_RUN"], web["TESTWALK_TEST_RUN"]);
+        Assert.Equal(("unit", "web"), (unit["TESTWALK_TEST_TIER"], web["TESTWALK_TEST_TIER"]));
+        Assert.NotEqual(unit["TESTWALK_TEST_REPORTS"], web["TESTWALK_TEST_REPORTS"]);
+        Assert.False(unit["TESTWALK_TEST_REPORTS"].StartsWith(ground.Repo, StringComparison.Ordinal));
+        Assert.Equal(Path.Combine(Path.GetDirectoryName(unit["TESTWALK_TEST_REPORTS"])!, "routes.jsonl"), unit["TESTWALK_TEST_ROUTES"]);
         // {reports} in the run and the variable name the same directory.
-        Assert.Equal(unit["WORKTRACK_TEST_REPORTS"], ground.Read("reports-unit.txt").Trim());
+        Assert.Equal(unit["TESTWALK_TEST_REPORTS"], ground.Read("reports-unit.txt").Trim());
     }
 
     // The ledger names a process before it runs and the run's directory before it exists; a clean
@@ -540,7 +540,7 @@ public sealed class TestCommandTests
         Assert.Equal(ground.Pid("unit"), resources[1].GetProperty("pid").GetInt32());
         Assert.Equal(Environment.ProcessId, ledger.GetProperty("runner").GetProperty("pid").GetInt32());
         var runDirectory = resources[0].GetProperty("path").GetString()!;
-        Assert.StartsWith(runDirectory, ground.EnvContract("unit")["WORKTRACK_TEST_REPORTS"]);
+        Assert.StartsWith(runDirectory, ground.EnvContract("unit")["TESTWALK_TEST_REPORTS"]);
         Assert.False(Directory.Exists(runDirectory), "the run's directory survived it");
         Assert.Empty(Directory.GetFiles(ground.Ledgers));
     }

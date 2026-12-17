@@ -26,7 +26,7 @@ public sealed record ServeStart(WarmServer? Server, CheckResult Result);
 /// </summary>
 public sealed class WarmServer
 {
-    public const string AppUrlVariable = "WORKTRACK_TEST_APP_URL";
+    public const string AppUrlVariable = "TESTWALK_TEST_APP_URL";
 
     private readonly ServePlan _plan;
 

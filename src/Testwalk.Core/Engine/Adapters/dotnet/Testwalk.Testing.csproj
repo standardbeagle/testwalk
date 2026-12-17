@@ -1,0 +1,15 @@
+<!-- Testwalk.Testing {{testwalk-version}} sha256:{{content-sha256}}: written by `testwalk init dotnet`; refresh it with init, never edit it. -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+    <!-- RouteRecords opens the routes file with libc's open(O_APPEND) through a LibraryImport. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- TestContext names the running test. A floor, not a pin: the test project's own xunit.v3 decides the version. -->
+    <PackageReference Include="xunit.v3.extensibility.core" Version="1.0.0" />
+  </ItemGroup>
+</Project>

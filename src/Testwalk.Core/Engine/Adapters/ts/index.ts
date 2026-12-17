@@ -1,6 +1,6 @@
-// worktrack-testing {{worktrack-version}} sha256:{{content-sha256}}: written by `worktrack test init ts`; refresh it with init, never edit it.
+// testwalk-testing {{testwalk-version}} sha256:{{content-sha256}}: written by `testwalk init ts`; refresh it with init, never edit it.
 //
-// The env contract `worktrack test` hands every tier, for Vitest and Playwright. Every value is read
+// The env contract `testwalk` hands every tier, for Vitest and Playwright. Every value is read
 // when it is used, so a tier without a service still reads the rest; a variable that is missing or
 // empty throws naming it. Nothing here has a default: the runner provisions, the tests read.
 import { appendFileSync } from 'node:fs';
@@ -46,7 +46,7 @@ export interface Services {
 function required(name: string): string {
   const value = process.env[name];
   if (!value) {
-    throw new Error(`${name} is not set: run the tests through \`worktrack test\`, with a tier that needs the service it belongs to`);
+    throw new Error(`${name} is not set: run the tests through \`testwalk\`, with a tier that needs the service it belongs to`);
   }
   return value;
 }
@@ -54,31 +54,31 @@ function required(name: string): string {
 /** The env contract, typed; each property reads its variables when it is read. */
 export function services(): Services {
   return {
-    get run() { return required('WORKTRACK_TEST_RUN'); },
-    get tier() { return required('WORKTRACK_TEST_TIER'); },
-    get reports() { return required('WORKTRACK_TEST_REPORTS'); },
-    get routes() { return required('WORKTRACK_TEST_ROUTES'); },
+    get run() { return required('TESTWALK_TEST_RUN'); },
+    get tier() { return required('TESTWALK_TEST_TIER'); },
+    get reports() { return required('TESTWALK_TEST_REPORTS'); },
+    get routes() { return required('TESTWALK_TEST_ROUTES'); },
     pg: {
-      get host() { return required('WORKTRACK_TEST_PG_HOST'); },
+      get host() { return required('TESTWALK_TEST_PG_HOST'); },
       get port() { return pgPort(); },
-      get database() { return required('WORKTRACK_TEST_PG_DATABASE'); },
-      get appConnectionString() { return pgUrl('WORKTRACK_TEST_PG_APP_USER', 'WORKTRACK_TEST_PG_APP_PASSWORD'); },
-      get ownerConnectionString() { return pgUrl('WORKTRACK_TEST_PG_OWNER_USER', 'WORKTRACK_TEST_PG_OWNER_PASSWORD'); },
+      get database() { return required('TESTWALK_TEST_PG_DATABASE'); },
+      get appConnectionString() { return pgUrl('TESTWALK_TEST_PG_APP_USER', 'TESTWALK_TEST_PG_APP_PASSWORD'); },
+      get ownerConnectionString() { return pgUrl('TESTWALK_TEST_PG_OWNER_USER', 'TESTWALK_TEST_PG_OWNER_PASSWORD'); },
     },
     oidc: {
-      get issuer() { return required('WORKTRACK_TEST_OIDC_ISSUER'); },
-      get clientId() { return required('WORKTRACK_TEST_OIDC_CLIENT_ID'); },
-      get clientSecret() { return required('WORKTRACK_TEST_OIDC_CLIENT_SECRET'); },
+      get issuer() { return required('TESTWALK_TEST_OIDC_ISSUER'); },
+      get clientId() { return required('TESTWALK_TEST_OIDC_CLIENT_ID'); },
+      get clientSecret() { return required('TESTWALK_TEST_OIDC_CLIENT_SECRET'); },
       get users() { return oidcUsers(); },
     },
-    get appUrl() { return required('WORKTRACK_TEST_APP_URL'); },
+    get appUrl() { return required('TESTWALK_TEST_APP_URL'); },
     get playwrightBrowsersPath() { return required('PLAYWRIGHT_BROWSERS_PATH'); },
   };
 }
 
 function pgPort(): number {
-  const port = Number(required('WORKTRACK_TEST_PG_PORT'));
-  if (!Number.isInteger(port)) throw new Error('WORKTRACK_TEST_PG_PORT is not a port number');
+  const port = Number(required('TESTWALK_TEST_PG_PORT'));
+  if (!Number.isInteger(port)) throw new Error('TESTWALK_TEST_PG_PORT is not a port number');
   return port;
 }
 
@@ -86,23 +86,23 @@ function pgPort(): number {
 function pgUrl(userVariable: string, passwordVariable: string): string {
   const user = encodeURIComponent(required(userVariable));
   const password = encodeURIComponent(required(passwordVariable));
-  const database = encodeURIComponent(required('WORKTRACK_TEST_PG_DATABASE'));
-  return `postgres://${user}:${password}@${required('WORKTRACK_TEST_PG_HOST')}:${pgPort()}/${database}`;
+  const database = encodeURIComponent(required('TESTWALK_TEST_PG_DATABASE'));
+  return `postgres://${user}:${password}@${required('TESTWALK_TEST_PG_HOST')}:${pgPort()}/${database}`;
 }
 
 function oidcUsers(): Record<string, OidcUser> {
   const shape = 'not {name: {username, password, subject}}';
   let parsed: unknown;
   try {
-    parsed = JSON.parse(required('WORKTRACK_TEST_OIDC_USERS'));
+    parsed = JSON.parse(required('TESTWALK_TEST_OIDC_USERS'));
   } catch (e) {
-    throw new Error(`WORKTRACK_TEST_OIDC_USERS is ${shape}: ${(e as Error).message}`);
+    throw new Error(`TESTWALK_TEST_OIDC_USERS is ${shape}: ${(e as Error).message}`);
   }
-  if (typeof parsed !== 'object' || parsed === null) throw new Error(`WORKTRACK_TEST_OIDC_USERS is ${shape}`);
+  if (typeof parsed !== 'object' || parsed === null) throw new Error(`TESTWALK_TEST_OIDC_USERS is ${shape}`);
   for (const [name, user] of Object.entries(parsed)) {
     const u = user as Partial<Record<keyof OidcUser, unknown>> | null;
     if (typeof u?.username !== 'string' || typeof u.password !== 'string' || typeof u.subject !== 'string') {
-      throw new Error(`WORKTRACK_TEST_OIDC_USERS user '${name}' is not {username, password, subject}`);
+      throw new Error(`TESTWALK_TEST_OIDC_USERS user '${name}' is not {username, password, subject}`);
     }
   }
   return parsed as Record<string, OidcUser>;
@@ -130,23 +130,24 @@ async function currentTestName(): Promise<string | null> {
 }
 
 /**
- * `fetch`, with a relative URL resolved against `WORKTRACK_TEST_APP_URL`, appending one route record
- * per request to `WORKTRACK_TEST_ROUTES`: `{"test","method","path","ms"}`, the running test's name
+ * `fetch`, with a relative URL resolved against `TESTWALK_TEST_APP_URL`, appending one route record
+ * per request to `TESTWALK_TEST_ROUTES`: `{"test","method","path","ms"}`, the running test's name
  * (null outside a test), the method, the path without its query and still raw (the runner turns ids
  * into `{id}`), and the milliseconds until the response's headers arrived. When the test host answers
- * with its query counts (the `x-worktrack-query-cost` header, one JSON object), their fields join the
+ * with its query counts (the `x-testwalk-query-cost` header, one JSON object), their fields join the
  * record as they came. Each record is one O_APPEND write, so parallel workers sharing the file never
  * interleave a line.
  */
 export async function appFetch(input: string | URL | Request, init?: RequestInit): Promise<Response> {
-  const routes = required('WORKTRACK_TEST_ROUTES');
-  const url = input instanceof Request ? new URL(input.url) : new URL(input, required('WORKTRACK_TEST_APP_URL'));
+  const routes = required('TESTWALK_TEST_ROUTES');
+  const url = input instanceof Request ? new URL(input.url) : new URL(input, required('TESTWALK_TEST_APP_URL'));
   const method = (init?.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase();
   const test = await currentTestName();
   const started = performance.now();
   const response = await fetch(input instanceof Request ? input : url, init);
   const ms = Math.round((performance.now() - started) * 1000) / 1000;
-  const counts = response.headers.get('x-worktrack-query-cost');
+  // The header's earlier name is read too: a test host written for it still reports its counts.
+  const counts = response.headers.get('x-testwalk-query-cost') ?? response.headers.get('x-worktrack-query-cost');
   appendFileSync(routes, JSON.stringify({ test, method, path: url.pathname, ms, ...(counts ? JSON.parse(counts) : {}) }) + '\n');
   return response;
 }
@@ -161,7 +162,7 @@ export function vitestConfig(config: ViteUserConfig = {}): ViteUserConfig {
     ...config,
     test: {
       ...config.test,
-      reporters: [...reporters, ['junit', { outputFile: join(required('WORKTRACK_TEST_REPORTS'), 'vitest.xml') }]],
+      reporters: [...reporters, ['junit', { outputFile: join(required('TESTWALK_TEST_REPORTS'), 'vitest.xml') }]],
     },
   };
 }
@@ -179,7 +180,7 @@ export function playwrightConfig(config: PlaywrightTestConfig = {}): PlaywrightT
   return {
     ...config,
     retries: 0,
-    use: { ...config.use, baseURL: required('WORKTRACK_TEST_APP_URL') },
-    reporter: [...reporters, ['junit', { outputFile: join(required('WORKTRACK_TEST_REPORTS'), 'playwright.xml') }]],
+    use: { ...config.use, baseURL: required('TESTWALK_TEST_APP_URL') },
+    reporter: [...reporters, ['junit', { outputFile: join(required('TESTWALK_TEST_REPORTS'), 'playwright.xml') }]],
   };
 }
