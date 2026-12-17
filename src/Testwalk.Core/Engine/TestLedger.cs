@@ -157,7 +157,15 @@ public static class LedgerTeardown
         }
         foreach (var directory in record.Resources.OfType<LedgerDirectory>().Reverse())
         {
-            if (Directory.Exists(directory.Path)) Directory.Delete(directory.Path, recursive: true);
+            try
+            {
+                if (Directory.Exists(directory.Path)) Directory.Delete(directory.Path, recursive: true);
+            }
+            catch (Exception e) when (e is UnauthorizedAccessException or IOException)
+            {
+                // A file the runner cannot remove (one a container wrote as root): the ledger stays, naming it.
+                survivors.Add(new LedgerSurvivor($"directory {directory.Path} ({e.Message})"));
+            }
         }
         return survivors.ToImmutable();
     }
