@@ -81,12 +81,23 @@ public sealed record TlcContainer(string SpecDirectory, string Module, string Co
         return new TlcContainer(directory, module, cfg, image ?? DefaultImage, workers ?? "1", rest.ToImmutable(), jar);
     }
 
+    /// <summary>The caller as <c>uid:gid</c>, on Linux; null elsewhere.</summary>
+    public static string? CallerUser() => OperatingSystem.IsLinux() ? $"{geteuid()}:{getegid()}" : null;
+
+    [System.Runtime.InteropServices.DllImport("libc")]
+    private static extern uint geteuid();
+
+    [System.Runtime.InteropServices.DllImport("libc")]
+    private static extern uint getegid();
+
     /// <summary><c>docker run ...</c>; with a null <paramref name="label"/> the label is left for <see cref="LabelledShell"/> to add.</summary>
     public ImmutableArray<string> DockerArgv(string? label)
     {
         var argv = ImmutableArray.CreateBuilder<string>();
         argv.AddRange("docker", "run");
         if (label is not null) argv.AddRange("--label", $"tman.run={label}");
+        // As the caller, never root: nothing the container writes is the caller's to be unable to remove.
+        if (CallerUser() is { } user) argv.AddRange("--user", user, "-e", "HOME=/tmp");
         argv.AddRange("--rm", "--network", "none", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
             "-v", $"{SpecDirectory}:/spec:ro", "-v", $"{Jar}:/opt/tla2tools.jar:ro", "-w", "/spec",
             Image, "java", "-XX:+UseParallelGC", "-cp", "/opt/tla2tools.jar", "tlc2.TLC",
