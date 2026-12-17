@@ -23,7 +23,10 @@ public static partial class SharedTestServices
 
     private static readonly Lazy<Task<ImmutableArray<HostService>>> Services = new(LoadAsync);
 
-    public static async Task<HostService> Postgres() => (await Services.Value).Single(s => s.Kind == HostServiceKind.Postgres);
+    // A host can run more than one Postgres (another project's `services up` with another major); the runner's
+    // tests use the newest, which is the one CI documents (Postgres 18).
+    public static async Task<HostService> Postgres() => (await Services.Value).Where(s => s.Kind == HostServiceKind.Postgres)
+        .OrderByDescending(s => int.TryParse(s.Major, out var major) ? major : 0).First();
 
     public static async Task<HostService> Keycloak() => (await Services.Value).Single(s => s.Kind == HostServiceKind.Keycloak);
 
