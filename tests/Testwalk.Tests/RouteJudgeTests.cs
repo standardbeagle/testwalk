@@ -5,13 +5,13 @@ namespace Testwalk.Tests;
 
 /// <summary>
 /// <c>route-p95</c> and <c>per-call</c> end to end: the fake runner's tests write route records to
-/// <c>WORKTRACK_TEST_ROUTES</c> the way the adapters do, and <c>worktrack test</c> judges them.
+/// <c>TESTWALK_TEST_ROUTES</c> the way the adapters do, and <c>worktrack test</c> judges them.
 /// </summary>
 [Trait("Tier", "Integration")]
 public sealed class RouteJudgeTests
 {
     private static string Record(string test, string path, int ms) =>
-        $"printf '%s\\n' '{{\"test\":{test},\"method\":\"GET\",\"path\":\"{path}\",\"ms\":{ms}}}' >> \"$WORKTRACK_TEST_ROUTES\"\n";
+        $"printf '%s\\n' '{{\"test\":{test},\"method\":\"GET\",\"path\":\"{path}\",\"ms\":{ms}}}' >> \"$TESTWALK_TEST_ROUTES\"\n";
 
     // Two ids of one route group into one; the records reach the caller beside the tier's reports.
     [Fact]
@@ -53,7 +53,7 @@ public sealed class RouteJudgeTests
         var output = await ground.Run();
 
         Assert.Equal(CheckExitCodes.Fail, output.Exit);
-        Assert.Equal("declares route-p95 but its tests wrote no route record to WORKTRACK_TEST_ROUTES from inside a test", Assert.Single(output.Messages()));
+        Assert.Equal("declares route-p95 but its tests wrote no route record to TESTWALK_TEST_ROUTES from inside a test", Assert.Single(output.Messages()));
     }
 
     [Fact]
@@ -74,7 +74,7 @@ public sealed class RouteJudgeTests
     {
         using var ground = RunnerGround.Create(RunnerGround.Tier("api", "  per-call \"1s\"\n"));
         ground.Cases("api", "pays passed 0.01");
-        ground.Write("then-api.sh", Record("\"pays\"", "/pay", 5) + "echo '{\"test\":\"pays\"' >> \"$WORKTRACK_TEST_ROUTES\"\n");
+        ground.Write("then-api.sh", Record("\"pays\"", "/pay", 5) + "echo '{\"test\":\"pays\"' >> \"$TESTWALK_TEST_ROUTES\"\n");
 
         var output = await ground.Run();
 
@@ -83,7 +83,7 @@ public sealed class RouteJudgeTests
     }
 
     private static string Counted(string path, long statements, long rowsRead, long rowsWritten, long writes, long repeats) =>
-        $"printf '%s\\n' '{{\"test\":\"pays\",\"method\":\"POST\",\"path\":\"{path}\",\"ms\":1,\"statements\":{statements},\"rows_read\":{rowsRead},\"rows_written\":{rowsWritten},\"write_statements\":{writes},\"repeat_reads\":{repeats}}}' >> \"$WORKTRACK_TEST_ROUTES\"\n";
+        $"printf '%s\\n' '{{\"test\":\"pays\",\"method\":\"POST\",\"path\":\"{path}\",\"ms\":1,\"statements\":{statements},\"rows_read\":{rowsRead},\"rows_written\":{rowsWritten},\"write_statements\":{writes},\"repeat_reads\":{repeats}}}' >> \"$TESTWALK_TEST_ROUTES\"\n";
 
     [Fact]
     public async Task A_tier_that_declares_query_cost_fails_on_an_n_plus_one_with_no_re_measure()

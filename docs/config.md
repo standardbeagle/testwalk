@@ -1,11 +1,8 @@
 # testwalk configuration
 
-testwalk reads `testwalk.kdl` at the repository root, or `worktrack-test.kdl` when there is no
-`testwalk.kdl`; both files mean the same thing. testwalk began as the test runner of a tool named
-worktrack and keeps its names: the `worktrack-test.kdl` file name, the `WORKTRACK_TEST_*` environment
-variables, the `x-worktrack-query-cost` header and the `Worktrack.Testing` adapter namespace are part of
-testwalk's interface, and a file written for that runner runs under testwalk with the same results.
-What testwalk adds (drivers, failure-first scheduling, live notification, the `models` tier) is in
+testwalk reads `testwalk.kdl` at the repository root, read strictly; a run hands every process the env contract
+(`TESTWALK_TEST_*`, below) and keeps its state under `~/.config/testwalk`, `~/.local/state/testwalk` and
+`~/.cache/testwalk`. What testwalk adds (drivers, failure-first scheduling, live notification, the `models` tier) is in
 "Additions" at the end, and in [driver-protocol.md](driver-protocol.md) and
 [scheduling.md](scheduling.md).
 
@@ -25,7 +22,7 @@ kill, and the verdict. Code: `src/Testwalk.Core/Engine/`.
 
 ### The project's file
 
-`testwalk.kdl` (or `worktrack-test.kdl`) at the repository root, read strictly: an unknown node, a
+`testwalk.kdl` at the repository root, read strictly: an unknown node, a
 missing argument or a placeholder naming a service the file does not declare is refused with its line, before anything runs.
 
 ```kdl
@@ -36,7 +33,7 @@ build "dotnet" "build" "App.sln" "-c" "Release"
 build "npm" "--prefix" "src/App.Web" "run" "build"
 
 postgres "18" {
-  migrate "dotnet" "src/App.Api/bin/Release/net10.0/App.Api.dll" "migrate"   // reads WORKTRACK_TEST_PG_OWNER_URL
+  migrate "dotnet" "src/App.Api/bin/Release/net10.0/App.Api.dll" "migrate"   // reads TESTWALK_TEST_PG_OWNER_URL
   schema "src/App.Api/Migrations/**"
   app-role "app"
 }
@@ -117,7 +114,7 @@ tier's `select`. The placeholders that carry a secret (`{pg.app_password}`, `{pg
 `{pg.owner_password}`, `{pg.owner_url}`, `{oidc.client_secret}`) stand only in a `serve` `env`
 value: a command line is readable by every process on the host (`/proc/<pid>/cmdline`) for as long
 as the command runs, so in any argv they are refused, naming the variable that carries the same
-value (`WORKTRACK_TEST_PG_OWNER_URL` and the rest). The same values reach every tier's environment (the env contract below), so a test
+value (`TESTWALK_TEST_PG_OWNER_URL` and the rest). The same values reach every tier's environment (the env contract below), so a test
 reads its environment, never this file. Durations are `h`, `m` and `s` (`"1h30m"`); `route-p95`,
 `per-call`, `ready-every` and `stop-grace` take milliseconds too (`"50ms"`). `tolerance` is a whole
 number, at least 1, at the top level (the run's budget and every tier's default) or in a tier (its
@@ -161,7 +158,7 @@ unreadable (a tier that exited 0 with reports that did not read; one that exited
 output's failed tests named; see "Reports that do not read"), a tman exit passed on.
 Stdout is the result JSON alone; the runner's lines, reaps and usage errors go to stderr, so a
 caller (a CI job, a pre-merge check, another tool) reads the verdict from stdout and the exit.
-When the caller sets `WORKTRACK_TEST_REPORTS`, every tier's reports reach that directory as JUnit,
+When the caller sets `TESTWALK_TEST_REPORTS`, every tier's reports reach that directory as JUnit,
 each file prefixed with its tier's name: a JUnit tier's files copied, a TRX tier's tests written as
 `<tier>-trx.xml`, each named as its TRX names it. The caller reads one format, so a selection that
 ran only .NET tests is counted, not judged vacuous, and the tests keep their names. A project's `./test` runs testwalk through a tman alias: `alias "test" { command "testwalk"; }` in `.tman.kdl`,
@@ -172,8 +169,8 @@ then `tman init --shims` writes `./test`, which runs `tman run --alias test` wit
 
 One Postgres per major version and one Keycloak per host, shared by every project and run on it,
 bound to `127.0.0.1` with CPU and memory caps: `testwalk services up` makes or starts them
-(idempotent; containers `worktrack2-test-pg<major>` and `worktrack2-test-kc<major>`; admin
-credentials generated on the host into `~/.config/worktrack2/test-services.kdl`, mode 0600, never
+(idempotent; containers `testwalk-test-pg<major>` and `testwalk-test-kc<major>`; admin
+credentials generated on the host into `~/.config/testwalk/test-services.kdl`, mode 0600, never
 printed). A tier that needs a service this host lacks is `missing` naming that command.
 
 The services are meant to stop when nothing uses them and start on demand. testwalk does not stop
@@ -208,14 +205,14 @@ naming `up`. The file is KDL, one node per service:
 
 ```kdl
 postgres "18" {
-  container "worktrack2-test-pg18"
+  container "testwalk-test-pg18"
   port 41873
   admin-user "postgres"
   admin-password "<64 hex characters>"
 }
 ```
 
-`WORKTRACK_TEST_SERVICES_PREFIX` replaces the `worktrack2-test-` prefix, so the tests of
+`TESTWALK_TEST_SERVICES_PREFIX` replaces the `testwalk-test-` prefix, so the tests of
 `services up` itself make throwaway containers apart from the host's.
 
 The host's services outlive every run by design and belong to none: they carry no `tman.run`
@@ -223,7 +220,7 @@ label, and what a run makes in them (its database, roles and realm) is its ledge
 teardown or by the next start's reap (`testwalk reap`). A container a run starts for itself is
 the run's: it carries `tman.run=<TMAN_RUN_ID>`, the tman run it was made in, and tman removes it
 (`docker rm -f -v`) once that run is no longer live, however it ended. So throwaway services, made
-under `WORKTRACK_TEST_SERVICES_PREFIX`, carry the making run's label; and a container a tier's
+under `TESTWALK_TEST_SERVICES_PREFIX`, carry the making run's label; and a container a tier's
 tests start carries the `TMAN_RUN_ID` the tier's command sees: the innermost tman run around it
 (the `./test` alias's run, or the nested run a tman PATH shim wraps `dotnet test` in), so it is gone
 once that run is. The two never
@@ -269,14 +266,14 @@ another run:
   connection, from a pool the process keeps per service; the group check, the lock and the
   template lookup go in one round trip, the run's roles in one more, and `CREATE DATABASE` alone,
   since Postgres refuses it inside a transaction. The migrations get the `pg.owner_*` placeholders
-  and the matching `WORKTRACK_TEST_PG_*` variables, pointing at the template being built,
-  and `WORKTRACK_TEST_RUN`;
+  and the matching `TESTWALK_TEST_PG_*` variables, pointing at the template being built,
+  and `TESTWALK_TEST_RUN`;
   `{pg.app_*}` is refused in `migrate`, since the app role does not exist yet. A `migrate` that
   exits nonzero fails the run (finding `migrate`, all it printed) and leaves no template. A
   pre-existing `wtt_owner` or `app-role` that can log in, or holds superuser, createrole or
   createdb, is refused rather than used. `app-role` is a Postgres name (`[a-z_][a-z0-9_]*`), and
   neither `wtt_*`, `postgres` nor `public`. Since a password or URL placeholder in an argv is
-  refused, the migrations read `WORKTRACK_TEST_PG_OWNER_URL`, or its parts, from their environment.
+  refused, the migrations read `TESTWALK_TEST_PG_OWNER_URL`, or its parts, from their environment.
 - **Keycloak.** The project's realm export imported as realm `wtt-<run>`, its clients' secrets and
   its users' passwords replaced by generated ones, its users' subjects read back after the import.
   The export's `id` and `containerId` fields are dropped, so one export imports again and again on
@@ -286,7 +283,7 @@ another run:
   `account-console`, `admin-cli`, `broker`, `realm-management`, `security-admin-console`), and it
   must enable direct access grants, which is how a test logs a user in; none or two are refused.
   Every confidential client gets a generated secret; every user but a service account a generated
-  password. `WORKTRACK_TEST_OIDC_USERS` is keyed by the export's usernames as written; Keycloak
+  password. `TESTWALK_TEST_OIDC_USERS` is keyed by the export's usernames as written; Keycloak
   stores them lower-cased, which is how the subjects are read back. The realm path is relative to
   the repository, with no `..`. The admin calls carry one token per Keycloak, kept by the process
   and replaced only when Keycloak answers 401 (the call is then sent once more with a new one), since
@@ -316,27 +313,27 @@ the run that changed the schema would fail that run's budget for work no run aft
 
 ### The env contract
 
-Every tier's process gets: `WORKTRACK_TEST_RUN` (the run id), `WORKTRACK_TEST_TIER`,
-`WORKTRACK_TEST_REPORTS` (the tier's report directory), `WORKTRACK_TEST_ROUTES` (the file route
-records go to); with `postgres`, `WORKTRACK_TEST_PG_HOST`, `_PORT`, `_DATABASE`, `_APP_USER`,
+Every tier's process gets: `TESTWALK_TEST_RUN` (the run id), `TESTWALK_TEST_TIER`,
+`TESTWALK_TEST_REPORTS` (the tier's report directory), `TESTWALK_TEST_ROUTES` (the file route
+records go to); with `postgres`, `TESTWALK_TEST_PG_HOST`, `_PORT`, `_DATABASE`, `_APP_USER`,
 `_APP_PASSWORD`, `_APP_URL`, `_OWNER_USER`, `_OWNER_PASSWORD`, `_OWNER_URL` (the URLs as
-`{pg.app_url}` and `{pg.owner_url}` give them); with `keycloak`, `WORKTRACK_TEST_OIDC_ISSUER`,
+`{pg.app_url}` and `{pg.owner_url}` give them); with `keycloak`, `TESTWALK_TEST_OIDC_ISSUER`,
 `_CLIENT_ID`, `_CLIENT_SECRET`, `_USERS` (JSON `{name: {username, password, subject}}`); with `serve`,
-`WORKTRACK_TEST_APP_URL`; and `PLAYWRIGHT_BROWSERS_PATH` (below). These names are the interface; an
-adapter only reads them. A `WORKTRACK_TEST_*` variable the runner itself inherited (an outer run's,
+`TESTWALK_TEST_APP_URL`; and `PLAYWRIGHT_BROWSERS_PATH` (below). These names are the interface; an
+adapter only reads them. A `TESTWALK_TEST_*` variable the runner itself inherited (an outer run's,
 when the runner's own tests run inside a tier) reaches no process of the run: each gets only this
 run's.
 
 ### The ledger: teardown that survives a kill
 
-Before it makes anything the runner writes `~/.local/state/worktrack2/test-runs/<run>.json` (written
+Before it makes anything the runner writes `~/.local/state/testwalk/test-runs/<run>.json` (written
 to a temporary name and renamed), naming itself by pid and `/proc` start time, and before each
 resource it adds that resource: each process it starts (pid and start time; each in its own process
 group), the database, the roles, the realm, its temporary directories. A process starts through
 `setsid` (a new session, so its group is its pid and a Ctrl-C reaches only the runner) and a gate
 shell that waits for one line on its input before it execs the command: the runner records the pid
 and only then writes the line, so a runner killed in between leaves a gate that exits on EOF, never
-a command the ledger does not name. Every process of the run carries `WORKTRACK_TEST_RUN` in its
+a command the ledger does not name. Every process of the run carries `TESTWALK_TEST_RUN` in its
 environment, so a teardown also kills a descendant that made its own session. The runner is a child
 subreaper (`prctl(PR_SET_CHILD_SUBREAPER)`), so such a descendant that loses its parent is
 reparented to the runner, not to init: the run's own teardown looks only below the runner, at the
@@ -511,8 +508,8 @@ contradict themselves (more writes than statements, rows with no statement to ma
 does not keeps writing the four keys.
 
 The counts reach the record on the response. A warm server spans tiers and has no
-`WORKTRACK_TEST_ROUTES`, and only the test knows its own name, so the host answers each request with
-one JSON object in the `x-worktrack-query-cost` header and the client that writes the record copies its
+`TESTWALK_TEST_ROUTES`, and only the test knows its own name, so the host answers each request with
+one JSON object in the `x-testwalk-query-cost` header and the client that writes the record copies its
 fields as they came: `RouteTimer` and `appFetch` do, and a project's own record writer must. The
 adapters hold no list of the fields; the reader validates them.
 
@@ -580,9 +577,9 @@ namespace TestHost;
 /// <summary>One request's statements, counted at Npgsql. Test host only.</summary>
 public sealed class QueryCounter
 {
-    public const string Header = "x-worktrack-query-cost";
+    public const string Header = "x-testwalk-query-cost";
 
-    private const string CommandProperty = "worktrack.command", CounterProperty = "worktrack.counter";
+    private const string CommandProperty = "testwalk.command", CounterProperty = "testwalk.counter";
     private static readonly AsyncLocal<QueryCounter?> Current = new();
 
     // Npgsql starts no activity for a source nobody listens to, and this is what reads a finished statement.
@@ -801,7 +798,7 @@ Rows written count each row the bulk path moved: its COPY into a staging table a
 > and its outermost middleware names the request those counts belong to in an `AsyncLocal`. BifrostQL opens
 > its connections through its `DbConnFactoryResolver`, so a factory for that data source, still handing out
 > real `NpgsqlConnection`s, is registered there before `AddBifrostQL`. Each
-> response then carries the request's counts in the `x-worktrack-query-cost` header, as one JSON object of
+> response then carries the request's counts in the `x-testwalk-query-cost` header, as one JSON object of
 > `statements`, `rows_read`, `rows_written`, `write_statements` and `repeat_reads`. Whatever writes a
 > route record copies those fields into it: the adapter's `RouteTimer` does, and a project's own record
 > writer (such as a handler recording `/graphql/<root field>`) must, or the tier is unreadable. A request
@@ -815,7 +812,7 @@ Rows written count each row the bulk path moved: its COPY into a staging table a
 The env contract is the interface; an adapter is a convenience that reads it, and a platform with
 none is served by its runner's own JUnit output (nextest's JUnit profile, CTest's `--output-junit`,
 node's `--test-reporter=junit`). `testwalk init dotnet|ts` writes the adapter's files into the
-repository (`<repo>/tests/Worktrack.Testing/`, `<repo>/tests/worktrack-testing/`)
+repository (`<repo>/tests/Testwalk.Testing/`, `<repo>/tests/testwalk-testing/`)
 with the runner's version and a content hash in each header, and `testwalk` refuses, as usage,
 an adapter whose header names other content than the files it carries, naming `init` to refresh it.
 The content decides, not the version: the version carries the build's `+<sha>`, so comparing it
@@ -848,7 +845,7 @@ older version would, under transitive pinning, downgrade the package the tests r
   `PLAYWRIGHT_BROWSERS_PATH`), `services()` (the env contract typed), `appFetch`, a `fetch` that
   writes route records, the host's query counts copied in.
 
-Browsers: the runner points `PLAYWRIGHT_BROWSERS_PATH` at `~/.cache/worktrack2/ms-playwright` for
+Browsers: the runner points `PLAYWRIGHT_BROWSERS_PATH` at `~/.cache/testwalk/ms-playwright` for
 every tier. A tier that runs Playwright declares `playwright "<dir>"`, the directory (relative to the
 repository's root, no `..`) holding its project's `package.json`. Before the first tier naming a
 directory, the runner reads the version that directory pins: `@playwright/test`, or the `playwright`
@@ -972,7 +969,7 @@ it into its finding, its live event and its JUnit failure, with a repro that run
 also runs the `gen` node whose `--out` it reads. Unless the node gives `--coverage`, statewalk's coverage goes to
 `.testwalk/coverage/<tier>/<model>.json` in the repository (the model file's name without `.kdl`, with `-<line>`
 added when two run nodes in the tier share a model), and the run prints that path (`models  coverage:
-.testwalk/coverage/models/order.json`); `.testwalk/` ignores itself in git. A caller's `WORKTRACK_TEST_REPORTS`
+.testwalk/coverage/models/order.json`); `.testwalk/` ignores itself in git. A caller's `TESTWALK_TEST_REPORTS`
 also receives it, as `<tier>-statewalk-coverage-<line>.json`.
 statewalk's exit 2 (a model or scenario that does not load) fails the tier with its message. A fault (exit 3, a
 scenario `error`, a tool that could not run) is never the change's, and it ends only its own node or scenario:
@@ -1065,3 +1062,16 @@ built binary); and the tiers: `models` (check and tlc) and the named-only `model
 driver). A kw app gets `kw check` and `kw verify` lines and a named-only `models-land` tier instead. Files that exist
 are kept. The skeleton answers `unsupported` until each binding is written against the product's public surface,
 so nothing is reported passed before it is checked. Starter projects per stack are in `templates/`.
+
+## Migrating from worktrack
+
+testwalk began as worktrack's test runner, under that tool's names, and still accepts them while projects and hosts
+move: a `worktrack-test.kdl` is read when there is no `testwalk.kdl`; every `TESTWALK_*` variable a run hands a
+process is handed as `WORKTRACK_*` too, and one testwalk reads (`TESTWALK_TEST_REPORTS`,
+`TESTWALK_TEST_SERVICES_PREFIX`, `TESTWALK_KEEP_OUTPUT`) is read under its `WORKTRACK_*` name when unset; a host's
+`~/.config/worktrack2/test-services.kdl` (and its `worktrack2-test-*` containers) stays the host's services file when
+there is no `~/.config/testwalk/test-services.kdl`, and `services up` keeps both up to date; ledgers under
+`~/.local/state/worktrack2/test-runs` are reaped beside testwalk's; the Playwright store under
+`~/.cache/worktrack2/ms-playwright` is kept when it is the one there; a test host's `x-worktrack-query-cost` header is
+read as `x-testwalk-query-cost`; and an adapter copy in `tests/Worktrack.Testing` or `tests/worktrack-testing` stays
+current (`testwalk init` writes `tests/Testwalk.Testing` and `tests/testwalk-testing`).

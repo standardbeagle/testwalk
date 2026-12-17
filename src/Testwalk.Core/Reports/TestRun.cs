@@ -7,7 +7,7 @@ namespace Testwalk.Reports;
 public static class TestRun
 {
     /// <summary>The directory a caller hands the run for its tiers' reports, as JUnit.</summary>
-    public const string ReportsVariable = "WORKTRACK_TEST_REPORTS";
+    public const string ReportsVariable = "TESTWALK_TEST_REPORTS";
 
     /// <summary>The file the run writes to <see cref="ReportsVariable"/> with what it measured and judged.</summary>
     public const string SummaryFile = "summary.json";

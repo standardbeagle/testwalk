@@ -1,7 +1,7 @@
-// Worktrack.Testing {{worktrack-version}} sha256:{{content-sha256}}: written by `worktrack test init dotnet`; refresh it with init, never edit it.
+// Testwalk.Testing {{testwalk-version}} sha256:{{content-sha256}}: written by `testwalk init dotnet`; refresh it with init, never edit it.
 using System.Net;
 
-namespace Worktrack.Testing;
+namespace Testwalk.Testing;
 
 /// <summary>
 /// One client's cookies, kept in front of a handler clients share. A handler's own cookie

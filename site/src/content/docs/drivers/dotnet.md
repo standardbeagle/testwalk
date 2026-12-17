@@ -33,7 +33,7 @@ For xUnit v3 on Microsoft.Testing.Platform, the repository's `global.json` carri
 ## Tests that need a database or the app
 
 Declare the services and `needs` them. testwalk makes a fresh database, roles and realm for the run and
-passes them in the environment (`WORKTRACK_TEST_PG_APP_URL`, `WORKTRACK_TEST_APP_URL` and the rest):
+passes them in the environment (`TESTWALK_TEST_PG_APP_URL`, `TESTWALK_TEST_APP_URL` and the rest):
 
 ```kdl
 postgres "18" {

@@ -42,11 +42,11 @@ public static partial class TestPlanFile
     // process runs, so these stand only in a serve `env` value; a command reads the variable.
     private static readonly IReadOnlyDictionary<string, string> SecretPlaceholders = new Dictionary<string, string>
     {
-        ["pg.app_password"] = "WORKTRACK_TEST_PG_APP_PASSWORD",
-        ["pg.app_url"] = "WORKTRACK_TEST_PG_APP_URL",
-        ["pg.owner_password"] = "WORKTRACK_TEST_PG_OWNER_PASSWORD",
-        ["pg.owner_url"] = "WORKTRACK_TEST_PG_OWNER_URL",
-        ["oidc.client_secret"] = "WORKTRACK_TEST_OIDC_CLIENT_SECRET",
+        ["pg.app_password"] = "TESTWALK_TEST_PG_APP_PASSWORD",
+        ["pg.app_url"] = "TESTWALK_TEST_PG_APP_URL",
+        ["pg.owner_password"] = "TESTWALK_TEST_PG_OWNER_PASSWORD",
+        ["pg.owner_url"] = "TESTWALK_TEST_PG_OWNER_URL",
+        ["oidc.client_secret"] = "TESTWALK_TEST_OIDC_CLIENT_SECRET",
     };
 
     private static readonly IReadOnlyDictionary<string, TestService> ServiceNames = new Dictionary<string, TestService>
@@ -222,7 +222,7 @@ public static partial class TestPlanFile
                     {
                         if (Placeholder().Matches(arg).FirstOrDefault(m => m.Groups[1].Value.StartsWith("pg.app_", StringComparison.Ordinal)) is { } app)
                             throw new TestPlanRefusedException(child.Line,
-                                $"'{app.Value}' stands for the run's app role, which does not exist while the migrations build the template; they run as the owner (WORKTRACK_TEST_PG_OWNER_URL)");
+                                $"'{app.Value}' stands for the run's app role, which does not exist while the migrations build the template; they run as the owner (TESTWALK_TEST_PG_OWNER_URL)");
                         CheckPlaceholders(arg, child.Line, MigrateServices, MigrateServices, tier: null, inSelect: false);
                     }
                     break;

@@ -15,7 +15,7 @@ public sealed class AdapterInitRefusedException(string message) : Exception(mess
 
 /// <summary>
 /// The adapters the executable carries (<c>Testing/Adapters/</c>, embedded), written into a
-/// repository by <c>testwalk init</c> and checked by every <c>worktrack test</c>.
+/// repository by <c>testwalk init</c> and checked by every <c>testwalk</c>.
 ///
 /// <para>Each file's first line names the runner's version and the SHA-256 of the rest of the
 /// file. The hash is what both check. A run compares it with the hash of the file this executable
@@ -27,7 +27,10 @@ public sealed class AdapterInitRefusedException(string message) : Exception(mess
 /// </summary>
 public static class TestAdapters
 {
-    public const string VersionPlaceholder = "{{worktrack-version}}";
+    public const string VersionPlaceholder = "{{testwalk-version}}";
+
+    // The placeholder's name in the adapters as an earlier testwalk wrote them, read as VersionPlaceholder.
+    private const string EarlierVersionPlaceholder = "{{worktrack-version}}";
     public const string HashPlaceholder = "{{content-sha256}}";
 
     private const string ResourcePrefix = "Testwalk.Engine.Adapters/";
@@ -35,7 +38,14 @@ public static class TestAdapters
     private const string PackagesProps = "Directory.Packages.props";
 
     public static ImmutableArray<TestAdapter> All { get; } =
-        [new("dotnet", "tests/Worktrack.Testing"), new("ts", "tests/worktrack-testing")];
+        [new("dotnet", "tests/Testwalk.Testing"), new("ts", "tests/testwalk-testing")];
+
+    /// <summary>
+    /// The adapters as an earlier testwalk wrote them, under the names it had then. init no longer writes them; a copy of
+    /// one still in a repository is current while it matches, so a project that has not moved runs unchanged.
+    /// </summary>
+    public static ImmutableArray<TestAdapter> Earlier { get; } =
+        [new("legacy-dotnet", "tests/Worktrack.Testing"), new("legacy-ts", "tests/worktrack-testing")];
 
     /// <summary>This runner's version, the Host's informational version, as each copy's first line names it.</summary>
     public static string Version { get; } =
@@ -49,11 +59,11 @@ public static class TestAdapters
     public static string? Stale(string repo)
     {
         var stale = new List<string>();
-        foreach (var adapter in All)
+        foreach (var adapter in All.Concat(Earlier))
         {
             var directory = Path.Combine(repo, adapter.Directory);
             if (!Directory.Exists(directory)) continue;
-            var central = adapter.Platform == "dotnet" ? CentralPackages(repo, directory) : null;
+            var central = adapter.Platform is "dotnet" or "legacy-dotnet" ? CentralPackages(repo, directory) : null;
             foreach (var (file, template) in Templates(adapter))
             {
                 var path = Path.Combine(directory, file);
@@ -63,7 +73,8 @@ public static class TestAdapters
                     stale.Add($"{adapter.Directory}/{file} ({(header is null ? "no version in its first line" : $"from {header.Version}")})");
             }
             if (stale.Count > 0)
-                return $"the adapter in {adapter.Directory} is not this runner's ({Version}): {string.Join(", ", stale)}; run `testwalk init {adapter.Platform}` to refresh it";
+                return $"the adapter in {adapter.Directory} is not this runner's ({Version}): {string.Join(", ", stale)}; run `testwalk init {adapter.Platform.Replace("legacy-", "", StringComparison.Ordinal)}` to refresh it"
+                    + (adapter.Platform.StartsWith("legacy-", StringComparison.Ordinal) ? $" (init writes it as {All.First(a => adapter.Platform.EndsWith(a.Platform, StringComparison.Ordinal)).Directory}; move your tests' references to it)" : "");
         }
         return null;
     }
@@ -113,7 +124,7 @@ public static class TestAdapters
     /// </summary>
     public static string Render(string template, string version)
     {
-        var text = template.Replace(VersionPlaceholder, version, StringComparison.Ordinal);
+        var text = template.Replace(VersionPlaceholder, version, StringComparison.Ordinal).Replace(EarlierVersionPlaceholder, version, StringComparison.Ordinal);
         var split = text.IndexOf('\n', StringComparison.Ordinal) + 1;
         return text[..split].Replace(HashPlaceholder, Sha256(text[split..]), StringComparison.Ordinal) + text[split..];
     }
@@ -159,7 +170,7 @@ public static class TestAdapters
         foreach (var name in assembly.GetManifestResourceNames().Where(n => n.StartsWith(prefix, StringComparison.Ordinal)).Order(StringComparer.Ordinal))
         {
             using var reader = new StreamReader(assembly.GetManifestResourceStream(name)!);
-            yield return (name[prefix.Length..], reader.ReadToEnd());
+            yield return (name[prefix.Length..], reader.ReadToEnd().Replace(EarlierVersionPlaceholder, VersionPlaceholder, StringComparison.Ordinal));
         }
     }
 

@@ -22,7 +22,7 @@ public static class ChildOutput
     public const int ExcerptBytes = 8 * 1024;
 
     /// <summary>The directory a child's whole output is kept in when it is cut; a command step sets it.</summary>
-    public const string Variable = "WORKTRACK_KEEP_OUTPUT";
+    public const string Variable = "TESTWALK_KEEP_OUTPUT";
 
     /// <summary>The directory under a command step's run directory that <see cref="Variable"/> names.</summary>
     public const string Directory = "child-output";
@@ -41,9 +41,9 @@ public static class ChildOutput
 
     private static string Keep(string printed, string name)
     {
-        var directory = Environment.GetEnvironmentVariable(Variable) is { Length: > 0 } set
+        var directory = EarlierNames.Read(Variable) is { Length: > 0 } set
             ? set
-            : Path.Combine(Path.GetTempPath(), "worktrack-child-output");
+            : Path.Combine(Path.GetTempPath(), "testwalk-child-output");
         System.IO.Directory.CreateDirectory(directory);
         var safe = new string([.. name.Select(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.' ? c : '-')]).Trim('-');
         if (safe.Length > 40) safe = safe[..40];
