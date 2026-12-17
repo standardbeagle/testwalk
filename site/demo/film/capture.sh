@@ -7,6 +7,7 @@ out=$here/capture; work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
 rm -rf "$out"; mkdir -p "$out"; cp -r "$sample" "$work/members"; cd "$work/members"; rm -rf out __pycache__
 rec() { python3 "$here/record.py" "$out/$1.json" "$2"; }
 
+node "$here/story.mjs" "$work/members" "$out"
 rec unit 'python3 -m unittest test_app'
 rec check 'statewalk check members.kdl'
 cp out/members/members.mmd "$out/members.mmd"

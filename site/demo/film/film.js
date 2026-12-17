@@ -31,13 +31,27 @@ const diff = panel('diff', 'app.py'); {
 	const [head, note, was] = data.code.app.split('\n');
 	diff.lastChild.innerHTML = `<div>${colour(head)}</div><div>${colour(note)}</div><div class="del">${colour(was)}</div><div class="add">${colour(`${was} if m["signed_in"] else "invited"`)}</div>`;
 }
-const failure = panel('failure', 'the first of the 42 FAIL lines, split up'); {
+const failure = panel('failure', 'the first of the 42 FAIL lines, split into its parts'); {
 	const [, name, differed, path, where, repro] = data.failure.match(/^FAIL models (.*?) \([\d.]+ s\): state-mismatch: (.*?); path: (.*?) \((.*?)\) — repro: (.*)$/);
 	failure.lastChild.outerHTML = `<dl><dt>scenario</dt><dd>${esc(name)}</dd><dt>differs</dt><dd style="color:${RED};font-weight:700">${differed}</dd><dt>path</dt><dd style="color:${AMBER}">${path}</dd><dt>at</dt><dd>${where}</dd><dt>rerun</dt><dd>${esc(repro)}</dd></dl>`;
 	Object.assign(failure.style, { left: '150px', width: '1620px', top: '190px' });
 }
 const gen = panel('gen', 'statewalk gen members.kdl', { height: 830, rows: data.names });
-gen.insertAdjacentHTML('beforeend', `<div class="tally">${[['transitions', 'one for each step'], ['pairs', 'one for each pair of steps'], ['refusals', 'what the model forbids']].map(([k, d]) => `<div><strong>${data.kinds[k]}</strong>${d}</div>`).join('')}</div>`);
+gen.insertAdjacentHTML('beforeend', `<div class="tally">${[['transitions', 'single transitions'], ['pairs', 'pairs of transitions'], ['refusals', 'refusal probes']].map(([k, d]) => `<div><strong>${data.kinds[k]}</strong>${d}</div>`).join('')}</div>`);
+const story = panel('story', 'the sample’s own page, in a browser · http://127.0.0.1/ (signed in as Sally)');
+story.lastChild.outerHTML = `<img alt=""><div class="rec"></div>`;
+// The races chapter: two lanes, one per tman process, and the five steps of the scenario in the order the driver forced.
+const R = data.races, LANES = { r1: 0, s1: 1 }, laneName = [['A: the run’s own tman', 'its runner'], ['B: a sweep', 'any other tman command, here tman list']];
+const raceSteps = R.fixed.steps.map((s, i) => ({ ...s, x: 440 + i * 312, lane: LANES[s.instance] }));
+const WORDS = { start: ['start', 'tman run'], killHeld: ['kill', 'tman kill; the runner is held at runner.final'], read: ['read', 'reads the record (running); held at reap.loaded'], runnerWrites: ['write', 'the runner writes killed, exit 75, and exits'], resume: ['continue', 'the sweep goes on with its copy'] };
+$('#lanes').innerHTML = laneName.map(([n, d], i) => `<rect x="0" y="${30 + i * 230}" width="1820" height="190" rx="14" fill="#171a24" stroke="#2e3346"/><text x="24" y="${90 + i * 230}" style="text-anchor:start">${n}</text><text class="small" x="24" y="${122 + i * 230}" style="text-anchor:start">${d}</text>`).join('')
+	+ raceSteps.map((s, i) => `<g id="rs${i}" opacity="0"><rect x="${s.x - 115}" y="${58 + s.lane * 230}" width="230" height="134" rx="12" fill="#1f2333" stroke="#4d546e" stroke-width="3"/><text class="mono" x="${s.x}" y="${96 + s.lane * 230}" text-anchor="middle">${i + 1}. ${WORDS[s.action][0]}</text><foreignObject x="${s.x - 108}" y="${108 + s.lane * 230}" width="216" height="80"><div xmlns="http://www.w3.org/1999/xhtml" style="font:400 18px/1.3 Inter;color:#aab0c4;text-align:center">${WORDS[s.action][1]}</div></foreignObject></g>`).join('')
+	+ raceSteps.slice(1).map((s, i) => `<path id="ra${i}" d="M${raceSteps[i].x + 115} ${125 + raceSteps[i].lane * 230} C${raceSteps[i].x + 145} ${125 + raceSteps[i].lane * 230} ${s.x - 145} ${125 + s.lane * 230} ${s.x - 115} ${125 + s.lane * 230}" fill="none" stroke="#6d7390" stroke-width="3" opacity="0"/>`).join('')
+	+ ['p1', 'p2'].map((id) => `<g id="${id}" opacity="0"><rect width="150" height="34" rx="8" fill="${AMBER}"/><text x="75" y="24" style="font:700 19px Inter;fill:#0f1117;text-anchor:middle">⏸ held</text></g>`).join('');
+const verdictOf = (b) => { const r = b.steps.at(-1).run; return `${r.state} · exit ${r.exit ?? '?'}`; };
+$('#builds').innerHTML = [['before', 'tman with the fix taken out of the sweep', RED], ['fixed', 'tman main (PR #50)', GREEN]].map(([k, title, c]) => `<div id="b-${k}"><h3>${title}</h3><div class="verdict" style="color:${c}">${esc(verdictOf(R[k]))}</div><div class="out">${esc([R[k].summary, ...R[k].failure].filter(Boolean).join('\n'))}</div></div>`).join('')
+	+ `<div id="b-seams"><h3>Pause point names in each build of tman</h3><div class="out">${esc([...R.seams, '', 'SeamsCompiledOutTests: ' + R.seamtest[0].replace(/ - Tman.*$/, '')].join('\n'))}</div></div>`
+	+ `<div id="b-bt"><h3>BeagleTerm, pull request #411 (open)</h3><div class="out">Seven races in the fleet manager, found by code review.\nEach has a model. Its scenario fails on main with\nonly the pause points added, and passes with the fix.\n\ngithub.com/standardbeagle/beagle-term/pull/411</div></div>`;
 const NAMES = [...diagram.actions, 'observe'];
 const handlers = document.createElement('div'); handlers.className = 'panel'; handlers.id = 'handlers'; handlers.style.height = '830px'; $('#panels').append(handlers);
 handlers.innerHTML = `<h2></h2><div class="name"></div>${NAMES.map((n) => `<div class="row"><b>${n}()</b><span class="dots"></span><u></u></div>`).join('')}<p style="font:400 22px/1.4 Inter;color:var(--dim);margin-top:24px"></p>`;
@@ -49,7 +63,7 @@ $('#diagram').innerHTML = defs + diagram.edges.map((e) => `<g class="edge" id="$
 	+ `<path id="wrong" d="${data.bug}" marker-end="url(#tip)" stroke="${RED}" stroke-width="6" stroke-dasharray="15 12"/>`
 	+ diagram.nodes.map((n) => `<g class="node" id="n-${n.name}"><rect x="${n.x - n.w / 2}" y="${n.y - n.h / 2}" width="${n.w}" height="${n.h}" rx="14"/><text x="${n.x}" y="${n.y + 10}">${n.name}</text></g>`).join('')
 	+ ['should', 'did'].map((id) => `<g class="tag" id="${id}"><rect height="44" rx="10"/><text y="30"></text></g>`).join('')
-	+ `<g id="ghost"><circle r="25" fill="${AMBER}33" stroke="${AMBER}" stroke-width="4" stroke-dasharray="7 6"/></g><g id="token"><circle r="25"/><text y="8" style="fill:#0f1117;font:700 22px 'JetBrains Mono'">m1</text></g>`;
+	+ `<g id="ghost"><circle r="25" fill="${AMBER}33" stroke="${AMBER}" stroke-width="4" stroke-dasharray="7 6"/></g><g id="token"><rect x="-36" y="-22" width="72" height="44" rx="22"/><text y="8" style="fill:#0f1117;font:700 21px 'JetBrains Mono'">jeff</text></g>`;
 const node = Object.fromEntries(diagram.nodes.map((n) => [n.name, { ...n, el: $(`#n-${n.name}`) }]));
 const edge = Object.fromEntries(diagram.edges.map((e) => { const el = $(`#${e.id}`), p = el.querySelector('path'); return [e.id, { ...e, el, p, len: p.getTotalLength() }]; }));
 const wrong = { p: $('#wrong'), len: $('#wrong').getTotalLength(), to: 'Active' };
@@ -112,8 +126,13 @@ const allSteps = passAt.flat();
 const scenes = {
 	bug(t, a, b) {
 		const first = data.passes[4].steps, p = ramp(t, L.b5.s - 0.2, 0.9); S.pose = p;
-		if (t < L.b5.s - 0.3) { step(t, first[0], L.b2.s, 1.7); step(t, first[1], L.b2.s + 1.75, 1.8); step(t, first[2], L.b3.s + 0.2, 2); if (S.verdict) S.verdict = null; S.active = null; S.tokenOn = ramp(t, a + 0.2); S.token ??= rest('None'); S.tags = ramp(t, L.b4.s + 0.2); }
-		S.show = { unit: during(t, L.b5.s, b - 0.1), test: during(t, L.b6.s - 0.1, b - 0.1) };
+		// Sally and Jeff in the app's page: the screenshot and Jeff's record after each of her steps.
+		const shot = t < L.s1.s + 1.6 ? 0 : t < L.s2.s + 1.4 ? 1 : t < L.s3.s + 1.6 ? 2 : 3, kept = data.story.steps[shot];
+		const img = story.querySelector('img'); if (!img.src.endsWith(kept.shot)) img.src = `capture/${kept.shot}`;
+		story.querySelector('.rec').innerHTML = kept.record ? `GET /members/jeff → ${esc(JSON.stringify(kept.record))}`.replace(/"status":"active"|"signed_in":false/g, (m) => (shot === 3 && t > L.s4.s ? `<b>${m}</b>` : m)) : 'Jeff is not a member yet.';
+		S.hide = 1 - ramp(t, L.b2.s - 0.5, 0.5);
+		if (t < L.b5.s - 0.3) { step(t, first[0], L.b2.s, 1.7); step(t, first[1], L.b2.s + 1.75, 1.8); step(t, first[2], L.b3.s + 0.2, 2); if (S.verdict) S.verdict = null; S.active = null; S.tokenOn = ramp(t, L.b2.s - 0.3); S.token ??= rest('None'); S.tags = ramp(t, L.b4.s + 0.2); }
+		S.show = { story: during(t, a, L.b2.s - 0.2), unit: during(t, L.b5.s, b - 0.1), test: during(t, L.b6.s - 0.1, b - 0.1) };
 		replay(terms.unit, data.terminal.unit, t, L.b5.s + 0.1);
 		const good = data.passes[2].steps, rows = rowsOf(test, (r) => r.includes('change(')), w = (L.b6.e - L.b6.s) / 4;
 		const lit = t > L.b6.s && t < L.b7.s;
@@ -181,6 +200,17 @@ const scenes = {
 		if (t < L.f2.s) { const q = during(t, L.f1.s, L.f2.s); S.wrong = q; N.Active = { c: RED, p: q }; N.RemovedInvite = { c: IDLE, p: 0 }; }
 		if (t >= L.f3.s - 0.6) { steps.forEach((s, i) => step(t, s, L.f3.s + i * d, d)); S.token ??= rest('None'); S.active = null; for (const s of steps) if (t > L.f3.s + steps.indexOf(s) * d + d) light(E, s.edge, GREEN, 1); if (S.verdict) S.verdict.p *= 1 - ramp(t, b - 0.5); }
 	},
+	races(t, a, b) {
+		S.hide = 1; S.pose = 1; S.racesOn = ramp(t, a + 0.1);
+		const at = [L.c5.s, L.c5.s + 2.6, L.c6.s, L.c7.s, L.c8.s];
+		raceSteps.forEach((s, i) => { const on = ramp(t, at[i]); $(`#rs${i}`).setAttribute('opacity', on); if (i) $(`#ra${i - 1}`).setAttribute('opacity', on); });
+		$('#rs1 rect').setAttribute('stroke', t > at[1] && t < at[3] ? AMBER : '#4d546e'); $('#rs2 rect').setAttribute('stroke', t > at[2] && t < at[4] ? AMBER : '#4d546e');
+		const pin = (id, i, on) => { const s = raceSteps[i]; $(id).setAttribute('opacity', on); $(id).setAttribute('transform', `translate(${s.x - 75},${20 + s.lane * 230})`); };
+		pin('#p1', 1, during(t, at[1] + 0.3, at[3] + 0.4)); pin('#p2', 2, during(t, at[2] + 0.3, at[4] + 0.4));
+		const last = $('#rs4 rect'); if (t > L.c8.s + 3) last.setAttribute('stroke', t < L.c9.s ? RED : GREEN);
+		$('#b-before').style.opacity = during(t, L.c8.s + 4, b); $('#b-fixed').style.opacity = ramp(t, L.c9.s + 0.5) * during(t, a, b);
+		$('#b-seams').style.opacity = during(t, L.c10.s, b); $('#b-before').style.display = t > L.c10.s ? 'none' : ''; $('#b-fixed').style.display = t > L.c11.s ? 'none' : ''; $('#b-bt').style.display = t > L.c11.s ? '' : 'none'; $('#b-bt').style.opacity = during(t, L.c11.s, b);
+	},
 	yours(t) { S.hide = 1; S.pose = 1; S.numbers = during(t, L.y1.s - 0.2, L.y2.s - 0.1); S.yours = ramp(t, L.y2.s - 0.1); },
 };
 
@@ -197,7 +227,7 @@ function show(t) {
 	for (const [id, e] of Object.entries(edge)) { const on = E[id] ?? { p: 0 }, drawn = S.drawn?.[id] ?? 1; e.p.setAttribute('stroke', on.p > 0 ? `color-mix(in srgb, ${on.c} ${on.p * 100}%, ${IDLE})` : IDLE); e.p.setAttribute('stroke-width', mix(3, 6, on.p)); e.el.style.opacity = drawn; e.el.lastChild.style.fill = on.p > 0 ? `color-mix(in srgb, ${on.c} ${on.p * 100}%, #aab0c4)` : '#aab0c4'; }
 	for (const n of Object.values(node)) { const on = N[n.name] ?? { p: 0, c: IDLE }, r = n.el.firstChild; r.setAttribute('stroke', `color-mix(in srgb, ${on.c} ${on.p * 100}%, ${IDLE})`); r.setAttribute('stroke-width', mix(2.5, 5, on.p)); r.setAttribute('fill', `color-mix(in srgb, ${on.c} ${on.p * 20}%, #1a1d27)`); n.el.style.opacity = S.placed?.[n.name] ?? 1; }
 	const put = (id, at, on) => { $(id).style.opacity = on; if (at) $(id).setAttribute('transform', `translate(${at})`); };
-	put('#token', S.token, S.tokenOn ?? 0); $('#token circle').setAttribute('fill', S.tokenColour ?? '#fff'); put('#ghost', S.ghost, S.ghost ? 1 : 0);
+	put('#token', S.token, S.tokenOn ?? 0); $('#token rect').setAttribute('fill', S.tokenColour ?? '#fff'); put('#ghost', S.ghost, S.ghost ? 1 : 0);
 	wrong.p.style.opacity = S.wrong ? 1 : 0; wrong.p.style.clipPath = ''; if (S.wrong) wrong.p.setAttribute('stroke-dashoffset', 0), wrong.p.style.opacity = S.wrong;
 	for (const [id, n, text, col] of [['#should', 'Invited', 'model: should be here', AMBER], ['#did', 'Active', 'app: is here', RED]]) { const el = $(id), w = text.length * 12.4 + 26; el.style.opacity = S.tags ?? 0; el.setAttribute('transform', `translate(${node[n].x - w / 2},${node[n].y - 122})`); el.firstChild.setAttribute('width', w); el.firstChild.setAttribute('fill', col); el.lastChild.setAttribute('x', w / 2); el.lastChild.textContent = text; }
 
@@ -207,16 +237,16 @@ function show(t) {
 	if (v) { const shown = node[v.s.model].shows; $('#says').innerHTML = `<small>the model says</small>${v.s.model}${shown ? ` <span style="font-size:20px;color:var(--dim)">(shown as ${shown})</span>` : ''}`; $('#says').style.borderColor = AMBER; $('#shows').innerHTML = `<small>observe reads</small>${v.seen > 0 ? v.s.app : '…'}`; $('#shows').style.borderColor = BLUE; $('#same').innerHTML = `<small>&nbsp;</small>${v.seen > 0.5 ? (v.s.agrees ? 'same' : 'different') : ''}`; Object.assign($('#same').style, { borderColor: v.seen > 0.5 ? v.c : 'transparent', color: v.c, flex: '0 0 190px' }); }
 	$('#cover').style.opacity = S.cover?.p ?? 0; if (S.cover) { $('#cover span').textContent = `${S.cover.n} of 9 arrows walked`; [...$('#cover').querySelectorAll('i')].forEach((el, j) => { el.style.background = j < S.cover.n ? (S.cover.bad && j === 8 ? RED : GREEN) : '#2e3346'; }); }
 	$('#grid').style.opacity = S.grid ?? 0; if (S.grid) [...$('#grid .cells').children].forEach((el, j) => { el.style.opacity = 0.14 + 0.86 * ease((S.gridFill * 14 - (j % 6) - Math.floor(j / 6)) / 2); });
-	$('#numbers').style.opacity = S.numbers ?? 0; $('#yours').style.opacity = S.yours ?? 0;
+	$('#numbers').style.opacity = S.numbers ?? 0; $('#races').style.opacity = S.racesOn ?? 0; $('#yours').style.opacity = S.yours ?? 0;
 
 	if (S.pass || S.totals != null) {
 		const pass = S.pass?.now >= 0 ? data.passes[S.pass.now] : null;
-		handlers.querySelector('h2').textContent = S.pass ? (pass ? `Pass ${S.pass.now + 1} of 5 shown` : 'The adapter’s functions') : 'The same functions, over the whole run';
-		handlers.querySelector('.name').textContent = S.pass ? (pass ? `${pass.name}${pass.steps.length > pass.name.split(', then ').length ? `, reached by ${pass.steps.slice(0, pass.steps.length - pass.name.split(', then ').length).map((s) => s.action).join(' → ')}` : ''}` : '') : `${data.scenarios} scenarios: every step, every pair of steps, and every attempt the model forbids`;
+		handlers.querySelector('h2').textContent = S.pass ? (pass ? `Pass ${S.pass.now + 1} of 5 shown` : 'The adapter’s functions') : 'Calls over the whole run';
+		handlers.querySelector('.name').textContent = S.pass ? (pass ? `${pass.name}${pass.steps.length > pass.name.split(', then ').length ? `, reached by ${pass.steps.slice(0, pass.steps.length - pass.name.split(', then ').length).map((s) => s.action).join(' → ')}` : ''}` : '') : `${data.scenarios} scenarios: single transitions, pairs of transitions, and refusal probes`;
 		[...handlers.querySelectorAll('.row')].forEach((row, j) => { const n = NAMES[j], c = n === 'observe' ? BLUE : AMBER, on = S.active?.name === n; const [b, dots, u] = row.children; b.style.color = c; row.style.background = on ? `${c}2e` : 'transparent'; row.style.boxShadow = on ? `inset 0 0 0 2px ${c}` : 'none';
 			if (S.pass) { const k = S.pass.done[n]; dots.innerHTML = `<i style="background:${c}"></i>`.repeat(k); u.textContent = k ? `× ${k}` : ''; }
 			else { const total = n === 'observe' ? data.observes : data.calls[n]; dots.innerHTML = `<i style="background:${c};border-radius:6px;height:22px;width:${total / data.observes * S.totals * 100}%"></i>`; u.textContent = Math.round(total * S.totals).toLocaleString('en'); } });
-		handlers.querySelector('p').textContent = S.pass ? (pass ? 'One dot is one call. They add up over the passes so far: the same seven functions, called again.' : '') : `${data.performs.toLocaleString('en')} action calls and ${data.observes.toLocaleString('en')} observes, counted by a proxy between statewalk and the adapter.`;
+		handlers.querySelector('p').textContent = S.pass ? (pass ? 'Each dot is one call. The counts add up over the passes so far.' : '') : `${data.performs.toLocaleString('en')} action calls and ${data.observes.toLocaleString('en')} observes, counted by a proxy between statewalk and the adapter.`;
 	}
 }
 window.show = show; window.end = end; show(0); window.ready = true;

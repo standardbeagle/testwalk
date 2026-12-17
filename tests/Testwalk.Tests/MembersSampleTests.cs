@@ -19,7 +19,7 @@ public sealed class MembersSampleTests
         Assert.Contains(run.Lines, l => l.Contains("statewalk run members.kdl: 204 passed, 42 failed, 0 not checked"));
         Assert.All(run.Of("fail"), e => Assert.Contains("expected Invited, observed Active", e.GetProperty("message").GetString()));
         Assert.Contains(run.Of("fail"), e => e.GetProperty("message").GetString()!
-            .Contains("path: invite on m1 as olive → remove on m1 as olive → restore on m1 as olive"));
+            .Contains("path: invite on jeff as sally → remove on jeff as sally → restore on jeff as sally"));
     }
 
     [Fact]

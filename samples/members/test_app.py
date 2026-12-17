@@ -11,46 +11,46 @@ from app import Refused, Team
 class TeamTests(unittest.TestCase):
     def setUp(self):
         self.team = Team()
-        self.team.invite("m1")
+        self.team.invite("jeff")
 
     def status(self):
-        return self.team.members["m1"]["status"]
+        return self.team.members["jeff"]["status"]
 
     def test_invite_starts_invited(self):
         self.assertEqual("invited", self.status())
 
     def test_sign_in_activates(self):
-        self.team.change("m1", "sign-in")
+        self.team.change("jeff", "sign-in")
         self.assertEqual("active", self.status())
 
     def test_suspend_and_reactivate(self):
-        self.team.change("m1", "sign-in")
-        self.team.change("m1", "suspend")
+        self.team.change("jeff", "sign-in")
+        self.team.change("jeff", "suspend")
         self.assertEqual("suspended", self.status())
-        self.team.change("m1", "reactivate")
+        self.team.change("jeff", "reactivate")
         self.assertEqual("active", self.status())
 
     def test_remove_and_restore(self):
-        self.team.change("m1", "sign-in")
-        self.team.change("m1", "remove")
+        self.team.change("jeff", "sign-in")
+        self.team.change("jeff", "remove")
         self.assertEqual("removed", self.status())
-        self.team.change("m1", "restore")
+        self.team.change("jeff", "restore")
         self.assertEqual("active", self.status())
 
     def test_restore_a_suspended_member(self):
-        self.team.change("m1", "sign-in")
-        self.team.change("m1", "suspend")
-        self.team.change("m1", "remove")
-        self.team.change("m1", "restore")
+        self.team.change("jeff", "sign-in")
+        self.team.change("jeff", "suspend")
+        self.team.change("jeff", "remove")
+        self.team.change("jeff", "restore")
         self.assertEqual("active", self.status())
 
     def test_restore_refused_unless_removed(self):
         with self.assertRaises(Refused):
-            self.team.change("m1", "restore")
+            self.team.change("jeff", "restore")
 
     def test_invite_twice_refused(self):
         with self.assertRaises(Refused):
-            self.team.invite("m1")
+            self.team.invite("jeff")
 
 
 if __name__ == "__main__":
