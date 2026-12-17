@@ -1,0 +1,47 @@
+---
+/**
+ * The members lifecycle, drawn from samples/members/members.mmd (what `statewalk check` writes from members.kdl), so
+ * the picture is the model. `lights` colours arrows by action and states by name; `bug` adds the arrow the app took.
+ */
+import fs from 'node:fs';
+import { layout, arrow, SIZE } from '../lib/lifecycle.mjs';
+interface Props { alt: string; caption?: string; actions?: string[]; states?: string[]; bug?: boolean }
+const { alt, caption, actions = [], states = [], bug = false } = Astro.props;
+const { nodes, edges } = layout(fs.readFileSync('../samples/members/members.mmd', 'utf8'));
+const tip = `tip-${Math.random().toString(36).slice(2, 8)}`;
+---
+
+<figure class="lifecycle not-content">
+	<svg viewBox={`0 10 ${SIZE.width} ${SIZE.height - 30}`} role="img" aria-label={alt}>
+		<defs>
+			<marker id={tip} viewBox="0 0 10 10" refX="5" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto"><path class="tip" d="M1 1 L9 5 L1 9 Z" /></marker>
+		</defs>
+		{edges.map((e) => (
+			<g class:list={['edge', actions.includes(e.action) && 'lit']}>
+				<path d={e.d} marker-end={`url(#${tip})`} />
+				<text x={e.label.x} y={e.label.y}>{e.action}</text>
+			</g>
+		))}
+		{bug && <g class="edge wrong"><path d={arrow('RemovedInvite', 'Active', 0).d} marker-end={`url(#${tip})`} /><text x="548" y="486" style="text-anchor: start">the app went here</text></g>}
+		{nodes.map((n) => (
+			<g class:list={['node', states.includes(n.name) && 'lit', bug && n.name === 'Active' && 'wrong']}>
+				<rect x={n.x - n.w / 2} y={n.y - n.h / 2} width={n.w} height={n.h} rx="14" />
+				<text x={n.x} y={n.y + 10}>{n.name}</text>
+			</g>
+		))}
+	</svg>
+	{caption && <figcaption>{caption}</figcaption>}
+</figure>
+
+<style>
+	.lifecycle { margin: 1.5rem 0; --lit: #b36b00; --state: #0b6fb8; --wrong: #c62828; --line: #6b7280; }
+	:global([data-theme='dark']) .lifecycle { --lit: #ffd166; --state: #6ec3ff; --wrong: #ff6262; --line: #8b91a7; }
+	svg { width: 100%; height: auto; display: block; overflow: visible; }
+	text { text-anchor: middle; font: 600 28px var(--sl-font, sans-serif); fill: var(--sl-color-white); }
+	.edge { color: var(--line); } .edge.lit { color: var(--lit); } .edge.wrong { color: var(--wrong); }
+	.edge path { fill: none; stroke: currentColor; stroke-width: 3; } .edge.lit path { stroke-width: 5; } .edge.wrong path { stroke-width: 5; stroke-dasharray: 13 10; }
+	.edge text { fill: currentColor; font: 600 24px var(--__sl-font-mono, monospace); paint-order: stroke; stroke: var(--sl-color-bg); stroke-width: 9px; }
+	.tip { fill: context-stroke; }
+	.node rect { fill: var(--sl-color-bg-nav); stroke: var(--line); stroke-width: 2.5; } .node.lit rect { stroke: var(--state); stroke-width: 5; } .node.wrong rect { stroke: var(--wrong); stroke-width: 5; }
+	figcaption { margin-top: 0.5rem; font-size: var(--sl-text-sm); color: var(--sl-color-gray-2); }
+</style>

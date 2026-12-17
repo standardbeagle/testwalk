@@ -1,0 +1,52 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>testwalk film</title>
+<link rel="stylesheet" href="node_modules/@fontsource/inter/400.css">
+<link rel="stylesheet" href="node_modules/@fontsource/inter/600.css">
+<link rel="stylesheet" href="node_modules/@fontsource/inter/700.css">
+<link rel="stylesheet" href="node_modules/@fontsource/jetbrains-mono/400.css">
+<link rel="stylesheet" href="node_modules/@fontsource/jetbrains-mono/700.css">
+<style>
+	:root { --bg:#0f1117; --panel:#171a24; --line:#2e3346; --text:#e9eaf0; --dim:#8b91a7; --amber:#ffd166; --blue:#6ec3ff; --green:#6bcb77; --red:#ff6262; }
+	* { box-sizing: border-box; margin: 0; font-variant-ligatures: none !important; }
+	body { width: 1920px; height: 1080px; overflow: hidden; background: var(--bg); color: var(--text); font: 400 28px/1.4 Inter; position: relative; }
+	.mono, pre, code { font-family: 'JetBrains Mono'; font-variant-ligatures: none; }
+	header { position: absolute; left: 50px; right: 50px; top: 28px; display: flex; gap: 38px; font: 600 25px Inter; color: #6d7390; }
+	header span { padding-bottom: 8px; border-bottom: 3px solid transparent; } header .on { color: var(--text); border-color: var(--amber); }
+	footer { position: absolute; left: 0; right: 0; bottom: 0; height: 96px; background: #090a0f; display: flex; align-items: center; justify-content: center; }
+	#caption { font: 600 34px Inter; } footer .mark { position: absolute; left: 50px; font: 700 28px 'JetBrains Mono'; color: #7d8399; } footer img { position: absolute; right: 50px; width: 170px; opacity: .65; }
+	#diagram { position: absolute; left: 0; top: 0; transform-origin: 0 0; overflow: visible; width: 1210px; height: 690px; }
+	#diagram text { text-anchor: middle; font: 600 28px Inter; fill: var(--text); } #diagram .edge text { font: 700 24px 'JetBrains Mono'; paint-order: stroke; stroke: var(--bg); stroke-width: 9px; }
+	#diagram path { fill: none; stroke-linecap: round; } #diagram .tag text { font: 700 23px Inter; fill: #0f1117; }
+	#links { position: absolute; inset: 0; width: 1920px; height: 1080px; }
+	.panel { position: absolute; left: 50px; top: 120px; width: 850px; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; opacity: 0; }
+	.file { font: 600 20px 'JetBrains Mono'; color: var(--dim); padding: 13px 22px; border-bottom: 1px solid var(--line); background: #13151e; position: relative; z-index: 2; }
+	.body { position: relative; padding: 14px 0; font: 400 21px/31px 'JetBrains Mono'; font-variant-ligatures: none; } .body div { white-space: pre-wrap; padding: 0 18px 0 44px; text-indent: -24px; border-left: 5px solid transparent; min-height: 31px; overflow-wrap: anywhere; }
+	.k { color: #c8a6ff; } .s { color: #a5dba5; } .c { color: #7d8399; } .add { background: #6bcb7726; } .del { background: #ff626226; }
+	.term .body { font-size: 22px; } #t-run .body { font-size: 25px; line-height: 35px; } .term .rule { white-space: pre; overflow: hidden; } .ok { color: var(--green); } .bad { color: var(--red); font-weight: 700; }
+	#handlers { padding: 26px 30px; } #handlers h2 { font: 700 34px Inter; } #handlers .name { font: 400 21px/30px 'JetBrains Mono'; color: var(--dim); height: 62px; margin: 8px 0 14px; }
+	.row { display: flex; align-items: center; height: 66px; padding: 0 16px; border-radius: 10px; font: 700 27px 'JetBrains Mono'; } .row b { flex: 0 0 225px; } .row .dots { flex: 1; display: flex; gap: 7px; } .row .dots i { flex: none; width: 17px; height: 17px; border-radius: 50%; } .row u { text-decoration: none; width: 100px; text-align: right; color: var(--text); }
+	#verdict { position: absolute; left: 940px; top: 752px; width: 930px; display: flex; gap: 16px; align-items: center; font: 600 27px Inter; opacity: 0; } #verdict div { border: 2px solid; border-radius: 12px; padding: 12px 20px; flex: 1; text-align: center; } #verdict small { display: block; font: 600 19px Inter; color: var(--dim); }
+	#cover { position: absolute; left: 940px; top: 884px; width: 930px; display: flex; gap: 8px; align-items: center; font: 600 22px Inter; color: var(--dim); opacity: 0; } #cover i { flex: 1; height: 14px; border-radius: 7px; } #cover span { width: 290px; }
+	#grid { position: absolute; left: 50px; top: 430px; width: 850px; opacity: 0; } #grid .cells { position: absolute; left: 230px; top: 46px; display: grid; grid-template-columns: repeat(6, 64px); gap: 12px; } #grid i { width: 64px; height: 54px; border-radius: 9px; background: var(--green); }
+	#grid p { position: absolute; font: 600 23px Inter; color: var(--dim); }
+	#gen .tally { display: flex; gap: 14px; padding: 22px 24px; border-top: 1px solid var(--line); position: absolute; bottom: 0; left: 0; right: 0; background: #13151e; } #gen .tally div { flex: 1; text-align: center; font: 600 21px/1.3 Inter; color: var(--dim); } #gen .tally strong { display: block; font: 700 50px Inter; color: var(--text); }
+	.card { position: absolute; left: 0; right: 0; top: 0; height: 984px; opacity: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 26px; text-align: center; }
+	.nums { display: flex; gap: 44px; } .nums div { width: 470px; background: var(--panel); border: 1px solid var(--line); border-radius: 18px; padding: 34px; font: 400 30px/1.35 Inter; } .nums strong { display: block; font: 700 104px/1 Inter; color: var(--amber); margin-bottom: 18px; }
+	#failure dl { display: grid; grid-template-columns: 190px 1fr; gap: 22px 28px; padding: 34px 40px; font: 400 29px/1.45 'JetBrains Mono'; } #failure dt { color: var(--dim); font: 600 27px/1.55 Inter; }
+</style>
+<header id="nav"></header>
+<svg id="links" viewBox="0 0 1920 1080"><path fill="none" stroke-width="4" stroke-dasharray="3 11" stroke-linecap="round"/><path fill="none" stroke-width="4" stroke-dasharray="3 11" stroke-linecap="round"/><path fill="none" stroke-width="4" stroke-dasharray="3 11" stroke-linecap="round"/></svg>
+<svg id="diagram" viewBox="0 0 1210 690"></svg>
+<div id="panels"></div>
+<div id="verdict"><div id="says"></div><div id="shows"></div><div id="same"></div></div>
+<div id="cover"></div>
+<div id="grid"><p style="left:230px;top:0">m1 in each of its six states</p><p style="left:0;top:180px;width:200px">m2 in each<br>of its six states</p><div class="cells"></div></div>
+<div class="card" id="numbers"><h1 style="font:700 50px Inter">Found in our own projects</h1><div class="nums"><div><strong>6</strong>bugs in a C++ code indexer, one a use-after-free</div><div><strong>3</strong>bugs in a Go dev proxy</div><div><strong>1</strong>bug in a web app: the real version of this restore</div></div></div>
+<div class="card" id="yours"><h1 style="font:700 62px Inter">Run it, watch it fail, then fix it</h1><pre style="background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:30px 44px;font-size:34px;line-height:1.6;text-align:left"><span class="c">$</span> git clone https://github.com/standardbeagle/testwalk
+<span class="c"># build testwalk and statewalk from source (.NET 10 SDK):</span>
+<span class="c">#   dev.standardbeagle.com/testwalk/start/install</span>
+<span class="c">$</span> cd testwalk/samples/members
+<span class="c">$</span> testwalk           <span class="c"># fails on purpose: 42 of 246</span></pre><p style="font:600 30px Inter;color:var(--dim)">The install page builds both from source, until they are on nuget.org.</p><p style="color:var(--dim)">MIT or Apache-2.0</p></div>
+<footer><span class="mark">testwalk</span><span id="caption"></span><img src="../sb-logo-light.png" alt=""></footer>
+<script type="module" src="film.js"></script>

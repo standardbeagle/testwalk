@@ -9,14 +9,16 @@ the demo video use.
 | `app.py` | the app: invite, sign in, suspend, reactivate, remove and restore members over HTTP |
 | `test_app.py` | its unit tests: one per handler, plus remove-then-restore of an active member. All pass. |
 | `members.kdl` | the lifecycle model statewalk checks |
-| `driver.py` | the statewalk driver: each model step as an HTTP request to the running app |
+| `members.mmd` | the model as a Mermaid diagram, as `statewalk check` writes it |
+| `driver.py` | the adapter: one function per action of the model, and `observe`, which reads a member's state |
+| `statewalk_io.py` | the JSON-lines loop that calls the adapter; it knows nothing about the app |
 | `testwalk.kdl` | the tiers: generate scenarios, start the app, run the unit tests, then the model |
 
 ## Run it
 
+[Install](https://dev.standardbeagle.com/testwalk/start/install/) testwalk and statewalk, then:
+
 ```sh
-dotnet tool install -g Testwalk
-dotnet tool install -g Statewalk
 testwalk
 ```
 

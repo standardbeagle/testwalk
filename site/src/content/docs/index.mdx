@@ -20,9 +20,10 @@ hero:
 ---
 
 import DemoVideo from '../../components/DemoVideo.astro';
+import Lifecycle from '../../components/Lifecycle.astro';
 import { Card, CardGrid } from '@astrojs/starlight/components';
 
-<DemoVideo scene="testwalk-demo" title="testwalk finds a restore bug seven green unit tests miss" description="100 seconds: model, adapter, run, failure, fix" />
+<DemoVideo scene="testwalk-demo" title="testwalk finds a restore bug seven green unit tests miss" description="The bug, the model, the adapter, five passes through the diagram, the whole run, the fix" />
 
 ## The bug in the video
 
@@ -43,16 +44,18 @@ action "restore" {
 }
 ```
 
-And a small **adapter** that turns each step into a call against your app and reports the state the app shows.
-The sample's is 68 lines of Python; its core, simplified:
+<Lifecycle bug actions={['restore']} alt="The members lifecycle. Invite leads from None to Invited, sign_in to Active, suspend and reactivate go between Active and Suspended. Remove leads from Active or Suspended to Removed, and from Invited to RemovedInvite. Restore leads from Removed back to Active, and from RemovedInvite back to Invited. A dashed red arrow shows where the app really went: from RemovedInvite to Active." caption="The model's two restore arrows, and the one the app took." />
+
+And a small **adapter**: one function for each action, and one that reads the state the app shows.
 
 ```python
-elif op == "perform":                         # a step: one HTTP call
-    status, body = call("POST", f"/members/{inst}/{ROUTES[action]}", role)
-elif op == "observe":                         # what state is the member in now?
-    status, body = call("GET", f"/members/{req['instance']}")
-    state = "None" if status == 404 else STATES.get(body.get("status"))   # "removed" -> Removed; the model's
-                                                                         # observe-as maps RemovedInvite to it too
+def restore(member, role):
+    return call("POST", f"/members/{member}/restore", role)
+
+
+def observe(member):
+    status, body = call("GET", f"/members/{member}")
+    return "None" if status == 404 else STATES.get(body["status"], body["status"])
 ```
 
 statewalk, testwalk's model checker, walks to every state the model can reach and generates a scenario for every
@@ -80,14 +83,17 @@ That one wrong rule fails 42 of the 246 generated scenarios: every one that rest
 
 Linux (or WSL2; macOS is untested) with git, the [.NET 10 SDK](https://dotnet.microsoft.com/download) and
 Python 3. The sample uses the standard library only, and testwalk picks a free port for the app.
-statewalk is the model checker the models tier runs.
+The packages are not on nuget.org yet, so this builds them from source:
 
 ```sh
-dotnet tool install -g Testwalk
-dotnet tool install -g Statewalk
-export PATH="$PATH:$HOME/.dotnet/tools"
+git clone https://github.com/standardbeagle/statewalk      # the model checker testwalk runs
 git clone https://github.com/standardbeagle/testwalk
-cd testwalk/samples/members && testwalk     # fails on purpose, in seconds
+dotnet pack statewalk/src/Statewalk -c Release -o nupkg
+dotnet pack testwalk/src/Testwalk -c Release -o nupkg
+dotnet tool install -g Statewalk --add-source ./nupkg
+dotnet tool install -g Testwalk --add-source ./nupkg
+export PATH="$PATH:$HOME/.dotnet/tools"                    # if your shell cannot find them
+cd testwalk/samples/members && testwalk                    # fails on purpose, in seconds
 ```
 
 ## The rest of your suite, too

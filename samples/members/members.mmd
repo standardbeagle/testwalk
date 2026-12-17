@@ -1,0 +1,16 @@
+stateDiagram-v2
+    %% members: machine Member
+    None : None
+    note right of None : not invited yet
+    RemovedInvite : RemovedInvite
+    note right of RemovedInvite : observed as Removed, removed before ever signing in
+    [*] --> None
+    None --> Invited : invite by owner
+    Invited --> Active : sign_in by member
+    Active --> Suspended : suspend by owner
+    Suspended --> Active : reactivate by owner
+    Invited --> RemovedInvite : remove by owner
+    Active --> Removed : remove by owner
+    Suspended --> Removed : remove by owner
+    Removed --> Active : restore by owner
+    RemovedInvite --> Invited : restore by owner
