@@ -4,6 +4,7 @@ export const VOICE = 'en-US-AndrewMultilingualNeural', RATE = '+2%';
 
 export const chapters = [
 	{ id: 'bug', title: 'The bug', lines: [
+		{ id: 's0', text: 'This team app passes all seven of its unit tests. testwalk checks it against a model of the states a member can be in, and finds a bug. Here is how a user would run into it.', least: 8 },
 		{ id: 's1', text: 'Sally owns a team in this app. She invites Jeff.', least: 4.6 },
 		{ id: 's2', text: 'Before Jeff accepts the invitation, Sally removes him.', least: 4 },
 		{ id: 's3', text: 'Later she changes her mind, and restores him.', least: 4 },
@@ -20,7 +21,7 @@ export const chapters = [
 		{ id: 'm2', text: 'Each box is a state.', least: 4.2 },
 		{ id: 'm3', text: 'Each arrow is an action, with the role allowed to take it and the states it moves from and to.', least: 7 },
 		{ id: 'm4', text: 'The model has two removed states, because restore must send a member who never signed in back to invited. The app reports both as removed, and the observe-as line records that.', rest: 0.6 },
-		{ id: 'm5', text: 'The diagram shows one member. statewalk, the model checker that testwalk runs, explores two members together: thirty-six combined states, eighteen transitions and a hundred and ninety-two pairs of transitions.', rest: 0.8 },
+		{ id: 'm5', text: 'The diagram shows one member. statewalk, the model checker that testwalk runs, explores two members together: thirty-six combined states, eighteen transitions, which are the nine arrows for each member, and a hundred and ninety-two pairs of transitions.', rest: 0.8 },
 	] },
 	{ id: 'adapter', title: 'The adapter', lines: [
 		{ id: 'a1', text: 'The model does not know how to call the app. You write an adapter for that, with one function for each action.' },
@@ -32,7 +33,7 @@ export const chapters = [
 		{ id: 'a7', text: 'The adapter is these seven functions: one for each action, and one to read the state.', rest: 0.8 },
 	] },
 	{ id: 'passes', title: 'The passes', lines: [
-		{ id: 'p0', text: 'statewalk generates two hundred and forty-six scenarios from the model: eighteen single transitions and a hundred and ninety-two pairs of transitions, each reached by the shortest route from the start, and thirty-six refusal scenarios that try actions the model forbids. testwalk runs each scenario against the app, as a pass through this diagram.', rest: 0.4 },
+		{ id: 'p0', text: 'statewalk generates two hundred and forty-six scenarios from the model: eighteen single transitions and a hundred and ninety-two pairs of transitions, each reached by the shortest route from the start, and thirty-six refusal scenarios, which between them try the fifty-two actions the model forbids. testwalk runs each scenario against the app, as a pass through this diagram.', rest: 0.4 },
 		{ id: 'p1', text: 'Pass one: invite, then sign in. After each step, observe asks the app which state the member is in. Each dot is one call.', least: 7.6 },
 		{ id: 'p2', text: 'Pass two continues with suspend and reactivate. It calls the same invite and sign-in functions again.', least: 7.4 },
 		{ id: 'p3', text: 'Pass three removes a member who has signed in, then restores them. The model expects active, and the app reports active.', least: 7 },
@@ -55,7 +56,7 @@ export const chapters = [
 		{ id: 'f3', text: 'All two hundred and forty-six scenarios pass. A restored invitation is invited again.', rest: 0.8 },
 	] },
 	{ id: 'races', title: 'Races', lines: [
-		{ id: 'c1', text: 'The same method works for races between processes. tman, our process runner, should record a run that was killed on request with exit code 75. On a busy machine, one of its models runs once recorded 130 instead.' },
+		{ id: 'c1', text: 'The same method works for races between processes. tman, our process runner, should record a run that was killed on request with exit code 75. On a busy machine, one run of its models recorded 130 instead.' },
 		{ id: 'c2', text: 'Two tman processes can write that record: the run\'s own runner, and a sweep that every tman command starts to clean up runs whose runner has died.', least: 7.5 },
 		{ id: 'c3', text: 'The model gives each process its steps. statewalk checks every order of those steps, and generates the scenarios the driver runs.', rest: 0.4 },
 		{ id: 'c4', text: 'The driver forces each order through real tman processes. It holds a process at a pause point until the scenario lets it continue.', least: 6 },
