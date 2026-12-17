@@ -45,8 +45,8 @@ server's two notes as data, and the invariant says note b keeps its text:
 invariant "b-keeps-its-text" "bText == 'standup notes'"
 ```
 
-`statewalk check` explores 5 states (9 with the notes' text); `statewalk gen` writes a scenario for each of its 6
-transitions and 7 pairs, 13 in all.
+`statewalk check` explores 5 states (9 with the notes' text). `statewalk gen` writes one scenario for each of its 6
+transitions and 7 pairs, each reached by the shortest route, and the run uses those 13.
 
 ## The adapter
 

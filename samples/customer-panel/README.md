@@ -45,8 +45,9 @@ another customer selected (`rerender`), then closed (`unmount`). `Request` is ea
 `lateUpdates` (state updates after the panel closed) and `stale` (the panel shows an older answer than one
 received since).
 
-`statewalk check` explores the model's 49 reachable states; `statewalk gen` writes a scenario for each of its 14
-transitions and 39 pairs of transitions, 53 in all.
+`statewalk check` explores the model's 49 reachable states. `statewalk gen` writes one scenario for each of its 14
+transitions and 39 pairs of transitions, each reached by the shortest route, and the run uses those 53; the kit
+leaves a hook model's refusal scenarios out unless asked.
 
 ## The adapter
 
