@@ -101,7 +101,8 @@ public sealed class TestwalkNamesTests : IDisposable
         File.WriteAllText(legacy, TestAdapters.Render(new StreamReader(stream).ReadToEnd(), "0.2.2"));
         Assert.Null(TestAdapters.Stale(repo));
 
-        File.AppendAllText(legacy, "// edited\n");
+        // One from other content (its first line names another hash) is stale, and the message says where init writes now.
+        File.WriteAllText(legacy, System.Text.RegularExpressions.Regex.Replace(File.ReadAllText(legacy), "[0-9a-f]{64}", new string('0', 64)));
         Assert.Contains("worktrack-testing", TestAdapters.Stale(repo));
     }
 }

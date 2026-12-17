@@ -43,8 +43,10 @@ public sealed class AdapterResourcesTests
             {
                 using var reader = new StreamReader(Host.GetManifestResourceStream(n)!);
                 var (first, rest) = (reader.ReadLine() ?? "", reader.ReadToEnd());
-                return !first.Contains("{{worktrack-version}}", StringComparison.Ordinal) || !first.Contains("{{content-sha256}}", StringComparison.Ordinal)
-                    || rest.Contains("{{worktrack-version}}", StringComparison.Ordinal) || rest.Contains("{{content-sha256}}", StringComparison.Ordinal);
+                // The adapters as an earlier testwalk wrote them keep their placeholder's earlier name.
+                var version = n.Contains("/legacy-", StringComparison.Ordinal) ? "{{worktrack-version}}" : TestAdapters.VersionPlaceholder;
+                return !first.Contains(version, StringComparison.Ordinal) || !first.Contains("{{content-sha256}}", StringComparison.Ordinal)
+                    || rest.Contains(version, StringComparison.Ordinal) || rest.Contains("{{content-sha256}}", StringComparison.Ordinal);
             })
             .ToArray();
 

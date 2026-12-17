@@ -23,9 +23,10 @@ public static partial class SharedTestServices
 
     private static readonly Lazy<Task<ImmutableArray<HostService>>> Services = new(LoadAsync);
 
-    public static async Task<HostService> Postgres() => (await Services.Value).Single(s => s.Kind == HostServiceKind.Postgres);
+    // A host may run other majors beside them (another project's Postgres 16): the tests use 18 and 26.
+    public static async Task<HostService> Postgres() => (await Services.Value).Single(s => s.Kind == HostServiceKind.Postgres && s.Major == "18");
 
-    public static async Task<HostService> Keycloak() => (await Services.Value).Single(s => s.Kind == HostServiceKind.Keycloak);
+    public static async Task<HostService> Keycloak() => (await Services.Value).Single(s => s.Kind == HostServiceKind.Keycloak && s.Major == "26");
 
     /// <summary>Gives <paramref name="ground"/>'s HOME the host's services file.</summary>
     public static async Task Serve(RunnerGround ground) => HostServicesFile.Write(HostServicesFile.PathUnder(ground.Home), await Services.Value);
