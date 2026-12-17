@@ -1,6 +1,6 @@
 # testwalk
 
-Your tests pass. The bug is three steps away, on a path nobody wrote a test for.
+testwalk runs your app through every short sequence of actions its lifecycle model allows and reports each sequence where the app ends in a different state from the one the model predicts.
 
 testwalk checks your running app against a model of its lifecycle. It drives the app through every transition and
 every pair of transitions the model allows, compares what the app shows with what the model says after each step,

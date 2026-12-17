@@ -3,7 +3,7 @@ title: testwalk
 description: testwalk checks your app against a lifecycle model to find the state bugs ordinary tests miss, runs the tests likeliest to fail first, and reports each failure the moment it happens.
 template: splash
 hero:
-  tagline: Your tests pass. The bug is three steps away, on a path nobody wrote a test for. testwalk checks your running app against a model of its lifecycle and hands you the path that breaks.
+  tagline: testwalk runs your app through every short sequence of actions its lifecycle model allows and reports each sequence where the app ends in a different state from the one the model predicts.
   image:
     file: ../../assets/icon.svg
   actions:
@@ -28,9 +28,8 @@ import { Card, CardGrid } from '@astrojs/starlight/components';
 ## The bug in the video
 
 Invite someone, remove them before they sign in, then restore them: the sample app makes them an active member.
-Its seven unit tests pass, because the restore test starts from someone who had already signed in. Bugs like this
-depend on what happened two or three steps earlier, and example-based tests only cover the orders someone thought
-to write down.
+Its seven unit tests pass, because the restore test starts from someone who had already signed in. The bug only
+shows after a particular order of actions, and the unit tests don't include that order.
 
 (The sample is distilled from a real bug: the third entry under "Found in our own tools" below.)
 
