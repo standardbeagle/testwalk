@@ -1,0 +1,16 @@
+// The C++ starter kit: a CMake build, GoogleTest failure-first, the order model checked and the built product driven
+// through it, and a hand-written TLA+ protocol checked by TLC.
+build "cmake" "-S" "." "-B" "build" "-DCMAKE_BUILD_TYPE=Debug"
+build "cmake" "--build" "build" "--parallel"
+
+tier "unit" {
+  driver "ctest" "build"
+}
+
+tier "models" {
+  statewalk "check" "models/order.kdl"
+  statewalk "tlc" "models/order.kdl"
+  statewalk "run" "models/order.kdl" "models/features" "--driver" "python3 models/driver/driver.py"
+  tlc "models/tla/JobClaim.tla"
+  tlc "models/tla/JobClaim.tla" "--config" "models/tla/JobClaim_asbuilt.cfg" "--expect-violation"
+}

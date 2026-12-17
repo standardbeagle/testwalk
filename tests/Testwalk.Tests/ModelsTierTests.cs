@@ -1,0 +1,94 @@
+using Testwalk.Engine;
+
+namespace Testwalk.Tests;
+
+[Trait("Tier", "Unit")]
+public sealed class ModelsPlanTests
+{
+    [Fact]
+    public void A_models_tier_reads_its_statewalk_commands_in_order()
+    {
+        var plan = TestPlanFile.Read("""
+            tier "models" {
+              statewalk "check" "lamp.kdl"
+              statewalk "tlc" "lamp.kdl"
+              statewalk "run" "lamp.kdl" "features" "--driver" "python3 driver.py"
+            }
+            """);
+
+        var tier = plan.Tiers.Single();
+        Assert.Equal(["check", "tlc", "run"], tier.Models.Select(m => m.Command));
+        Assert.Equal("lamp.kdl", tier.Models[2].Model);
+        Assert.Equal(Testwalk.Config.TestReport.Junit, tier.Reports);
+    }
+
+    [Theory]
+    [InlineData("statewalk \"lint\" \"lamp.kdl\"", "not a command a models tier runs")]
+    [InlineData("statewalk \"run\" \"lamp.kdl\" \"features\"", "--driver")]
+    [InlineData("statewalk \"check\" \"lamp.kdl\"\n  run \"x\"", "takes no `run`")]
+    public void A_models_tier_refuses_what_it_cannot_run(string body, string why)
+    {
+        var refused = Assert.Throws<TestPlanRefusedException>(() => TestPlanFile.Read($"tier \"models\" {{\n  {body}\n}}\n"));
+        Assert.Contains(why, refused.Message);
+    }
+}
+
+/// <summary>A models tier end to end against samples/models (a lamp model and a Python statewalk driver), through the built tool.</summary>
+[Trait("Tier", "Integration")]
+public sealed class ModelsTierTests
+{
+    private const string Plan = """
+        tier "models" {
+          statewalk "check" "lamp.kdl"
+          statewalk "run" "lamp.kdl" "features" "--driver" "python3 driver.py"
+        }
+        """;
+
+    [Fact]
+    public async Task A_sound_model_and_a_driver_that_agrees_pass_with_each_scenario_counted()
+    {
+        using var sample = new SampleGround("models");
+        sample.Write("testwalk.kdl", Plan);
+
+        var run = await sample.RunAsync([]);
+
+        Assert.True(run.Exit == 0, run.ToString());
+        Assert.Contains(run.Lines, l => l.Contains("statewalk check lamp.kdl: 1 passed"));
+        Assert.Contains(run.Lines, l => l.Contains("statewalk run lamp.kdl: 6 passed, 0 failed"));
+        Assert.Empty(run.Events);
+    }
+
+    [Fact]
+    public async Task A_product_that_disagrees_with_its_model_fails_each_scenario_as_it_is_found()
+    {
+        using var sample = new SampleGround("models");
+        sample.Write("testwalk.kdl", Plan);
+
+        var run = await sample.RunAsync([], new() { ["LAMP_BUG"] = "stuck" });
+
+        Assert.True(run.Exit == 1, run.ToString());
+        Assert.Equal("fail", run.Result.GetProperty("result").GetString());
+        var failed = run.Of("fail");
+        Assert.Equal(3, failed.Length);
+        Assert.All(failed, e => Assert.StartsWith("run lamp.kdl > ", e.GetProperty("test").GetString()));
+        Assert.All(failed, e => Assert.StartsWith("statewalk run lamp.kdl features --driver", e.GetProperty("repro").GetString()));
+        Assert.Contains("state-mismatch", failed[0].GetProperty("message").GetString());
+        // The failure line says what differed and how to get there, not only where it was noticed.
+        Assert.All(failed, e => Assert.Contains("l1 expected Off, observed On", e.GetProperty("message").GetString()));
+        Assert.All(failed, e => Assert.Contains("; path: ", e.GetProperty("message").GetString()));
+        Assert.Contains(run.Lines, l => l.StartsWith("FAIL models ", StringComparison.Ordinal) && l.Contains("l1 expected Off, observed On"));
+    }
+
+    [Fact]
+    public async Task A_model_that_does_not_load_fails_the_tier_naming_why()
+    {
+        using var sample = new SampleGround("models");
+        sample.Write("broken.kdl", "model \"broken\"\nmachine \"M\" {\n  state \"A\" initial=#true\n  action \"go\" { move from=\"A\" to=\"Nowhere\" }\n}\n");
+        sample.Write("testwalk.kdl", "tier \"models\" {\n  statewalk \"check\" \"broken.kdl\"\n}\n");
+
+        var run = await sample.RunAsync([]);
+
+        Assert.True(run.Exit == 1, run.ToString());
+        Assert.Contains("statewalk refused the input", run.Of("fail").Single().GetProperty("message").GetString());
+    }
+}

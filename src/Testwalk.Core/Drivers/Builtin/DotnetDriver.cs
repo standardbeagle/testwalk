@@ -1,0 +1,244 @@
+using System.Collections.Immutable;
+using System.Globalization;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Testwalk.Reports;
+
+namespace Testwalk.Drivers.Builtin;
+
+/// <summary>
+/// .NET tests through <c>dotnet test</c>, on Microsoft.Testing.Platform (xUnit v3 and the like, chosen by the
+/// repository's <c>global.json</c> <c>test.runner</c>) or on VSTest: <c>--list-tests</c> to list (which builds),
+/// then <c>--no-build</c> runs filtered to the batch (<c>--filter-method</c>, or VSTest's
+/// <c>--filter FullyQualifiedName=</c>), each result read from dotnet test's own per-test lines as they come
+/// (<c>--output detailed</c>, or the console logger at normal verbosity). The graph is the namespace graph of the
+/// repository's C#: a changed file's namespaces reach the test namespaces nearest them. Arguments: the test
+/// project (a .csproj, its directory, or a solution), then any further <c>dotnet test</c> flags. A test id is its
+/// display name (<c>Namespace.Class.Method</c>).
+/// </summary>
+public sealed partial class DotnetDriver : IBuiltinDriver
+{
+    // Past this many tests a batch runs unfiltered (a command line has a limit); results outside it are ignored.
+    private const int MaxFiltered = 400;
+
+    private string _root = ".";
+    private string _target = ".";
+    private ImmutableArray<string> _flags = [];
+    private bool _platform;
+    private ImmutableArray<DriverTest> _listed = [];
+
+    public string Name => "dotnet";
+
+    public bool HasGraph => true;
+
+    public Task StartAsync(string root, ImmutableArray<string> args, CancellationToken ct)
+    {
+        _root = root;
+        if (args.IsEmpty) throw new InvalidOperationException("the dotnet driver takes the test project (or solution) to run");
+        _target = args[0];
+        _flags = args[1..];
+        _platform = UsesTestingPlatform(Path.GetFullPath(Path.Combine(root, _target)), root);
+        return Task.CompletedTask;
+    }
+
+    public async Task<ImmutableArray<DriverTest>> ListAsync(CancellationToken ct)
+    {
+        var output = await ToolProcess.OutputAsync(["dotnet", "test", .. Target(), "--list-tests", .. _flags], _root, ct);
+        var names = new List<string>();
+        var listing = !_platform ? false : true;
+        foreach (var raw in output.Split('\n'))
+        {
+            var line = raw.TrimEnd('\r');
+            if (!_platform && line.Contains("The following Tests are available:", StringComparison.Ordinal))
+            {
+                listing = true;
+                continue;
+            }
+            if (!listing || !line.StartsWith("  ", StringComparison.Ordinal)) continue;
+            var name = line.Trim();
+            if (name.Length > 0 && !name.StartsWith("Discover", StringComparison.Ordinal)) names.Add(name);
+        }
+        var files = await ClassFilesAsync(ct);
+        _listed = [.. names.Distinct(StringComparer.Ordinal).Select(n => new DriverTest(n, n, FileOf(n, files), SuiteOf(n)))];
+        return _listed;
+    }
+
+    public async Task<(int ExitCode, string? Output)> RunAsync(ImmutableArray<string> ids, string reports, Func<DriverEvent, Task> emit, CancellationToken ct)
+    {
+        if (ids.IsEmpty) return (0, null);
+        var wanted = ids.ToHashSet(StringComparer.Ordinal);
+        var reported = new HashSet<string>(StringComparer.Ordinal);
+        string? pending = null;
+        var outcome = DriverOutcome.Pass;
+        double? seconds = null;
+        var detail = new StringBuilder();
+
+        async Task Flush()
+        {
+            if (pending is null) return;
+            var text = detail.ToString().Trim();
+            var message = text.Split('\n').Select(l => l.Trim()).FirstOrDefault(l => l.Length > 0 && l != "Error Message:");
+            await emit(new DriverEvent(pending, outcome, seconds, outcome == DriverOutcome.Fail ? message : null,
+                outcome == DriverOutcome.Fail ? text : null, Repro(pending)));
+            pending = null;
+            detail.Clear();
+        }
+
+        var filter = ids.Length > MaxFiltered ? [] : Filter(ids);
+        var noBuild = _flags.Contains("--no-build") ? [] : new[] { "--no-build" };
+        ImmutableArray<string> output = _platform ? ["--output", "detailed", "--no-progress"] : ["--logger", "console;verbosity=normal"];
+        var result = await ToolProcess.RunAsync(["dotnet", "test", .. Target(), .. noBuild, .. output, .. _flags, .. filter], _root, async line =>
+        {
+            var m = (_platform ? PlatformResult() : VstestResult()).Match(line);
+            if (m.Success)
+            {
+                await Flush();
+                var name = m.Groups["name"].Value.Trim();
+                if (!wanted.Contains(name)) return;
+                pending = name;
+                reported.Add(name);
+                outcome = m.Groups["word"].Value.ToLowerInvariant() switch { "passed" => DriverOutcome.Pass, "skipped" => DriverOutcome.Skip, _ => DriverOutcome.Fail };
+                seconds = Seconds(m.Groups["time"].Value);
+                if (outcome != DriverOutcome.Fail) await Flush();
+                return;
+            }
+            if (pending is null) return;
+            // A failure's lines follow it indented; anything else ends them.
+            if (line.StartsWith("  ", StringComparison.Ordinal) && !line.TrimStart().StartsWith("from ", StringComparison.Ordinal)) detail.AppendLine(line);
+            else if (!line.StartsWith("  ", StringComparison.Ordinal)) await Flush();
+        }, ct);
+        await Flush();
+        foreach (var id in ids.Where(i => !reported.Contains(i)))
+            await emit(new DriverEvent(id, DriverOutcome.Fail, null, $"dotnet test exited {result.ExitCode} without reporting this test", ToolProcess.Tail(result.Printed), Repro(id)));
+        return (result.ExitCode, null);
+    }
+
+    public async Task<ImmutableArray<string>> GraphAsync(ImmutableArray<string> changed, CancellationToken ct)
+    {
+        var code = changed.Where(c => c.EndsWith(".cs", StringComparison.Ordinal)).ToArray();
+        if (code.Length == 0) return [];
+        var files = await TrackedCodeAsync(ct);
+        var graph = NamespaceGraph.Read(files.Select(f => (f, File.Exists(Path.Combine(_root, f)) ? File.ReadAllText(Path.Combine(_root, f)) : "")));
+        var testNamespaces = _listed.Select(t => NamespaceOf(t.Id)).OfType<string>().ToHashSet(StringComparer.Ordinal);
+        var reached = graph.NearestTests(code.SelectMany(graph.Owning), testNamespaces.Contains);
+        return [.. _listed.Where(t => NamespaceOf(t.Id) is { } ns && reached.Contains(ns)).Select(t => t.Id)];
+    }
+
+    private ImmutableArray<string> Target()
+    {
+        var full = Path.Combine(_root, _target);
+        var isSolution = _target.EndsWith(".sln", StringComparison.Ordinal) || _target.EndsWith(".slnx", StringComparison.Ordinal);
+        if (!_platform) return [_target];
+        return isSolution ? ["--solution", _target] : ["--project", _target];
+    }
+
+    private ImmutableArray<string> Filter(ImmutableArray<string> ids) => _platform
+        ? [.. ids.Select(MethodOf).Distinct(StringComparer.Ordinal).SelectMany(m => new[] { "--filter-method", m })]
+        : ["--filter", string.Join('|', ids.Select(MethodOf).Distinct(StringComparer.Ordinal).Select(m => $"FullyQualifiedName={m}"))];
+
+    private ImmutableArray<string> Repro(string id) => ["dotnet", "test", .. Target(), .. Filter([id])];
+
+    // A theory's display name carries its arguments: the method is the name before them.
+    private static string MethodOf(string id) => id.IndexOf('(') is var paren and > 0 ? id[..paren] : id;
+
+    private static string? SuiteOf(string id) => MethodOf(id) is var m && m.LastIndexOf('.') is var dot and > 0 ? m[..dot] : null;
+
+    private static string? NamespaceOf(string id) => SuiteOf(id) is { } suite && suite.LastIndexOf('.') is var dot and > 0 ? suite[..dot] : null;
+
+    private static string? FileOf(string id, Dictionary<string, string> files) =>
+        SuiteOf(id) is { } suite && files.TryGetValue(suite[(suite.LastIndexOf('.') + 1)..], out var file) ? file : null;
+
+    // Each test class's file: the tracked .cs under the project that declares `class <Name>`.
+    private async Task<Dictionary<string, string>> ClassFilesAsync(CancellationToken ct)
+    {
+        var map = new Dictionary<string, string>(StringComparer.Ordinal);
+        var directory = Directory.Exists(Path.Combine(_root, _target)) ? _target : Path.GetDirectoryName(_target) ?? "";
+        foreach (var file in await TrackedCodeAsync(ct, directory))
+        {
+            var full = Path.Combine(_root, file);
+            if (!File.Exists(full)) continue;
+            foreach (Match m in ClassDeclaration().Matches(File.ReadAllText(full))) map.TryAdd(m.Groups[1].Value, file);
+        }
+        return map;
+    }
+
+    // The C# git sees (tracked, or untracked and not ignored). Outside git, the project's own directory, less its build output.
+    private async Task<string[]> TrackedCodeAsync(CancellationToken ct, string under = "")
+    {
+        try
+        {
+            var output = await ToolProcess.OutputAsync(["git", "ls-files", "--cached", "--others", "--exclude-standard", "--", under.Length == 0 ? "*.cs" : $"{under}/*.cs"], _root, ct);
+            return [.. ToolProcess.Lines(output)];
+        }
+        catch (InvalidOperationException)
+        {
+            var directory = Path.Combine(_root, under);
+            if (!Directory.Exists(directory)) return [];
+            return [.. Directory.EnumerateFiles(directory, "*.cs", SearchOption.AllDirectories)
+                .Select(f => Path.GetRelativePath(_root, f).Replace('\\', '/'))
+                .Where(f => !f.Split('/').Any(part => part is "bin" or "obj" or "node_modules" or ".git"))];
+        }
+    }
+
+    /// <summary>Whether the nearest global.json from <paramref name="target"/> up to <paramref name="root"/> sets test.runner to Microsoft.Testing.Platform.</summary>
+    public static bool UsesTestingPlatform(string target, string root)
+    {
+        var start = Directory.Exists(target) ? target : Path.GetDirectoryName(target) ?? root;
+        for (var dir = new DirectoryInfo(start); dir is not null; dir = dir.Parent)
+        {
+            var file = Path.Combine(dir.FullName, "global.json");
+            if (File.Exists(file))
+            {
+                try
+                {
+                    using var doc = JsonDocument.Parse(File.ReadAllText(file), new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
+                    return doc.RootElement.TryGetProperty("test", out var test) && test.TryGetProperty("runner", out var runner)
+                        && runner.GetString() == "Microsoft.Testing.Platform";
+                }
+                catch (JsonException)
+                {
+                    return false;
+                }
+            }
+            if (Path.GetFullPath(dir.FullName) == Path.GetFullPath(root)) break;
+        }
+        return false;
+    }
+
+    /// <summary>A duration as dotnet test prints it: <c>7ms</c>, <c>1s 234ms</c>, <c>2m 3s</c>, or VSTest's <c>12 ms</c>, <c>&lt; 1 ms</c>.</summary>
+    public static double? Seconds(string text)
+    {
+        double total = 0;
+        var any = false;
+        foreach (Match m in DurationPart().Matches(text))
+        {
+            any = true;
+            var value = double.Parse(m.Groups["n"].Value, CultureInfo.InvariantCulture);
+            total += m.Groups["u"].Value switch { "ms" => value / 1000, "s" => value, "m" => value * 60, "h" => value * 3600, _ => 0 };
+        }
+        return any ? total : null;
+    }
+
+    // A skipped test's line carries no time; a theory's name carries its arguments in parentheses, so the time is
+    // only a parenthesised duration at the end.
+    [GeneratedRegex(@"^(?<word>passed|failed|skipped) (?<name>.+?)(?: \((?<time>[\d.]+\s*(?:ms|s|m|h)(?:\s+[\d.]+\s*(?:ms|s|m|h))*)\))?\s*$")]
+    private static partial Regex PlatformResult();
+
+    /// <summary>
+    /// A VSTest console result: the duration is the LAST bracket on the line, so a name holding an unclosed " ["
+    /// (xUnit cuts a long theory name: <c>Foo(x: [10"···)</c>) stays whole.
+    /// </summary>
+    [GeneratedRegex(@"^\s+(?<word>Passed|Failed|Skipped) (?<name>.+) \[(?<time>[^\[\]]*)\]\s*$")]
+    private static partial Regex VstestResult();
+
+    /// <summary>A VSTest console line's outcome word, test name and duration text; null when the line is no result.</summary>
+    public static (string Word, string Name, string Time)? VstestLine(string line) =>
+        VstestResult().Match(line) is { Success: true } m ? (m.Groups["word"].Value, m.Groups["name"].Value.Trim(), m.Groups["time"].Value) : null;
+
+    [GeneratedRegex(@"(?<n>\d+(?:\.\d+)?)\s*(?<u>ms|s|m|h)\b")]
+    private static partial Regex DurationPart();
+
+    [GeneratedRegex(@"\bclass\s+([A-Za-z_][A-Za-z0-9_]*)")]
+    private static partial Regex ClassDeclaration();
+}

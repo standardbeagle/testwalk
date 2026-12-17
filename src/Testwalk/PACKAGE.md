@@ -1,0 +1,24 @@
+# testwalk
+
+Your tests pass. The bug is three steps away, on a path nobody wrote a test for.
+
+testwalk checks your running app against a model of its lifecycle. It drives the app through every transition and
+every pair of transitions the model allows, compares what the app shows with what the model says after each step,
+and fails with the shortest path that reproduces a mismatch. It runs beside your existing tests, in any language,
+and reports each failure the moment it happens, with the command that reproduces it.
+
+```sh
+dotnet tool install -g Testwalk
+dotnet tool install -g Statewalk        # for the models tier
+git clone https://github.com/standardbeagle/testwalk
+cd testwalk/samples/members && testwalk
+```
+
+- **Lifecycle models**: statewalk models in KDL, TLC on TLA+, scenarios generated for every transition, pair and
+  forbidden attempt, run against your app through a small driver in any language.
+- **Likeliest failures first**: drivers for .NET, Go, GoogleTest, CTest, Vitest, Playwright and Rust, ordered by
+  history and by what your change reaches.
+- **Live failures** on stderr and as JSON lines, flakes retried and labelled, per-run Postgres and Keycloak, and one
+  verdict.
+
+Linux, .NET 10. Docs: https://dev.standardbeagle.com/testwalk/ · Source: https://github.com/standardbeagle/testwalk

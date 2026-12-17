@@ -1,0 +1,35 @@
+/* testwalk docs: dark-first, the icon's palette (green states, amber path, red bug). */
+:root {
+	--tw-bg: #0f1117;
+	--tw-bg-raised: #1a1d27;
+	--tw-line: #2e3140;
+	--tw-text: #e8e6e3;
+	--tw-muted: #9ca3af;
+	--tw-green: #6bcb77;
+	--tw-amber: #ffd166;
+	--tw-red: #ff5d5d;
+	--sl-font-mono: 'JetBrains Mono', ui-monospace, 'Cascadia Code', monospace;
+	--sl-content-width: 50rem;
+}
+:root[data-theme='dark'] {
+	--sl-color-black: var(--tw-bg);
+	--sl-color-bg: var(--tw-bg);
+	--sl-color-bg-nav: var(--tw-bg-raised);
+	--sl-color-bg-sidebar: var(--tw-bg-raised);
+	--sl-color-hairline: var(--tw-line);
+	--sl-color-white: var(--tw-text);
+	--sl-color-gray-2: var(--tw-muted);
+	--sl-color-accent-low: #2b2410;
+	--sl-color-accent: var(--tw-amber);
+	--sl-color-accent-high: #ffe7a6;
+}
+:root[data-theme='light'] {
+	--sl-color-accent-low: #fff3cf;
+	--sl-color-accent: #a86a00;
+	--sl-color-accent-high: #4a2f00;
+}
+.hero .tagline { max-width: 40rem; }
+.tw-numbers { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: 1rem; margin: 1.5rem 0; }
+.tw-numbers div { border: 1px solid var(--sl-color-hairline); border-radius: 0.5rem; padding: 1rem; }
+.tw-numbers strong { display: block; font-size: 2rem; line-height: 1.1; color: var(--sl-color-accent); }
+.tw-numbers span { color: var(--sl-color-gray-2); font-size: var(--sl-text-sm); }

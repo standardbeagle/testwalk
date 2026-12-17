@@ -1,0 +1,244 @@
+{
+  "name": "testwalk-demo",
+  "viewport": {
+    "width": 1920,
+    "height": 1080
+  },
+  "fps": 30,
+  "captionBand": 100,
+  "terminal": {
+    "Width": 1920,
+    "Height": 980,
+    "FontSize": 32,
+    "Padding": 36,
+    "TypingSpeed": "35ms",
+    "Theme": "Catppuccin Mocha"
+  },
+  "brand": {
+    "image": "../sb-logo-light.png",
+    "position": "band",
+    "width": 150,
+    "opacity": 0.6
+  },
+  "segments": [
+    {
+      "id": "hook",
+      "type": "coldopen",
+      "from": "run",
+      "at": "mark:say:n7+1",
+      "dur": 5,
+      "text": "7 green tests. 1 state bug.",
+      "push": 1.03
+    },
+    {
+      "id": "tests",
+      "type": "cli",
+      "cwd": "../../../samples/members",
+      "tape": [
+        "Hide",
+        "Type `source $TW_DEMO_INIT`",
+        "Enter",
+        "Sleep 2s",
+        "Show",
+        "Type@20ms `grep -n -A2 'action == \"restore\"' app.py`",
+        "Enter",
+        "Sleep 300ms",
+        "Say n1",
+        "Type@20ms `grep -n -A5 'def test_remove_and_restore' test_app.py`",
+        "Enter",
+        "Sleep 300ms",
+        "Say n2a",
+        "Type@20ms `python3 -m unittest test_app`",
+        "Enter",
+        "Sleep 300ms",
+        "Say n2"
+      ]
+    },
+    {
+      "id": "model",
+      "type": "cli",
+      "cwd": "../../../samples/members",
+      "tape": [
+        "Hide",
+        "Type `cd /tmp/tw-demo/members && clear`",
+        "Enter",
+        "Sleep 500ms",
+        "Show",
+        "Type@20ms `sed -n '/action \"remove\"/,/^}/p' members.kdl`",
+        "Enter",
+        "Sleep 300ms",
+        "Say n3",
+        "Type@20ms `statewalk check members.kdl`",
+        "Enter",
+        "Sleep 600ms",
+        "Say n4",
+        "Say n5"
+      ]
+    },
+    {
+      "id": "run",
+      "type": "cli",
+      "cwd": "../../../samples/members",
+      "tape": [
+        "Hide",
+        "Type `cd /tmp/tw-demo/members && clear`",
+        "Enter",
+        "Sleep 500ms",
+        "Show",
+        "Type@10ms `sed -n '/op == \"perform\"/,/op == \"observe\"/p' driver.py`",
+        "Enter",
+        "Sleep 200ms",
+        "Say n6",
+        "Type@20ms `testwalk --events none 2>&1 >result.json | tee run.log`",
+        "Enter",
+        "Say n6b",
+        "Type@6ms `clear; grep -E '^(unit|models)  ' run.log; grep -m1 'remove m1: Invited' run.log | sed 's/ s): / s):\\n  /; s/; /\\n  /g; s/ — /\\n  /' | fold -s -w 86 | grep --color=always -E 'expected Invited, observed Active|$'`",
+        "Enter",
+        "Sleep 150ms",
+        "Say n7",
+        "Sleep 600ms"
+      ]
+    },
+    {
+      "id": "fix",
+      "type": "cli",
+      "cwd": "../../../samples/members",
+      "tape": [
+        "Hide",
+        "Type `cd /tmp/tw-demo/members && clear`",
+        "Enter",
+        "Sleep 500ms",
+        "Show",
+        "Hide",
+        "Type `sed -i '/A restored member gets/{s/A restored member gets their seat back./Back to what they were: active if they ever signed in./;n;s/= \"active\"$/= \"active\" if m[\"signed_in\"] else \"invited\"/}' app.py && clear`",
+        "Enter",
+        "Sleep 500ms",
+        "Show",
+        "Type@20ms `git diff app.py`",
+        "Enter",
+        "Sleep 300ms",
+        "Say n8",
+        "Type@20ms `testwalk --events none > result.json`",
+        "Enter",
+        "Say n9",
+        "Sleep 800ms",
+        "Say n10",
+        "Sleep 600ms"
+      ]
+    },
+    {
+      "id": "card-numbers",
+      "type": "card",
+      "dur": 7.6,
+      "kicker": "6 · 3 · 1",
+      "title": "Found in our own tools",
+      "sub": "6 bugs in a C++ code indexer, one a use-after-free. 3 in a Go dev proxy. And the real version of this restore bug, in a web app."
+    },
+    {
+      "id": "card-try",
+      "type": "card",
+      "dur": 4.9,
+      "kicker": "Try it",
+      "title": "Install two .NET tools",
+      "sub": "dotnet tool install -g Statewalk too, then clone github.com/standardbeagle/testwalk.",
+      "cta": {
+        "cmd": "dotnet tool install -g Testwalk",
+        "url": "github.com/standardbeagle/testwalk"
+      }
+    },
+    {
+      "id": "card-outro",
+      "type": "card",
+      "dur": 3,
+      "kicker": "testwalk · MIT or Apache-2.0",
+      "title": "Find the state bugs your tests can't reach.",
+      "sub": "The whole demo is in samples/members.",
+      "cta": {
+        "cmd": "cd testwalk/samples/members && testwalk",
+        "url": "dev.standardbeagle.com/testwalk"
+      }
+    }
+  ],
+  "narration": {
+    "provider": "edge",
+    "voice": "en-US-AndrewNeural",
+    "rate": "+6%",
+    "segments": [
+      {
+        "id": "n0",
+        "at": "hook+0.2",
+        "text": "Seven green tests. And a restore that makes someone who never signed in active."
+      },
+      {
+        "id": "n1",
+        "text": "This team app lets an owner invite people, remove them, and restore them. Here is restore."
+      },
+      {
+        "id": "n2",
+        "text": "All seven pass."
+      },
+      {
+        "id": "n2a",
+        "text": "Its unit test restores someone who had already signed in. Nobody wrote the one that starts from an invitation."
+      },
+      {
+        "id": "n3",
+        "text": "testwalk starts from a lifecycle model, written in KDL. Someone removed before they ever signed in must come back invited, not active."
+      },
+      {
+        "id": "n4",
+        "text": "statewalk, testwalk's model checker, explores every state two members can reach."
+      },
+      {
+        "id": "n5",
+        "text": "Thirty-six states, and a hundred and ninety-two pairs of steps to try. Nobody writes those by hand."
+      },
+      {
+        "id": "n6",
+        "text": "The adapter is sixty-eight lines of Python. Each step of the model becomes one HTTP call to the real app."
+      },
+      {
+        "id": "n6b",
+        "text": "testwalk starts the app, runs the unit tests, then every generated scenario."
+      },
+      {
+        "id": "n7",
+        "text": "Two seconds. The unit tests pass. The models tier fails forty-two of two hundred forty-six scenarios, every one a restore of someone who never signed in. Invite, remove, restore: the model says invited, the app says active."
+      },
+      {
+        "id": "n8",
+        "text": "The fix is one line."
+      },
+      {
+        "id": "n9",
+        "text": "Run it again."
+      },
+      {
+        "id": "n10",
+        "text": "Every generated scenario passes."
+      },
+      {
+        "id": "n11",
+        "at": "card-numbers+0.3",
+        "text": "In our own tools: six bugs in a C++ indexer, three in a Go dev proxy, and the real version of this restore bug."
+      },
+      {
+        "id": "n12",
+        "at": "card-outro+0.1",
+        "text": "Find the state bugs your tests can't reach."
+      },
+      {
+        "id": "n13",
+        "at": "card-try+0.3",
+        "text": "Install testwalk and statewalk, clone the repository, and run the sample."
+      }
+    ]
+  },
+  "lint": {
+    "strict": true
+  },
+  "cardBrand": {
+    "name": "testwalk",
+    "sub": "standard beagle"
+  }
+}

@@ -1,0 +1,275 @@
+using System.Collections.Immutable;
+using Testwalk.Reports;
+
+namespace Testwalk.Engine;
+
+/// <summary>
+/// <c>worktrack test [--tier &lt;name&gt;,...] [--select &lt;item&gt;...]</c> runs the repository's tiers
+/// (<see cref="TestRunner"/>); <c>testwalk reap</c> only tears down what dead runs left;
+/// <c>testwalk init dotnet|ts</c> writes an adapter (<see cref="TestAdapters"/>). The
+/// exit and the stdout JSON are a check's (<see cref="CheckExitCodes"/>); the runner's lines, usage
+/// errors and reaps go to stderr, so stdout is the result alone.
+/// </summary>
+public static class TestCommand
+{
+    public const string Noun = "test";
+
+    public const string Usage =
+        "usage: testwalk [--tier <name>,...] [options] [--select <item>...]\n" +
+        "         options: --fail-fast  --no-schedule  --no-history  --base <ref>  --events stdout|none\n" +
+        "                  --notify beagleterm[=<to>]  --notify-command <shell command>\n" +
+        "       testwalk fast [--staged] [--all] [--base <ref>] [--tier <name>,...] [options]   (the checks a change reaches)\n" +
+        "       testwalk hook install|uninstall   (a git pre-commit hook running `testwalk fast --staged`)\n" +
+        "       testwalk history [--tier <name>] [--json]\n" +
+        "       testwalk driver dotnet|go|gtest|ctest|vitest|playwright|cargo   (serves the driver protocol on stdin/stdout)\n" +
+        "       testwalk reap\n" +
+        "       testwalk init dotnet|ts\n" +
+        "       testwalk init models [dotnet|ts|go|cpp|rust|kw] [--name <entity>]\n" +
+        "       testwalk services up|status";
+
+    public static async Task<int> RunAsync(IReadOnlyList<string> args, Func<string, string?> environment, string workingDirectory,
+        TimeProvider time, ICpuPressure pressure, TextWriter stdout, TextWriter stderr, CancellationToken ct)
+    {
+        if (args.Count > 0 && args[0] == "driver")
+        {
+            if (args.Count != 2 || Drivers.Builtin.DriverHost.Find(args[1]) is not { } builtin)
+                return await UsageAsync(stderr, $"driver takes one built-in driver: {string.Join(", ", Drivers.TierDriver.Builtins)}");
+            return await Drivers.Builtin.DriverHost.ServeAsync(builtin, Console.In, stdout, stderr, ct);
+        }
+        if (environment("HOME") is not { Length: > 0 } home)
+            return await UsageAsync(stderr, "HOME is not set; the run's ledger lives under ~/.local/state/worktrack2/test-runs");
+        var ledgers = RunLedger.DirectoryUnder(home);
+        var servicesFile = HostServicesFile.PathUnder(home);
+
+        if (args is ["--version"])
+        {
+            await stdout.WriteLineAsync($"testwalk {TestAdapters.Version}");
+            return CheckExitCodes.Pass;
+        }
+        if (args is ["--help"] or ["-h"])
+        {
+            await stdout.WriteLineAsync(Usage);
+            return CheckExitCodes.Pass;
+        }
+        if (args.Count > 0 && args[0] == "hook")
+            return await GitHook.RunAsync([.. args.Skip(1)], workingDirectory, stdout, stderr, ct);
+        if (args.Count > 0 && args[0] == "init" && args.Count >= 2 && args[1] == "models")
+        {
+            try
+            {
+                foreach (var line in Models.ModelsInit.Init(workingDirectory, [.. args.Skip(2)])) await stderr.WriteLineAsync($"testwalk: {line}");
+            }
+            catch (AdapterInitRefusedException e)
+            {
+                return await UsageAsync(stderr, e.Message);
+            }
+            return CheckExitCodes.Pass;
+        }
+        var fast = args.Count > 0 && args[0] == "fast";
+        if (fast) args = [.. args.Skip(1)];
+        if (args.Count > 0 && args[0] == "services")
+            return await ServicesCommand.RunAsync([.. args.Skip(1)], environment, workingDirectory, home, stdout, stderr, ct);
+
+        ImmutableArray<HostService> services;
+        try
+        {
+            services = HostServicesFile.Read(servicesFile);
+        }
+        catch (HostServicesFileException e)
+        {
+            await stderr.WriteLineAsync($"testwalk: {e.Message}");
+            return CheckExitCodes.Unreadable;
+        }
+
+        if (args.Count > 0 && args[0] == "reap")
+        {
+            if (args.Count != 1) return await UsageAsync(stderr, "reap takes no arguments");
+            return await ReapAsync(ledgers, services, time, stderr) ? CheckExitCodes.Pass : CheckExitCodes.Unreadable;
+        }
+        if (args.Count > 0 && args[0] == "init")
+        {
+            if (args.Count != 2) return await UsageAsync(stderr, $"init takes one platform: {string.Join(" or ", TestAdapters.All.Select(a => a.Platform))}");
+            try
+            {
+                foreach (var line in TestAdapters.Init(workingDirectory, args[1], TestAdapters.Version)) await stderr.WriteLineAsync($"testwalk: {line}");
+            }
+            catch (AdapterInitRefusedException e)
+            {
+                return await UsageAsync(stderr, e.Message);
+            }
+            return CheckExitCodes.Pass;
+        }
+
+        if (args.Count > 0 && args[0] == "history")
+            return await Scheduling.HistoryCommand.RunAsync([.. args.Skip(1)], workingDirectory, home, stdout, stderr, ct);
+
+        string[]? tierNames = null;
+        var selection = ImmutableArray<string>.Empty;
+        var flags = new RunFlags();
+        bool staged = false, all = false;
+        for (var i = 0; i < args.Count; i++)
+        {
+            if (args[i] is "--staged" or "--all")
+            {
+                if (!fast) return await UsageAsync(stderr, $"{args[i]} is `testwalk fast`'s");
+                if (args[i] == "--staged") staged = true;
+                else all = true;
+                continue;
+            }
+            if (args[i] == "--select")
+            {
+                selection = [.. args.Skip(i + 1)];
+                break;
+            }
+            if (flags.Take(args, ref i) is { } bad) return await UsageAsync(stderr, bad);
+            if (flags.Took) continue;
+            if (args[i] != "--tier") return await UsageAsync(stderr, $"unknown argument '{args[i]}'; use --tier <name>,..., the options in --help, and --select <item>...");
+            if (tierNames is not null) return await UsageAsync(stderr, "--tier is given twice; name every tier in one comma-separated list");
+            if (i + 1 >= args.Count || args[i + 1].Split(',') is not { } names || names.Any(n => n.Length == 0))
+                return await UsageAsync(stderr, "--tier needs a comma-separated list of tier names");
+            tierNames = names;
+            i++;
+        }
+
+        var file = ModuleMap.PathIn(workingDirectory);
+        if (!File.Exists(file)) return await UsageAsync(stderr, $"there is no {ModuleMap.TestwalkFileName} or {TestPlan.FileName} in {workingDirectory}");
+        TestPlan plan;
+        try
+        {
+            plan = TestPlanFile.Read(await File.ReadAllTextAsync(file, ct));
+        }
+        catch (TestPlanRefusedException e)
+        {
+            return await UsageAsync(stderr, e.Message);
+        }
+
+        ImmutableArray<TestTier> tiers;
+        if (tierNames is null)
+            tiers = [.. plan.Tiers.Where(t => !t.NamedOnly)];
+        else
+        {
+            if (tierNames.FirstOrDefault(n => plan.Tiers.All(t => t.Name != n)) is { } unknown)
+                return await UsageAsync(stderr, $"--tier names '{unknown}', which {TestPlan.FileName} does not declare; its tiers are {string.Join(", ", plan.Tiers.Select(t => t.Name))}");
+            tiers = [.. plan.Tiers.Where(t => tierNames.Contains(t.Name))];
+        }
+        if (fast)
+        {
+            // Named-only tiers are in reach too: a models tier kept out of the default run still guards a commit.
+            var candidates = tierNames is null ? plan.Tiers : tiers;
+            var root = await Scheduling.ChangeContext.RootAsync(workingDirectory, ct) ?? workingDirectory;
+            ImmutableArray<string>? change = all ? null
+                : staged ? await Scheduling.ChangeContext.StagedFilesAsync(workingDirectory, ct)
+                : await Scheduling.ChangeContext.ChangedFilesAsync(workingDirectory, flags.Base, ct);
+            tiers = FastMode.Select(candidates, root, workingDirectory, change);
+            if (tiers.IsEmpty)
+            {
+                await stderr.WriteLineAsync($"testwalk fast: the change ({change?.Length ?? 0} files) reaches no fast check");
+                await stdout.WriteLineAsync(CheckCli.Render(Noun, new CheckResult.Pass([])));
+                return CheckExitCodes.Pass;
+            }
+            // The static checks need no build: a pre-commit run that built would never be cheap enough to keep.
+            plan = plan with { Builds = [], Tiers = tiers };
+            await stderr.WriteLineAsync($"testwalk fast: {string.Join(", ", tiers.Select(t => t.Models.IsEmpty ? t.Name : $"{t.Name} ({string.Join(", ", t.Models.Select(m => m.Id))})"))}");
+        }
+        if (tiers.IsEmpty) return await UsageAsync(stderr, "every tier is named-only; name the ones to run with --tier");
+        // Before the builds: a host without a service the tiers need cannot run them, however long the builds take.
+        foreach (var service in ServiceSetup.Needed(plan, tiers))
+        {
+            if (ServiceSetup.HostFor(plan, service, services) is not null) continue;
+            var major = service == TestService.Postgres ? plan.Postgres!.Major : plan.Keycloak!.Major;
+            var missing = new CheckResult.Missing(
+                $"this host has no {TestPlanFile.NameOf(service)} {major} test service ({servicesFile} names none); run `{ServicesCommand.UpCommand}`");
+            await stdout.WriteLineAsync(CheckCli.Render(Noun, missing));
+            return CheckExitCodes.For(missing);
+        }
+
+        if (TestAdapters.Stale(workingDirectory) is { } stale) return await UsageAsync(stderr, stale);
+
+        // Also before the builds: a shared service stopped because nothing used it is started now, and the
+        // run waits for its health check rather than failing its tiers on a refused connection. Without
+        // docker, or for a container the file names but docker does not have, nothing is started and the
+        // run goes on as before (its setup then names the service that does not answer).
+        if (ServiceSetup.Needed(plan, tiers).Select(s => ServiceSetup.HostFor(plan, s, services)!).ToArray() is { Length: > 0 } needed
+            && DockerCli.Find(environment("PATH")) is { } docker)
+        {
+            try
+            {
+                var (started, absent) = await ServicesCommand.StartStoppedAsync(docker, needed, ct);
+                foreach (var container in started) await stderr.WriteLineAsync($"testwalk: started {container}, which was stopped; it is healthy");
+                foreach (var container in absent)
+                    await stderr.WriteLineAsync($"testwalk: {servicesFile} names {container}, which docker does not have; `{ServicesCommand.UpCommand}` makes it");
+            }
+            catch (DockerException e)
+            {
+                var unready = new CheckResult.Unreadable($"a test service this run needs could not be started: {e.Message}");
+                await stdout.WriteLineAsync(CheckCli.Render(Noun, unready));
+                return CheckExitCodes.For(unready);
+            }
+        }
+
+        await ReapAsync(ledgers, services, time, stderr);
+        var reports = environment(TestRun.ReportsVariable) is { Length: > 0 } caller ? caller : null;
+        // The admin passwords are the host's, not the run's, but no output of the run may carry them either.
+        ImmutableArray<RunSecret> held = [.. services.Select(s => new RunSecret($"{s.Name} admin password", s.AdminPassword))];
+        var key = await Scheduling.ChangeContext.RepositoryKeyAsync(workingDirectory, ct);
+        var changed = flags.Schedule && tiers.Any(t => t.Driver is not null)
+            ? await Scheduling.ChangeContext.ChangedFilesAsync(workingDirectory, flags.Base, ct)
+            : [];
+        var options = RunOptions.Default with
+        {
+            Schedule = flags.Schedule,
+            FailFast = flags.FailFast || plan.FailFast,
+            ChangedFiles = changed,
+            Modules = plan.Modules,
+            HistoryPath = flags.History ? Scheduling.TestHistory.FileFor(Scheduling.TestHistory.DirectoryUnder(home), key) : null,
+        };
+        var notifier = Notify.Notifiers.For(flags, plan, environment, workingDirectory, stdout, stderr);
+        var result = await new TestRunner(time, stderr, pressure).RunAsync(
+            new TestRunRequest(plan, tiers, selection, workingDirectory, ledgers, reports, held, services, BrowsersPath: BrowserStore.StoreUnder(home))
+            {
+                Options = options,
+                Notifier = notifier,
+            }, ct);
+        await stdout.WriteLineAsync(CheckCli.Render(Noun, result));
+        return CheckExitCodes.For(result);
+    }
+
+    /// <summary>Reaps every dead run's ledger, a line each; false when a ledger could not be read or something survived.</summary>
+    private static async Task<bool> ReapAsync(string ledgers, ImmutableArray<HostService> services, TimeProvider time, TextWriter stderr)
+    {
+        var clean = true;
+        foreach (var reaped in await LedgerReaper.ReapDeadAsync(ledgers, services))
+        {
+            if (reaped.Unreadable is { } why)
+            {
+                clean = false;
+                await stderr.WriteLineAsync($"testwalk: kept {reaped.Ledger}: {why}");
+            }
+            else if (!reaped.Survivors.IsEmpty)
+            {
+                clean = false;
+                await stderr.WriteLineAsync($"testwalk: run {reaped.Run} was torn down but these survived, so its ledger is kept: "
+                    + string.Join(", ", reaped.Survivors.Select(s => s.What)));
+            }
+            else
+                await stderr.WriteLineAsync($"testwalk: reaped run {reaped.Run}, whose runner is gone");
+        }
+        foreach (var realm in await RunRealmSweep.SweepAsync(ledgers, services, time.GetUtcNow(), CancellationToken.None))
+        {
+            if (realm.Failure is { } why)
+            {
+                clean = false;
+                await stderr.WriteLineAsync($"testwalk: could not sweep run realm {realm.Realm} on {HostService.Host}:{realm.Port}: {why}");
+            }
+            else
+                await stderr.WriteLineAsync($"testwalk: removed realm {realm.Realm} on {HostService.Host}:{realm.Port}, whose run no ledger names and started over a day ago");
+        }
+        return clean;
+    }
+
+    private static async Task<int> UsageAsync(TextWriter stderr, string message)
+    {
+        await stderr.WriteLineAsync($"testwalk: {message}");
+        return CheckExitCodes.Usage;
+    }
+}

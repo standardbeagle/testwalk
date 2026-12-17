@@ -1,0 +1,189 @@
+using System.Text.Json;
+using Testwalk.Engine;
+using Testwalk.Reports;
+using Testwalk.Config;
+
+namespace Testwalk.Tests;
+
+/// <summary>
+/// A driver tier end to end in this process: a real plan file, a driver (a small Python program speaking the
+/// protocol) started through the ledger, failure-first order from the history the run before left.
+/// </summary>
+[Trait("Tier", "Integration")]
+public sealed class DriverTierTests
+{
+    // The fake driver: tests.json names each test's outcome (pass, fail, skip, flaky: fails once, then passes);
+    // it appends every id it runs to order.txt, one run request per line.
+    private const string Driver = """
+        import json, os, sys
+        spec = json.load(open("tests.json"))
+        def send(o):
+            sys.stdout.write(json.dumps(o) + "\n"); sys.stdout.flush()
+        for line in sys.stdin:
+            req = json.loads(line)
+            op, rid = req["op"], req["id"]
+            if op == "hello":
+                send({"id": rid, "op": "hello", "driver": "fake", "version": "1", "protocol": 1, "capabilities": ["list", "run", "graph"]})
+            elif op == "list":
+                send({"id": rid, "op": "list", "tests": [{"id": t["id"], "file": t.get("file")} for t in spec["tests"]]})
+            elif op == "graph":
+                send({"id": rid, "op": "graph", "related": spec.get("related", [])})
+            elif op == "run":
+                with open("order.txt", "a") as f: f.write(" ".join(req["ids"]) + "\n")
+                for i in req["ids"]:
+                    t = next(t for t in spec["tests"] if t["id"] == i)
+                    out = t["outcome"]
+                    if out == "flaky":
+                        mark = "flaky-" + i
+                        out = "pass" if os.path.exists(mark) else "fail"
+                        open(mark, "w").close()
+                    if out == "silent": continue
+                    ev = {"id": rid, "op": "event", "test": i, "outcome": out, "seconds": t.get("seconds", 0.01)}
+                    if out == "fail": ev["message"] = i + " broke"
+                    send(ev)
+                send({"id": rid, "op": "done", "exitCode": 0})
+            elif op == "bye":
+                break
+        """;
+
+    private static RunnerGround Ground(string tests, string tierBody = "")
+    {
+        var ground = RunnerGround.Create($"tier \"unit\" {{\n  driver-command \"python3\" \"driver.py\"\n{tierBody}}}\n");
+        ground.Write("driver.py", Driver);
+        ground.Write("tests.json", tests);
+        return ground;
+    }
+
+    [Fact]
+    public async Task A_driver_tier_passes_counts_its_tests_and_hands_junit_to_the_caller()
+    {
+        using var ground = Ground("""{"tests":[{"id":"a","outcome":"pass"},{"id":"b","outcome":"pass"},{"id":"c","outcome":"skip"}]}""");
+
+        var output = await ground.Run();
+
+        Assert.True(output.Exit == 0, output.ToString());
+        Assert.Equal("pass", output.Result);
+        Assert.Contains("driver fake 1: 3 tests listed, 3 to run", output.Stderr);
+        Assert.Equal(2, TestRun.TestsRun(TestReport.Junit, ground.Caller));
+        Assert.Empty(output.Events);
+    }
+
+    [Fact]
+    public async Task A_failure_is_told_at_once_on_stdout_and_stderr_with_its_repro_and_fails_the_run()
+    {
+        using var ground = Ground("""{"tests":[{"id":"good","outcome":"pass"},{"id":"bad","outcome":"fail"}]}""", "  flake-retries 0\n");
+
+        var output = await ground.Run();
+
+        Assert.Equal(CheckExitCodes.Fail, output.Exit);
+        Assert.Equal("fail", output.Result);
+        var e = Assert.Single(output.Events);
+        Assert.Equal("testwalk.event/1", e.GetProperty("schema").GetString());
+        Assert.Equal("fail", e.GetProperty("event").GetString());
+        Assert.Equal("bad", e.GetProperty("test").GetString());
+        Assert.Equal("testwalk --tier unit --select bad", e.GetProperty("repro").GetString());
+        Assert.Contains("FAIL unit bad (0.01 s): bad broke — repro: testwalk --tier unit --select bad", output.Stderr);
+        Assert.Contains(output.Messages(), m => m.Contains("bad failed", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_test_that_fails_then_passes_alone_is_a_flake_disclosed_and_remembered()
+    {
+        using var ground = Ground("""{"tests":[{"id":"steady","outcome":"pass"},{"id":"wobbly","outcome":"flaky"}]}""");
+
+        var output = await ground.Run();
+
+        Assert.True(output.Exit == 0, output.ToString());
+        Assert.Equal(["fail", "flake"], output.Events.Select(e => e.GetProperty("event").GetString()));
+        Assert.Contains("wobbly is flaky", string.Join('\n', output.Messages("disclosed")));
+        Assert.Equal("wobbly", ground.Read("order.txt").Split('\n', StringSplitOptions.RemoveEmptyEntries)[^1]);
+
+        var history = await ground.Run("history", "--json");
+        var wobbly = JsonDocument.Parse(history.Stdout).RootElement.GetProperty("tests").EnumerateArray().Single(t => t.GetProperty("id").GetString() == "wobbly");
+        Assert.True(wobbly.GetProperty("flaky").GetBoolean());
+    }
+
+    [Fact]
+    public async Task The_second_run_puts_the_test_that_failed_first_and_the_new_test_before_it()
+    {
+        using var ground = Ground("""{"tests":[{"id":"a","outcome":"pass"},{"id":"b","outcome":"pass"},{"id":"c","outcome":"fail"}]}""", "  flake-retries 0\n");
+        await ground.Run();
+        ground.Write("order.txt", "");
+        ground.Write("tests.json", """{"tests":[{"id":"a","outcome":"pass"},{"id":"b","outcome":"pass"},{"id":"c","outcome":"fail"},{"id":"d","outcome":"pass"}]}""");
+
+        var output = await ground.Run();
+
+        Assert.Contains("unknown 1, recentfailure 1, rest 2", output.Stderr);
+        Assert.Equal(["d", "c", "a b"], ground.Read("order.txt").Split('\n', StringSplitOptions.RemoveEmptyEntries));
+    }
+
+    [Fact]
+    public async Task With_fail_fast_the_batches_after_the_first_failure_do_not_run()
+    {
+        using var ground = Ground("""{"tests":[{"id":"a","outcome":"pass"},{"id":"b","outcome":"fail"}]}""", "  flake-retries 0\n");
+        await ground.Run();
+        ground.Write("order.txt", "");
+        ground.Write("tests.json", """{"tests":[{"id":"a","outcome":"pass"},{"id":"b","outcome":"fail"},{"id":"new","outcome":"fail"}]}""");
+
+        var output = await ground.Run("--fail-fast");
+
+        Assert.Equal("fail", output.Result);
+        Assert.Equal(["new"], ground.Read("order.txt").Split('\n', StringSplitOptions.RemoveEmptyEntries));
+        Assert.Contains("not run after the first failure", output.Stderr + output.Stdout + string.Join('\n', output.Messages()));
+    }
+
+    [Fact]
+    public async Task A_selection_runs_only_the_tests_it_names()
+    {
+        using var ground = Ground("""{"tests":[{"id":"pkg.TestA","outcome":"pass"},{"id":"pkg.TestB","outcome":"fail"}]}""");
+
+        var output = await ground.Run("--select", "TestA");
+
+        Assert.True(output.Exit == 0, output.ToString());
+        Assert.Equal(["pkg.TestA"], ground.Read("order.txt").Split('\n', StringSplitOptions.RemoveEmptyEntries));
+    }
+
+    [Fact]
+    public async Task A_driver_that_breaks_the_protocol_is_unreadable_never_the_change_s()
+    {
+        using var ground = RunnerGround.Create("tier \"unit\" {\n  driver-command \"sh\" \"-c\" \"echo not-json\"\n}\n");
+
+        var output = await ground.Run();
+
+        Assert.Equal(CheckExitCodes.Unreadable, output.Exit);
+        Assert.Contains("driver faulted", output.Json.GetProperty("reason").GetString());
+    }
+
+    [Fact]
+    public async Task A_test_the_driver_never_reports_fails_rather_than_passing_unseen()
+    {
+        using var ground = Ground("""{"tests":[{"id":"good","outcome":"pass"},{"id":"lost","outcome":"silent"}]}""", "  flake-retries 0\n");
+
+        var output = await ground.Run();
+
+        Assert.Equal("fail", output.Result);
+        Assert.Equal("driver fake never reported this test", Assert.Single(output.Events).GetProperty("message").GetString());
+    }
+
+    [Fact]
+    public async Task Events_none_keeps_stdout_to_the_result_alone()
+    {
+        using var ground = Ground("""{"tests":[{"id":"bad","outcome":"fail"}]}""", "  flake-retries 0\n");
+
+        var output = await ground.Run("--events", "none");
+
+        Assert.Single(output.Stdout.TrimEnd().Split('\n'));
+        Assert.Contains("FAIL unit bad", output.Stderr);
+    }
+
+    [Fact]
+    public async Task A_notify_command_gets_each_event_as_json()
+    {
+        using var ground = Ground("""{"tests":[{"id":"bad","outcome":"fail"}]}""", "  flake-retries 0\n");
+
+        await ground.Run("--notify-command", "cat >> notified.jsonl");
+
+        var e = JsonDocument.Parse(ground.Read("notified.jsonl").Trim()).RootElement;
+        Assert.Equal("bad", e.GetProperty("test").GetString());
+    }
+}

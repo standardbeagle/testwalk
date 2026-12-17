@@ -1,0 +1,204 @@
+namespace Testwalk.Tests;
+
+/// <summary>
+/// The Go, cargo, GoogleTest, CTest and Vitest drivers end to end against their samples (samples/go, samples/cargo,
+/// samples/gtest, samples/vitest), through the built tool: a failure told with the tool's own repro, a flake labelled, a skip
+/// counted, the graph relating a changed source to the tests that reach it, and the second run ordering the
+/// last failure first.
+/// </summary>
+[Trait("Tier", "Integration")]
+public sealed class LanguageDriverTests
+{
+    private static Dictionary<string, string> Env(SampleGround sample, string fail) => new()
+    {
+        ["SAMPLE_FAIL"] = fail,
+        ["SAMPLE_FLAKY_FILE"] = Path.Combine(sample.Home, "flaky-ran"),
+    };
+
+    private static void AssertDriven(SampleRun run, string failed, string flake, string reproStart)
+    {
+        Assert.True(run.Exit == 1, run.ToString());
+        Assert.Equal("fail", run.Result.GetProperty("result").GetString());
+        var fail = run.Of("fail").FirstOrDefault(e => e.GetProperty("test").GetString() == failed);
+        Assert.True(fail.ValueKind != System.Text.Json.JsonValueKind.Undefined, run.ToString());
+        Assert.Contains("asked to fail", fail.GetProperty("message").GetString());
+        Assert.StartsWith(reproStart, fail.GetProperty("repro").GetString());
+        Assert.Equal([flake], run.Of("flake").Select(e => e.GetProperty("test").GetString()));
+    }
+
+    [Fact]
+    public async Task Go()
+    {
+        using var sample = new SampleGround("go");
+        sample.Write("testwalk.kdl", "tier \"unit\" {\n  driver \"go\" \"./...\"\n}\n");
+
+        var run = await sample.RunAsync([], Env(sample, "TestSub"));
+
+        AssertDriven(run, "example.com/sample/calc.TestSub", "example.com/sample/calc.TestFlaky", "go test -count=1 -run '^TestSub$'");
+        Assert.Contains(run.Lines, l => l.Contains("driver go") && l.Contains("5 tests listed"));
+    }
+
+    [Fact]
+    public async Task Go_relates_a_change_to_the_packages_that_depend_on_it()
+    {
+        using var sample = new SampleGround("go");
+        sample.Write("testwalk.kdl", "tier \"unit\" {\n  driver \"go\" \"./...\"\n}\n");
+        sample.Git("init", "-q");
+        sample.Git("add", "-A");
+        sample.Git("commit", "-qm", "sample");
+        await sample.RunAsync([]);
+        File.AppendAllText(Path.Combine(sample.Repo, "calc", "calc.go"), "\n// changed\n");
+        sample.Git("commit", "-qam", "change calc");
+
+        var run = await sample.RunAsync(["--base", "HEAD~1"]);
+
+        Assert.True(run.Exit == 0, run.ToString());
+        // calc's four tests sit beside the changed file (near); report's TestTotal is related, since report imports calc.
+        Assert.Contains(run.Lines, l => l.Contains("driver go") && l.Contains("near 4, related 1"));
+    }
+
+    // The run's HOME is the sample's, so rustup and cargo are told where the real toolchain lives.
+    private static Dictionary<string, string> RustEnv(Dictionary<string, string>? env = null)
+    {
+        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var result = new Dictionary<string, string>(env ?? [])
+        {
+            ["RUSTUP_HOME"] = Environment.GetEnvironmentVariable("RUSTUP_HOME") ?? Path.Combine(home, ".rustup"),
+            ["CARGO_HOME"] = Environment.GetEnvironmentVariable("CARGO_HOME") ?? Path.Combine(home, ".cargo"),
+        };
+        return result;
+    }
+
+    [Fact]
+    public async Task Cargo()
+    {
+        using var sample = new SampleGround("cargo");
+        sample.Write("testwalk.kdl", "tier \"unit\" {\n  driver \"cargo\"\n}\n");
+
+        var run = await sample.RunAsync([], RustEnv(Env(sample, "subs")), minutes: 10);
+
+        AssertDriven(run, "calc/lib::tests::subs", "calc/lib::tests::flaky", "cargo test -p calc --lib -- --exact tests::subs");
+        Assert.Contains(run.Lines, l => l.Contains("driver cargo") && l.Contains("6 tests listed"));
+        // A #[should_panic] test that panics passes; its line is `test tests::refuses - should panic ... ok`.
+        Assert.DoesNotContain(run.Of("fail"), e => e.GetProperty("test").GetString() == "calc/lib::tests::refuses");
+    }
+
+    [Fact]
+    public async Task Cargo_relates_a_change_to_the_packages_that_depend_on_it()
+    {
+        using var sample = new SampleGround("cargo");
+        sample.Write("testwalk.kdl", "tier \"unit\" {\n  driver \"cargo\"\n}\n");
+        sample.Write(".gitignore", "target/\n");
+        sample.Git("init", "-q");
+        sample.Git("add", "-A");
+        sample.Git("commit", "-qm", "sample");
+        await sample.RunAsync([], RustEnv(), minutes: 10);
+        File.AppendAllText(Path.Combine(sample.Repo, "calc", "src", "lib.rs"), "\n// changed\n");
+        sample.Git("commit", "-qam", "change calc");
+
+        var run = await sample.RunAsync(["--base", "HEAD~1"], RustEnv(), minutes: 10);
+
+        Assert.True(run.Exit == 0, run.ToString());
+        // calc's five unit tests live in the changed file, so they run as new code does (unknown); report's totals
+        // is related, because report depends on calc.
+        Assert.True(run.Lines.Any(l => l.Contains("driver cargo") && l.Contains("unknown 5, related 1")), run.ToString());
+    }
+
+    [Fact]
+    public async Task Gtest()
+    {
+        using var sample = new SampleGround("gtest");
+        sample.Write("testwalk.kdl", """
+            build "cmake" "-S" "." "-B" "build" "-DCMAKE_BUILD_TYPE=Debug"
+            build "cmake" "--build" "build" "--parallel"
+            tier "unit" {
+              driver "gtest" "build/calc_test" "build/report_test"
+            }
+            """);
+
+        var run = await sample.RunAsync([], Env(sample, "Subtracts"), minutes: 15);
+
+        AssertDriven(run, "CalcTest.Subtracts", "CalcTest.Flaky", "build/calc_test --gtest_filter=CalcTest.Subtracts");
+        Assert.Contains(run.Lines, l => l.Contains("driver gtest") && l.Contains("5 tests listed"));
+    }
+
+    [Fact]
+    public async Task Ctest()
+    {
+        using var sample = new SampleGround("gtest");
+        sample.Write("testwalk.kdl", """
+            build "cmake" "-S" "." "-B" "build" "-DCMAKE_BUILD_TYPE=Debug"
+            build "cmake" "--build" "build" "--parallel"
+            tier "unit" {
+              driver "ctest" "build"
+            }
+            """);
+
+        var run = await sample.RunAsync([], Env(sample, "Subtracts"), minutes: 15);
+
+        AssertDriven(run, "CalcTest.Subtracts", "CalcTest.Flaky", "ctest --test-dir build -R");
+        // One name with spaces, declared twice (samples/gtest/CMakeLists.txt): listed once, and its passes read.
+        Assert.DoesNotContain(run.Of("fail"), e => e.GetProperty("test").GetString() == "calc adds (spaced)");
+        Assert.Contains(run.Lines, l => l.Contains("driver ctest") && l.Contains("6 tests listed"));
+    }
+
+    [Fact]
+    public async Task Vitest()
+    {
+        using var sample = new SampleGround("vitest");
+        sample.Write("testwalk.kdl", """
+            build "npm" "install" "--no-audit" "--no-fund"
+            tier "web" {
+              driver "vitest"
+            }
+            """);
+
+        var run = await sample.RunAsync([], Env(sample, "subtracts"), minutes: 10);
+
+        AssertDriven(run, "test/calc.test.ts > calc > subtracts", "test/calc.test.ts > calc > flaky", "npx vitest run");
+        Assert.Contains(run.Lines, l => l.Contains("driver vitest") && l.Contains("tests listed"));
+    }
+}
+
+/// <summary>
+/// The Playwright driver against a stand-in for Playwright's CLI (its list JSON and testwalk's reporter lines), so
+/// its listing, ids and results are checked on a host with no browser.
+/// </summary>
+[Trait("Tier", "Integration")]
+public sealed class PlaywrightDriverTests
+{
+    private const string FakePlaywright = """
+        #!/bin/sh
+        # Stands in for playwright: `test --list --reporter=json` lists; `test --reporter=...` reports as testwalk's reporter does.
+        case " $* " in
+          *" --list "*)
+            printf '{"config":{"rootDir":"%s/e2e"},"suites":[{"title":"a.spec.ts","file":"a.spec.ts","specs":[],"suites":[{"title":"group","file":"a.spec.ts","specs":[{"title":"works","file":"a.spec.ts"},{"title":"breaks","file":"a.spec.ts"}]}]}]}\n' "$PWD"
+            ;;
+          *)
+            echo "Running 2 tests"
+            printf '@@testwalk {"file":"%s/e2e/a.spec.ts","titles":["group","works"],"status":"passed","expected":"passed","retry":0,"duration":0.2}\n' "$PWD"
+            printf '@@testwalk {"file":"%s/e2e/a.spec.ts","titles":["group","breaks"],"status":"failed","expected":"passed","retry":0,"duration":0.1,"message":"expected visible"}\n' "$PWD"
+            exit 1
+            ;;
+        esac
+        """;
+
+    [Fact]
+    public async Task Playwright_s_listing_and_reporter_lines_become_tests_and_events()
+    {
+        using var ground = RunnerGround.Create("tier \"e2e\" {\n  driver \"playwright\"\n  flake-retries 0\n}\n");
+        ground.Write("node_modules/.bin/playwright", FakePlaywright);
+        if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(Path.Combine(ground.Repo, "node_modules/.bin/playwright"),
+            UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+
+        var output = await ground.Run();
+
+        Assert.Equal("fail", output.Result);
+        Assert.Contains("driver playwright", output.Stderr);
+        Assert.Contains("2 tests listed", output.Stderr);
+        var e = Assert.Single(output.Events);
+        Assert.Equal("e2e/a.spec.ts > group > breaks", e.GetProperty("test").GetString());
+        Assert.Equal("expected visible", e.GetProperty("message").GetString());
+        Assert.Equal("npx playwright test e2e/a.spec.ts --grep breaks", e.GetProperty("repro").GetString());
+    }
+}

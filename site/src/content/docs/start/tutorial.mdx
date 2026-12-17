@@ -1,0 +1,198 @@
+---
+title: 'Tutorial: find a state bug'
+description: Model a team-members lifecycle, drive the running app through every step and pair of steps, and find the restore bug that seven green unit tests miss.
+---
+
+import DemoVideo from '../../../components/DemoVideo.astro';
+
+This tutorial uses the sample in
+[`samples/members`](https://github.com/standardbeagle/testwalk/tree/main/samples/members): a small team-members
+web service in standard-library Python. Owners invite people; an invited person signs in; owners suspend,
+reactivate, remove and restore members.
+
+You need testwalk, statewalk and Python 3:
+
+```sh
+dotnet tool install -g Testwalk
+dotnet tool install -g Statewalk
+git clone https://github.com/standardbeagle/testwalk
+cd testwalk/samples/members
+```
+
+<DemoVideo scene="testwalk-demo" title="The tutorial in 100 seconds" />
+
+## 1. The tests pass
+
+The app has a unit test per handler, plus the restore case everyone thinks of: remove an active member, restore
+them, and they are active again.
+
+```sh
+python3 -m unittest test_app
+```
+
+```
+.......
+----------------------------------------------------------------------
+Ran 7 tests in 0.000s
+
+OK
+```
+
+## 2. The model
+
+[`members.kdl`](https://github.com/standardbeagle/testwalk/blob/main/samples/members/members.kdl) says what the
+lifecycle is, not how the app does it. The part that matters:
+
+```kdl
+state "Removed" observe="removed after signing in"
+state "RemovedInvite" observe-as="Removed" description="removed before ever signing in"
+
+action "remove" {
+    move from="Invited" to="RemovedInvite"
+    move from="Active" to="Removed"
+    move from="Suspended" to="Removed"
+    roles "owner"
+}
+action "restore" {
+    move from="Removed" to="Active"
+    move from="RemovedInvite" to="Invited"
+    roles "owner"
+}
+```
+
+The app shows one `removed` status. The model keeps two removed states (`observe-as` says the app shows them the
+same way), because a restore has to put back what was there: someone who never signed in comes back invited.
+
+Check the model, and see how much there is to walk:
+
+```sh
+statewalk check members.kdl
+```
+
+```
+model members: 1 machines, 2 instances, 6 actions, 0 invariants, 0 data fields
+explored 36 reachable states, 108 steps
+coverage targets: 18 transitions, 192 transition pairs, 52 refusal probes
+wrote out/members/members.tla, .cfg, .mmd
+```
+
+Two members, six actions: 36 reachable states. From them statewalk generates one scenario per transition, per
+pair of transitions, and per forbidden attempt. Nobody writes these by hand.
+
+## 3. The driver
+
+[`driver.py`](https://github.com/standardbeagle/testwalk/blob/main/samples/members/driver.py) is the adapter
+between the model and the app. statewalk sends it `perform` and `observe` requests as JSON lines; it turns each
+into an HTTP request and answers with the state the app shows:
+
+```python
+elif op == "perform":
+    inst, action, role = req["instance"], req["action"], req.get("role", "")
+    if action == "invite":
+        status, body = call("POST", "/members", role, {"id": inst})
+    else:
+        status, body = call("POST", f"/members/{inst}/{ROUTES[action]}", role)
+    ...
+elif op == "observe":
+    status, body = call("GET", f"/members/{req['instance']}")
+    state = "None" if status == 404 else STATES.get(body.get("status"), body.get("status"))
+```
+
+## 4. testwalk runs it
+
+[`testwalk.kdl`](https://github.com/standardbeagle/testwalk/blob/main/samples/members/testwalk.kdl) ties it
+together: start the app on a free port, run the unit tests, then check the model, generate its scenarios and run them.
+
+```kdl
+setup-budget "10s"
+
+serve "python3" "app.py" "--port" "{app.port}" {
+  ready "/health"
+  ready-every "50ms"
+  stop-grace "2s"
+}
+
+tier "unit" {
+  run "python3" "-m" "unittest" "test_app"
+  reports "none"
+}
+
+tier "models" {
+  needs "serve"
+  statewalk "check" "members.kdl"
+  statewalk "gen" "members.kdl" "--out" "out/features"
+  statewalk "run" "members.kdl" "out/features" "--driver" "python3 driver.py" "--refusals"
+}
+```
+
+```sh
+testwalk
+```
+
+```
+unit  wall 0.48 s  ok
+serve  python3 app.py --port {app.port}  ready http://127.0.0.1:7571  0.40 s  ok
+models  statewalk check members.kdl: 1 passed, 0 failed, 0 not checked
+models  statewalk gen members.kdl: 1 passed, 0 failed, 0 not checked
+FAIL models run members.kdl > remove m1: Invited -> RemovedInvite, then restore m1: RemovedInvite -> Invited (0.07 s): state-mismatch: m1 expected Invited, observed Active; path: invite on m1 as olive → remove on m1 as olive → restore on m1 as olive (pairs.feature:94: Do restore on m1 as olive) — repro: statewalk run members.kdl out/features --driver 'python3 driver.py' --refusals
+(41 more FAIL lines)
+models  statewalk run members.kdl: 204 passed, 42 failed, 0 not checked
+models  248 tests  42 failed  37.17 s  7/s  wall 39.09 s  fail
+serve  stopped  0.01 s
+run 01ma1egpp9dbcnsa7n6vdk4z9z  2 tiers  wall 39.57 s  fail
+```
+
+The unit tier passes. The models tier fails 42 of its 246 scenarios, every one a restore of someone who never
+signed in, and each `FAIL` line says what differed (`m1 expected Invited, observed Active`) and the path that
+got there. (stdout carries the same failures as JSON lines, and the result last.)
+
+## 5. The bug
+
+Follow the path: invite `m1`, remove them before they sign in, restore them. The model expects `Invited`. The app
+says `Active`: a person who never signed in, never accepted anything, is now an active member holding a seat.
+
+The handler:
+
+```python
+elif action == "restore" and status == "removed":
+    # A restored member gets their seat back.
+    m["status"] = "active"
+```
+
+The unit test restored someone who had signed in, so `"active"` was right there. The bug is three ordinary steps
+from a state every test covers, on a path no one wrote down.
+
+## 6. Fix it, and go green
+
+The app already records whether a member signed in:
+
+```python
+elif action == "restore" and status == "removed":
+    # Back to what they were: active if they ever signed in.
+    m["status"] = "active" if m["signed_in"] else "invited"
+```
+
+```sh
+testwalk
+```
+
+```
+unit  wall 0.16 s  ok
+serve  python3 app.py --port {app.port}  ready http://127.0.0.1:50282  0.17 s  ok
+models  statewalk check members.kdl: 1 passed, 0 failed, 0 not checked
+models  statewalk gen members.kdl: 1 passed, 0 failed, 0 not checked
+models  statewalk run members.kdl: 246 passed, 0 failed, 0 not checked
+models  248 tests  37.43 s  7/s  wall 39.65 s  ok
+serve  stopped  0.05 s
+run 01ma1ehye6vf1mr4rytqpqxtch  2 tiers  wall 39.82 s  ok
+```
+
+## What to take from it
+
+- The unit tests were not careless. They covered each handler. The bug lived in an ordering of handlers.
+- The model is short, and says nothing about HTTP. The paths came from the model, not from anyone's memory.
+- The driver is the only code that knows the app's API. Point a second driver at the UI (Playwright) and the same
+  model checks the UI.
+
+Next: [the models tier](/testwalk/concepts/models/), [statewalk](/testwalk/models/statewalk/), and
+[TLC](/testwalk/models/tlc/).

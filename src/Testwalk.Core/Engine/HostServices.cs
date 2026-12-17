@@ -1,0 +1,130 @@
+using System.Collections.Immutable;
+using System.Globalization;
+using System.Text;
+using Testwalk.Config;
+
+namespace Testwalk.Engine;
+
+/// <summary>A kind of shared test service a host runs: one per major version, shared by every project and run on the host.</summary>
+public enum HostServiceKind { Postgres, Keycloak }
+
+/// <summary>
+/// One of this host's test services as its file records it: the container that runs it, the
+/// loopback port it publishes, and the admin account the runner provisions each run's database or
+/// realm with. The password is generated on the host and lives only in the file (mode 0600).
+/// </summary>
+public sealed record HostService(HostServiceKind Kind, string Major, string Container, int Port, string AdminUser, string AdminPassword)
+{
+    /// <summary>Every host service binds loopback only.</summary>
+    public const string Host = "127.0.0.1";
+
+    /// <summary>How the file and the messages name it: <c>postgres 18</c>.</summary>
+    public string Name => $"{HostServicesFile.NameOf(Kind)} {Major}";
+}
+
+/// <summary>The services file could not be read, or names a service twice: nothing is provisioned from a file that does not say one thing.</summary>
+public sealed class HostServicesFileException(string message) : Exception(message);
+
+/// <summary>
+/// <c>~/.config/worktrack2/test-services.kdl</c>: this host's test services, written by
+/// <c>testwalk services up</c> and read by every run. One block per service:
+/// <code>
+/// postgres "18" {
+///   container "worktrack2-test-pg18"
+///   port 54321
+///   admin-user "postgres"
+///   admin-password "..."
+/// }
+/// </code>
+/// It holds admin passwords, so its directory is 0700 and the file 0600, it is written to a
+/// temporary name and renamed (a reader never sees half of it), and nothing prints it.
+/// </summary>
+public static class HostServicesFile
+{
+    private static readonly IReadOnlyDictionary<string, HostServiceKind> Kinds = new Dictionary<string, HostServiceKind>
+    {
+        ["postgres"] = HostServiceKind.Postgres,
+        ["keycloak"] = HostServiceKind.Keycloak,
+    };
+
+    private static readonly string[] Fields = ["container", "port", "admin-user", "admin-password"];
+
+    /// <summary>The file under <paramref name="home"/>.</summary>
+    public static string PathUnder(string home) => Path.Combine(home, ".config", "worktrack2", "test-services.kdl");
+
+    /// <summary>The name a kind is written with in the file and in messages (<c>postgres</c>).</summary>
+    public static string NameOf(HostServiceKind kind) => Kinds.First(p => p.Value == kind).Key;
+
+    /// <summary>The services <paramref name="path"/> records; none when there is no such file.</summary>
+    public static ImmutableArray<HostService> Read(string path)
+    {
+        if (!File.Exists(path)) return [];
+        IReadOnlyList<KdlNode> nodes;
+        try
+        {
+            nodes = Kdl.Parse(File.ReadAllText(path));
+        }
+        catch (KdlSyntaxException e)
+        {
+            throw new HostServicesFileException($"{path}: {e.Message}");
+        }
+        var services = ImmutableArray.CreateBuilder<HostService>();
+        foreach (var node in nodes)
+        {
+            if (!Kinds.TryGetValue(node.Name, out var kind) || node.Args is not [string { Length: > 0 } major])
+                throw new HostServicesFileException($"{path} line {node.Line}: expected `postgres \"<major>\" {{ ... }}` or `keycloak \"<major>\" {{ ... }}`");
+            var values = new Dictionary<string, object>(StringComparer.Ordinal);
+            foreach (var child in node.Children)
+            {
+                if (!Fields.Contains(child.Name) || child.Args is not [var value] || child.Children.Count != 0 || !values.TryAdd(child.Name, value))
+                    throw new HostServicesFileException($"{path} line {child.Line}: '{child.Name}' is not one of {string.Join(", ", Fields)} given once with one value");
+            }
+            if (Fields.FirstOrDefault(f => !values.ContainsKey(f)) is { } absent)
+                throw new HostServicesFileException($"{path} line {node.Line}: {node.Name} {major} has no {absent}");
+            if (values["port"] is not long port || port is < 1 or > 65535 || values["container"] is not string container
+                || values["admin-user"] is not string user || values["admin-password"] is not string password)
+                throw new HostServicesFileException($"{path} line {node.Line}: {node.Name} {major} needs a port number and string container, admin-user and admin-password");
+            var service = new HostService(kind, major, container, (int)port, user, password);
+            if (services.Any(s => s.Kind == kind && s.Major == major))
+                throw new HostServicesFileException($"{path} line {node.Line}: {service.Name} is named twice");
+            services.Add(service);
+        }
+        return services.ToImmutable();
+    }
+
+    /// <summary>Writes <paramref name="services"/> to <paramref name="path"/>: directory 0700, a 0600 temporary file renamed over it.</summary>
+    public static void Write(string path, IEnumerable<HostService> services)
+    {
+        // 0600 is a Unix mode, and the runner is Linux's alone (it reads /proc).
+        if (!OperatingSystem.IsLinux()) throw new PlatformNotSupportedException("the host's test services file is written on Linux only");
+        var directory = Path.GetDirectoryName(path)!;
+        Directory.CreateDirectory(directory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        File.SetUnixFileMode(directory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        var text = new StringBuilder("// Written by `testwalk services up`. It holds admin passwords: keep it 0600 and never print it.\n");
+        foreach (var s in services)
+        {
+            text.Append(CultureInfo.InvariantCulture, $"{NameOf(s.Kind)} {Quote(s.Major)} {{\n");
+            text.Append(CultureInfo.InvariantCulture, $"  container {Quote(s.Container)}\n");
+            text.Append(CultureInfo.InvariantCulture, $"  port {s.Port}\n");
+            text.Append(CultureInfo.InvariantCulture, $"  admin-user {Quote(s.AdminUser)}\n");
+            text.Append(CultureInfo.InvariantCulture, $"  admin-password {Quote(s.AdminPassword)}\n");
+            text.Append("}\n");
+        }
+        var temporary = path + ".tmp";
+        using (var stream = new FileStream(temporary, new FileStreamOptions
+        {
+            Mode = FileMode.Create,
+            Access = FileAccess.Write,
+            UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite,
+        }))
+        using (var writer = new StreamWriter(stream))
+        {
+            writer.Write(text.ToString());
+        }
+        // A temporary left by an earlier writer kept its mode; this one is 0600 whatever it was.
+        File.SetUnixFileMode(temporary, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        File.Move(temporary, path, overwrite: true);
+    }
+
+    private static string Quote(string value) => "\"" + value.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"";
+}

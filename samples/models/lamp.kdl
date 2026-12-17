@@ -1,0 +1,21 @@
+// The models tier's sample: a lamp a user turns on and off.
+model "lamp"
+fixture "dark-room"
+
+actor "ann" role="user"
+
+machine "Lamp" {
+    state "Off" initial=#true
+    state "On"
+
+    instance "l1" initial="Off"
+
+    action "turn_on" {
+        move from="Off" to="On"
+        roles "user"
+    }
+    action "turn_off" {
+        move from="On" to="Off"
+        roles "user"
+    }
+}

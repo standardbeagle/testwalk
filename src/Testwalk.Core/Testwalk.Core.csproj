@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>Testwalk</RootNamespace>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Npgsql" Version="10.0.3" />
+    <PackageReference Include="Ulid" Version="1.4.1" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The adapters `testwalk init` writes into a repository; they compile there, not here.
+         Resource name: Testwalk.Engine.Adapters/<platform>/<file name in the project>. -->
+    <Compile Remove="Engine/Adapters/**" />
+    <EmbeddedResource Include="Engine/Adapters/dotnet/*" LogicalName="Testwalk.Engine.Adapters/dotnet/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Engine/Adapters/ts/*" LogicalName="Testwalk.Engine.Adapters/ts/%(Filename)%(Extension)" />
+    <!-- The live reporters the JavaScript drivers write beside a run's reports. -->
+    <EmbeddedResource Include="Drivers/Builtin/Reporters/*" LogicalName="Testwalk.Drivers.Reporters/%(Filename)%(Extension)" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Testwalk.Tests" />
+  </ItemGroup>
+</Project>

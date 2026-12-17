@@ -1,0 +1,33 @@
+name: Bug report
+description: testwalk did something wrong or unexpected
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you ran, what you expected, and what you got.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: The result line
+      description: The JSON line testwalk printed last on stdout (it names the verdict and every tier's outcome). Remove anything private.
+      render: json
+  - type: textarea
+    id: config
+    attributes:
+      label: testwalk.kdl
+      description: The smallest file that shows it.
+      render: kdl
+  - type: input
+    id: version
+    attributes:
+      label: testwalk --version
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: OS, .NET SDK, and the driver's toolchain (go, node, cmake...)

@@ -1,0 +1,95 @@
+---
+title: statewalk
+description: Write a lifecycle model in KDL, check it, generate scenarios, and run them against your app through a driver.
+---
+
+[statewalk](https://github.com/standardbeagle/statewalk) is the model checker and scenario runner the models tier
+calls. Install it beside testwalk:
+
+```sh
+dotnet tool install -g Statewalk
+```
+
+## A model
+
+```kdl
+model "members"
+fixture "empty-team"                    // the driver's reset puts the app here
+
+actor "olive" role="owner"
+actor "ivan" role="member"
+
+machine "Member" {
+    state "None" unborn=#true           // not invited yet: the app has no record of it
+    state "Invited" initial=#true
+    state "Active"
+    state "Suspended"
+    state "Removed"
+    state "RemovedInvite" observe-as="Removed"   // the app shows both as "removed"
+
+    instance "m1" initial="None"
+    instance "m2" initial="None"
+
+    action "invite" creates=#true { move from="None" to="Invited"; roles "owner"; }
+    action "sign_in" { move from="Invited" to="Active"; roles "member"; }
+    // suspend and reactivate left out here; samples/members/members.kdl has them
+    action "remove" {
+        move from="Invited" to="RemovedInvite"
+        move from="Active" to="Removed"
+        move from="Suspended" to="Removed"
+        roles "owner"
+    }
+    action "restore" {
+        move from="Removed" to="Active"
+        move from="RemovedInvite" to="Invited"
+        roles "owner"
+    }
+}
+```
+
+`observe-as` is how a model keeps two states apart that the app shows the same way. The app has one `removed`
+status; the model has two, because restore must remember whether the person ever signed in.
+
+Models also take typed fields, guards (`requires`), effects on other instances, parameters with domains,
+refusal codes and invariants. statewalk's README has the whole language.
+
+## The commands
+
+```sh
+statewalk check members.kdl              # validate, explore, write .tla .cfg .mmd
+statewalk tlc members.kdl                # TLC in a container (needs docker)
+statewalk gen members.kdl --out features # transitions, pairs, refusals (and params) .feature files
+statewalk run members.kdl features --driver "python3 driver.py" --refusals
+```
+
+`run` compares the app with the model after every step. On a mismatch it replays the shortest path to the
+failing step, to confirm it, and reports that path.
+
+## A driver
+
+A statewalk driver is a program that speaks JSON lines: `hello`, `reset`, `perform`, `observe`, `bye`. The
+sample's is under 70 lines of Python over HTTP:
+[samples/members/driver.py](https://github.com/standardbeagle/testwalk/blob/main/samples/members/driver.py).
+A .NET driver can use the `Statewalk.DriverKit` package.
+
+## In testwalk
+
+```kdl
+setup-budget "10s"
+
+serve "python3" "app.py" "--port" "{app.port}" {
+  ready "/health"
+  ready-every "50ms"
+  stop-grace "2s"
+}
+
+tier "models" {
+  needs "serve"
+  statewalk "check" "members.kdl"
+  statewalk "gen" "members.kdl" "--out" "out/features"
+  statewalk "run" "members.kdl" "out/features" "--driver" "python3 driver.py" "--refusals"
+}
+```
+
+The `gen` node regenerates the scenarios on every run, so they never drift from the model. `serve` starts the
+app on a free port; the driver finds it in `WORKTRACK_TEST_APP_URL`.

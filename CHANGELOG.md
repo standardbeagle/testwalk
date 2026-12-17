@@ -1,0 +1,69 @@
+# Changelog
+
+## 0.2.1 (2026-12-17)
+
+What BeagleTerm's adoption found.
+
+- **A build that fails on its code runs once.** Only a failure whose output names the host (a lock, the network, the
+  disk, or a `testwalk-host-fault:` line) runs again; a compiler's error is always the code's.
+- **A failed scenario says what differed.** Its finding, live event and JUnit failure carry statewalk's
+  expected/observed table and the shortest path; every tier's finding now carries its report's failure message.
+- **A driver fault ends only its own node.** The rest of the models tier runs, and what did not run is listed
+  `NOT RUN` and skipped; with no product failure the tier is `unreadable`, naming them.
+- **statewalk's coverage is kept** beside the tier's reports (`statewalk-coverage-<line>.json`).
+
+## 0.2.0 (2026-12-17)
+
+Verification moves left: models and TLC on every commit, kw apps in the models tier, and a starter kit per stack.
+
+- **kw and TLC in the models tier.** `kw "check"|"verify"|"conform"|"diff"` runs kw on a kw app: a broken claim
+  fails with the op sequence that breaks it; `diff` summarises the deploy window, exposure and authorization changes
+  and fails only on its `--fail-on`. `tlc "<module.tla>"` runs TLC on hand-written TLA+ in a labelled, read-only
+  container, one test per `--config`; `--expect-violation` pins an as-built defect.
+- **`testwalk fast` and the pre-commit hook.** Only the static model checks (and `fast #true` tiers) a change
+  reaches, no build; `--staged` for a hook, which `testwalk hook install` writes.
+- **`testwalk init models`.** A starter lifecycle model, a driver skeleton for .NET, Node, Go, Rust or C++ (Python),
+  and the `models` and `models-run` tiers; a kw app gets `kw check` and `kw verify`.
+- **Starter kits.** `templates/` holds a .NET + React, Go, C++ and kw project, each with a lifecycle model, a driver
+  over its public surface, unit tests and a `testwalk.kdl`; CI runs every one.
+- **TLC's exit is its own.** A `tlc` container reports TLC's exit on a line of its own, so TLC's 75 (a spec error) is
+  never read as tman stopping the run.
+- **What tman's adoption found.** The .NET (VSTest) driver reads a test's duration from the last bracket on its
+  line, so a cut theory name (`[10"···)`) is no longer lost. A tier takes its own `env` and `build` nodes, and a models tier `statewalk "gen"`, so `--tier unit`
+  no longer builds the models' driver. The result line counts its tests (`tests`). The docs name `tlc <model>` ids
+  and the `./test` shim that works (`tman init --shims` over an alias).
+- **Open source.** Dual-licensed MIT OR Apache-2.0; CONTRIBUTING, SECURITY, a code of conduct, issue and pull
+  request templates; the package carries a description, tags, an icon and the repository's URL, and installs from
+  nuget.org (`dotnet tool install -g Testwalk`). `samples/members` is a team-members app with a restore bug its unit
+  tests miss and its models tier finds. A docs site lives under `site/`.
+- **A cargo driver.** `driver "cargo"` (args: `cargo test` flags, default `--workspace`) builds the test targets, lists each executable's tests, runs them directly with `--exact` and streams each result; its graph relates a changed file to its workspace package and every package depending on it.
+
+- **Adopted orphans are reaped as they end.** The runner is a child subreaper, so a job a test's shell left behind
+  became its child, and a killed one stayed a zombie until the teardown: its pid and group still answered
+  `kill(pid, 0)`, failing a test that checks a job it killed is gone (agnt's
+  `TestAwaitChildExitEndsWhenAJobOutlivesTheAgent`). Each SIGCHLD now reaps the ended children the runner did not
+  start.
+
+## 0.1.0 (2026-12-16)
+
+The first release: worktrack's test runner, standalone, with drivers, failure-first scheduling and live
+notification.
+
+- **The engine, moved.** worktrack's `worktrack test` (tiers, builds, per-run Postgres and Keycloak, the warm
+  server, the ledger that survives a kill, load-scaled time lines, query cost, bundle sizes, the credentials
+  scan, the adapters) runs as `testwalk`, with the same `worktrack-test.kdl`, verdicts, exit codes and result
+  JSON. A repository outside worktrack names its file `testwalk.kdl`.
+- **Drivers.** `driver "<name>"` and `driver-command` hand a tier's tests to a driver over a JSON-lines
+  protocol (`hello`, `list`, `run` with streamed `event`s, `graph`, `bye`). Built in: `dotnet` (Microsoft.Testing.Platform
+  and VSTest), `go`, `gtest`, `ctest`, `vitest`, `playwright`.
+- **Failure-first scheduling.** Unknown tests, then recent failures, then tests related to the change (the
+  driver's graph or the module map), then known flakes, then the rest longest first; ranked by P(fail) per
+  second from a bounded, self-pruning history per repository (`testwalk history`). `--fail-fast` and `fail-fast`.
+- **Flakes.** A failed driver test runs again alone (`flake-retries`); passing labels it a flake, disclosed
+  and remembered, not failing the tier.
+- **Live notification.** Each failure is told the moment it is known, with its reproduction command: a
+  `testwalk.event/1` JSON line on stdout, a line on stderr, BeagleTerm (`--notify beagleterm`, when `beaglectl` is
+  on PATH) and any command (`--notify-command`).
+- **The `models` tier.** `statewalk "check"|"tlc"|"run"` nodes run statewalk and join its results to the
+  run's verdict and stream.
+- **Packaging.** A .NET global tool, `Testwalk`.

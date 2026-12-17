@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>testwalk</AssemblyName>
+    <RootNamespace>Testwalk.Cli</RootNamespace>
+    <PackAsTool>true</PackAsTool>
+    <ToolCommandName>testwalk</ToolCommandName>
+    <PackageId>Testwalk</PackageId>
+    <Description>A test runner for any language that runs the tests likeliest to fail first, reports each failure the moment it happens with the command that reproduces it, and checks your app against a lifecycle model to find state bugs ordinary tests miss. Drivers for .NET, Go, GoogleTest, CTest, Vitest and Playwright.</Description>
+    <PackageReadmeFile>PACKAGE.md</PackageReadmeFile>
+    <PackageIcon>icon.png</PackageIcon>
+    <PackageTags>testing;test-runner;model-based-testing;state-machine;statewalk;tla;flaky-tests;ci;dotnet-tool</PackageTags>
+    <PackageLicenseExpression>MIT OR Apache-2.0</PackageLicenseExpression>
+    <PackageProjectUrl>https://dev.standardbeagle.com/testwalk/</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/standardbeagle/testwalk</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageReleaseNotes>https://github.com/standardbeagle/testwalk/blob/main/CHANGELOG.md</PackageReleaseNotes>
+    <Authors>Standard Beagle</Authors>
+    <Copyright>Copyright 2026 Standard Beagle</Copyright>
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Testwalk.Core\Testwalk.Core.csproj" />
+    <None Include="PACKAGE.md" Pack="true" PackagePath="\" />
+    <None Include="..\..\assets\icon.png" Pack="true" PackagePath="\" />
+    <None Include="..\..\LICENSE-MIT" Pack="true" PackagePath="\" />
+    <None Include="..\..\LICENSE-APACHE" Pack="true" PackagePath="\" />
+  </ItemGroup>
+</Project>

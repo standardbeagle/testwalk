@@ -1,0 +1,81 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    # A fork's pull request runs on a GitHub-hosted runner; everything else on the project's self-hosted
+    # runners. See "CI runners" in CONTRIBUTING.md: the runners' job-started hook is what keeps a fork off
+    # them, since a pull request can edit this file.
+    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && 'ubuntu-latest' || fromJSON('["self-hosted", "Linux", "X64", "build3"]') }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: host tools
+        # The models tier's tests need statewalk on PATH: on the self-hosted runners it is in the runner user's
+        # ~/.local/bin; a hosted runner installs it from nuget.org.
+        run: |
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          echo "$HOME/.dotnet/tools" >> "$GITHUB_PATH"
+          # cargo (the cargo driver) is rustup's, in ~/.cargo/bin.
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          export PATH="$HOME/.local/bin:$HOME/.dotnet/tools:$PATH"
+          command -v statewalk || dotnet tool install -g Statewalk
+      - name: build
+        run: dotnet build Testwalk.slnx -c Release
+      - name: host test services
+        # The runner's integration tests run on the host's shared Postgres 18 and Keycloak 26, as on a dev host.
+        run: dotnet run --project src/Testwalk -c Release --no-build -- services up
+      - name: test
+        run: dotnet test Testwalk.slnx -c Release --no-build --logger "console;verbosity=normal"
+
+  kits:
+    # Every starter kit under templates/ runs whole through the testwalk this change builds.
+    runs-on: [self-hosted, Linux, X64, build3]
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        kit: [go, cpp, dotnet-react, kw]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: host tools
+        # statewalk, tman and kw live in the runner user's ~/.local/bin, ~/.dotnet/tools and ~/.cargo/bin.
+        run: |
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          echo "$HOME/.dotnet/tools" >> "$GITHUB_PATH"
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - name: build testwalk
+        run: dotnet build src/Testwalk -c Release
+      - name: run the kit
+        working-directory: templates/${{ matrix.kit }}
+        run: dotnet ../../src/Testwalk/bin/Release/net10.0/testwalk.dll --no-history

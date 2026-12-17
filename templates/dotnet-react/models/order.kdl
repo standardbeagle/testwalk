@@ -1,0 +1,47 @@
+// The order's lifecycle: a purchase order a customer drafts and a manager decides.
+// Each state and action cites the spec rule it carries (R1..R5).
+model "order"
+fixture "empty-store"                   // the driver's reset brings back a store with no orders
+
+actor "cara" role="customer"
+actor "max" role="manager"
+
+machine "Order" {
+    state "None" unborn=#true description="not drafted yet"
+    state "Draft" initial=#true description="R1: a customer's new order"
+    state "Submitted" description="R2: waiting on a manager"
+    state "Approved" terminal=#true description="R3"
+    state "Rejected" description="R3: back to the customer"
+    state "Cancelled" terminal=#true description="R5"
+
+    instance "o1" initial="None"
+    instance "o2" initial="None"
+
+    action "draft" creates=#true description="R1" {
+        move from="None" to="Draft"
+        roles "customer"
+    }
+    action "submit" description="R2" {
+        move from="Draft" to="Submitted"
+        roles "customer"
+    }
+    action "approve" description="R3" {
+        move from="Submitted" to="Approved"
+        roles "manager"
+    }
+    action "reject" description="R3" {
+        move from="Submitted" to="Rejected"
+        roles "manager"
+    }
+    action "revise" description="R4" {
+        move from="Rejected" to="Draft"
+        roles "customer"
+    }
+    action "cancel" description="R5: only before a manager has it" {
+        move from="Draft" to="Cancelled"
+        move from="Rejected" to="Cancelled"
+        roles "customer"
+    }
+}
+
+invariant "approved-orders-are-bounded" "count(Order, Approved) <= 2"

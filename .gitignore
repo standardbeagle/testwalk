@@ -1,0 +1,9 @@
+bin/
+obj/
+.tman/
+artifacts/
+node_modules/
+samples/**/build/
+samples/**/target/
+samples/cargo/Cargo.lock
+*.nupkg

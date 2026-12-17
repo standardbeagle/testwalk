@@ -1,0 +1,22 @@
+// testwalk runs the members app's ordinary tests, then checks the app against its lifecycle model.
+//   testwalk                  every tier
+//   testwalk --tier models    the model only
+setup-budget "10s"
+
+serve "python3" "app.py" "--port" "{app.port}" {
+  ready "/health"
+  ready-every "50ms"
+  stop-grace "2s"
+}
+
+tier "unit" {
+  run "python3" "-m" "unittest" "test_app"
+  reports "none"
+}
+
+tier "models" {
+  needs "serve"
+  statewalk "check" "members.kdl"
+  statewalk "gen" "members.kdl" "--out" "out/features"   // every transition, pair and refusal, as scenarios
+  statewalk "run" "members.kdl" "out/features" "--driver" "python3 driver.py" "--refusals"
+}

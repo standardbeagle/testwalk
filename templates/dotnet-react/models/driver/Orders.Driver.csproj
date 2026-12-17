@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The statewalk driver for models/order.kdl: it hosts the API on a test server and drives it over HTTP. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Statewalk.DriverKit" Version="1.1.0" />
+    <PackageReference Include="Microsoft.AspNetCore.TestHost" Version="10.0.0" />
+    <ProjectReference Include="../../src/Orders.Api/Orders.Api.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,50 @@
+// A team's member lifecycle: an owner invites people, they sign in, and the owner
+// suspends, removes and restores them. This is the model testwalk's members demo checks.
+//   statewalk check members.kdl
+model "members"
+fixture "empty-team"
+
+actor "olive" role="owner"
+actor "ivan" role="member"
+
+machine "Member" {
+    state "None" unborn=#true description="not invited yet"
+    state "Invited" initial=#true observe="invited, has never signed in"
+    state "Active" observe="signed in and using a seat"
+    state "Suspended" observe="signed in before, blocked by the owner"
+    state "Removed" observe="removed after signing in"
+    // Removed before ever signing in. The product shows it as "removed" too; the
+    // model keeps it apart because restore must remember the person never signed in.
+    state "RemovedInvite" observe-as="Removed" description="removed before ever signing in"
+
+    instance "m1" initial="None"
+    instance "m2" initial="None"
+
+    action "invite" creates=#true {
+        move from="None" to="Invited"
+        roles "owner"
+    }
+    action "sign_in" {
+        move from="Invited" to="Active"
+        roles "member"
+    }
+    action "suspend" {
+        move from="Active" to="Suspended"
+        roles "owner"
+    }
+    action "reactivate" {
+        move from="Suspended" to="Active"
+        roles "owner"
+    }
+    action "remove" {
+        move from="Invited" to="RemovedInvite"
+        move from="Active" to="Removed"
+        move from="Suspended" to="Removed"
+        roles "owner"
+    }
+    action "restore" {
+        move from="Removed" to="Active"
+        move from="RemovedInvite" to="Invited"
+        roles "owner"
+    }
+}

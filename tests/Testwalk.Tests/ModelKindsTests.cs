@@ -1,0 +1,349 @@
+using System.Collections.Immutable;
+using System.Diagnostics;
+using System.Text.Json;
+using Testwalk.Engine;
+using Testwalk.Models;
+
+namespace Testwalk.Tests;
+
+[Trait("Tier", "Unit")]
+public sealed class ModelKindsPlanTests
+{
+    [Fact]
+    public void A_models_tier_reads_kw_and_tlc_nodes_beside_statewalk_ones()
+    {
+        var plan = TestPlanFile.Read("""
+            tier "models" {
+              statewalk "check" "models/order.kdl"
+              kw "check" "app.kw"
+              kw "verify" "app.kw" "--bound" "Room=1"
+              kw "diff" "app.kw" "--against" "gen/runtime/manifest.json" "--fail-on" "destructive-gated"
+              tlc "models/tla/Proto.tla"
+              tlc "models/tla/Proto.tla" "--config" "models/tla/Proto_bug.cfg" "--expect-violation"
+              watch "src/**/*.go"
+            }
+            """);
+
+        var tier = plan.Tiers.Single();
+        Assert.Equal(["check models/order.kdl", "kw check app.kw", "kw verify app.kw", "kw diff app.kw", "tlc models/tla/Proto.tla",
+            "tlc models/tla/Proto.tla (Proto_bug.cfg)"], tier.Models.Select(m => m.Id));
+        Assert.Equal([true, true, true, false, true, true], tier.Models.Select(m => m.Fast));
+        Assert.Equal("src/**/*.go", tier.Watch.Single().Pattern);
+    }
+
+    [Theory]
+    [InlineData("kw \"build\" \"app.kw\"", "not a command a models tier runs")]
+    [InlineData("kw \"check\" \"app.kdl\"", ".kw source first")]
+    [InlineData("kw \"diff\" \"app.kw\"", "--against")]
+    [InlineData("kw \"diff\" \"app.kw\" \"--against\" \"m.json\" \"--fail-on\" \"anything\"", "not one testwalk reads")]
+    [InlineData("kw \"check\" \"app.kw\" \"--fail-on\" \"exposure\"", "kw diff's")]
+    [InlineData("tlc \"Proto.cfg\"", "TLA+ module first")]
+    [InlineData("tlc \"Proto.tla\" \"--config\"", "needs a value")]
+    [InlineData("tlc \"Proto.tla\"\n  fast #true", "leave `fast` out")]
+    public void A_models_tier_refuses_kw_and_tlc_nodes_it_cannot_run(string body, string why)
+    {
+        var refused = Assert.Throws<TestPlanRefusedException>(() => TestPlanFile.Read($"tier \"models\" {{\n  {body}\n}}\n"));
+        Assert.Contains(why, refused.Message);
+    }
+
+    [Fact]
+    public void Fast_mode_runs_the_static_nodes_whose_model_directory_the_change_touches()
+    {
+        var plan = TestPlanFile.Read("""
+            tier "unit" {
+              run "dotnet" "test"
+              reports "trx"
+            }
+            tier "lint" {
+              run "make" "lint"
+              reports "none"
+              fast #true
+              watch "src/**"
+            }
+            tier "models" {
+              statewalk "check" "models/order.kdl"
+              statewalk "run" "models/order.kdl" "models/features" "--driver" "x"
+              tlc "models/tla/Proto.tla"
+              kw "verify" "app/app.kw"
+            }
+            """);
+        var root = Path.Combine(Path.GetTempPath(), "fast-root");
+        string[] Ids(params string[] changed) =>
+            [.. FastMode.Select(plan.Tiers, root, root, [.. changed]).SelectMany(t => t.Models.IsEmpty ? [t.Name] : t.Models.Select(m => m.Id))];
+
+        Assert.Equal(["check models/order.kdl"], Ids("models/order.kdl"));
+        Assert.Equal(["tlc models/tla/Proto.tla"], Ids("models/tla/Proto.cfg"));
+        Assert.Equal(["kw verify app/app.kw"], Ids("app/app.kw"));
+        Assert.Equal(["lint"], Ids("src/Order.cs"));
+        Assert.Empty(Ids("README.md"));
+        // The test file reaches every fast check; so does an unknown change.
+        Assert.Equal(["lint", "check models/order.kdl", "tlc models/tla/Proto.tla", "kw verify app/app.kw"], Ids("testwalk.kdl"));
+        Assert.Equal(4, FastMode.Select(plan.Tiers, root, root, null).Sum(t => Math.Max(1, t.Models.Length)));
+    }
+}
+
+[Trait("Tier", "Unit")]
+public sealed class TlcOutputTests
+{
+    private const string Violation = """
+        TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+        Starting... (2026-12-16 10:00:00)
+        Error: Invariant MutualExclusion is violated.
+        Error: The behavior up to this point is:
+        State 1: <Initial predicate>
+        /\ pc = <<"idle", "idle">>
+        /\ lock = 0
+
+        State 2: <Take(1) line 12, col 13 to line 12, col 89 of module Mutex>
+        /\ pc = <<"critical", "idle">>
+        /\ lock = 1
+
+        State 3: <Take(2) line 12, col 13 to line 12, col 89 of module Mutex>
+        /\ pc = <<"critical", "critical">>
+        /\ lock = 2
+
+        7 states generated, 6 distinct states found, 1 states left on queue.
+        """;
+
+    [Fact]
+    public void A_violation_is_named_with_its_shortest_trace()
+    {
+        var verdict = TlcOutput.Read(Violation, 12);
+        var finding = Assert.Single(verdict.Findings);
+        Assert.StartsWith("invariant MutualExclusion is violated, shortest trace of 3 states: 1. Initial:", finding);
+        Assert.Contains("3. Take: pc=<<\"critical\", \"critical\">> lock=2", finding);
+        Assert.Null(verdict.Fault);
+    }
+
+    [Fact]
+    public void A_clean_run_passes_with_its_state_count()
+    {
+        var verdict = TlcOutput.Read("TLC2 Version 2.19\nModel checking completed. No error has been found.\n9 states generated, 5 distinct states found, 0 states left on queue.\n", 0);
+        Assert.Empty(verdict.Findings);
+        Assert.Equal("5 distinct states, no error", verdict.Summary);
+    }
+
+    [Fact]
+    public void A_deadlock_is_a_finding()
+    {
+        var verdict = TlcOutput.Read("TLC2 Version 2.19\nError: Deadlock reached.\nError: The behavior up to this point is:\nState 1: <Initial predicate>\n/\\ x = 0\n\n1 states generated, 1 distinct states found\n", 11);
+        Assert.StartsWith("deadlock reached", Assert.Single(verdict.Findings));
+    }
+
+    // tla2tools 1.8 names the property in the singular; agnt's DaemonProtocol_no-reap.cfg pins one such violation.
+    [Theory]
+    [InlineData("Error: Temporal property NoOrphanListener was violated.", "temporal property NoOrphanListener was violated")]
+    [InlineData("Error: Temporal properties were violated.", "temporal properties were violated")]
+    public void A_violated_temporal_property_is_a_finding(string error, string finding)
+    {
+        var verdict = TlcOutput.Read($"TLC2 Version 2.19\n{error}\nError: The following behavior constitutes a counter-example:\nState 1: <Initial predicate>\n/\\ x = 0\n\n2 states generated, 2 distinct states found\n", 13);
+        Assert.StartsWith(finding, Assert.Single(verdict.Findings));
+        Assert.Null(verdict.Refused);
+    }
+
+    [Fact]
+    public void A_parse_error_is_the_specs_and_a_container_that_never_ran_is_a_fault()
+    {
+        Assert.Contains("Parse Error", TlcOutput.Read("TLC2 Version 2.19\n***Parse Error***\nEncountered \"==\" at line 3\n", 255).Refused);
+        Assert.NotNull(TlcOutput.Read("docker: Cannot connect to the Docker daemon at unix:///var/run/docker.sock.\n", 125).Fault);
+        Assert.NotNull(TlcOutput.Read("Unable to find image 'x' locally\n", 125).Fault);
+    }
+
+    [Fact]
+    public void TLCs_own_exit_comes_back_on_its_line_so_75_is_never_read_as_tmans()
+    {
+        var reported = TlcContainer.Reported("TLC2 Version 2.19\nError: Successor state is not completely specified by action Read\n@@testwalk-tlc-exit 75\n");
+        Assert.Equal(75, reported!.Value.Exit);
+        Assert.DoesNotContain("@@testwalk", reported.Value.Output);
+        Assert.StartsWith("Error: Successor state", TlcOutput.Read(reported.Value.Output, 75).Refused);
+        Assert.Null(TlcContainer.Reported("docker: killed\n"));
+    }
+
+    [Fact]
+    public void The_container_mounts_the_modules_directory_read_only_and_writes_no_trace_spec()
+    {
+        var check = new ModelCheck("tlc", ["models/tla/Proto.tla", "--config", "models/tla/Proto_bug.cfg", "-deadlock"], 3) { Tool = ModelCheck.Tlc };
+        var argv = TlcContainer.Plan(check, "/repo", "/home/u/.cache/statewalk/tla2tools-1.8.0.jar").DockerArgv("run-7");
+
+        Assert.Equal(["docker", "run", "--label", "tman.run=run-7", "--rm", "--network", "none"], argv[..7].ToArray());
+        Assert.Contains("/repo/models/tla:/spec:ro", argv);
+        Assert.Contains("-noGenerateSpecTE", argv);
+        Assert.Equal(["-config", "Proto_bug.cfg", "-deadlock", "Proto.tla"], argv[^4..].ToArray());
+    }
+}
+
+[Trait("Tier", "Unit")]
+public sealed class KwReportTests
+{
+    [Fact]
+    public void A_broken_claim_reads_as_the_op_sequence_that_breaks_it()
+    {
+        using var report = JsonDocument.Parse("""
+            {"holds":false,"states":48912,"distinct":9216,"deadlock_checked":true,"deadlock":false,
+             "claims":[{"name":"floorHolderIsSeatedPresenter","checked":true,"holds":false,"assumed":false,"detail":null}],
+             "refutes":"floorHolderIsSeatedPresenter",
+             "bug_path":[{"op":null,"actor":null,"record":null,"writes":[],"abstracted":[],"state":{}},
+                         {"op":"takeFloor","actor":"Member#2","record":"MeetingEvent#1","writes":[],"abstracted":[],"state":{}}]}
+            """);
+        Assert.Equal("claim floorHolderIsSeatedPresenter is broken: 0. <init>; 1. takeFloor by Member#2 on MeetingEvent#1",
+            KwVerify.Failure(report.RootElement));
+    }
+
+    [Fact]
+    public void A_diff_fails_only_on_what_its_node_names()
+    {
+        using var report = JsonDocument.Parse("""
+            {"entities_added":[],"field_changes":[{"x":1}],"exposure_changes":[{"view":"members","change":"changed"}],
+             "authorization_risks":[],"mcp_surface_changes":[],"deploy_window":{"classification":"requires-drain"}}
+            """);
+        var root = report.RootElement;
+        Assert.Equal("deploy window requires-drain, 1 field changes, 1 exposure changes", KwDiff.Summary(root));
+        Assert.Null(KwDiff.Breach(root, ["--against", "m.json", "--fail-on", "destructive-gated"]));
+        Assert.Contains("requires-drain", KwDiff.Breach(root, ["--fail-on", "requires-drain"]));
+        Assert.Contains("members changed", KwDiff.Breach(root, ["--fail-on", "exposure"]));
+        Assert.Equal(["--against", "m.json"], KwDiff.WithoutTestwalkFlags(["--against", "m.json", "--fail-on", "exposure"]).ToArray());
+    }
+}
+
+[Trait("Tier", "Unit")]
+public sealed class ModelsInitTests : IDisposable
+{
+    private readonly DirectoryInfo _repo = Directory.CreateTempSubdirectory("testwalk-init-models-");
+
+    public void Dispose() => _repo.Delete(recursive: true);
+
+    [Theory]
+    [InlineData("dotnet", "models/driver/Program.cs", "dotnet run --project models/driver")]
+    [InlineData("ts", "models/driver/driver.mjs", "node models/driver/driver.mjs")]
+    [InlineData("go", "models/driver/main.go", "go run ./models/driver")]
+    [InlineData("cpp", "models/driver/driver.py", "python3 models/driver/driver.py")]
+    [InlineData("rust", "models/driver/src/main.rs", "cargo run -q --manifest-path models/driver/Cargo.toml")]
+    public void Init_models_writes_a_model_a_driver_and_tiers_the_plan_reads(string stack, string driver, string command)
+    {
+        var lines = ModelsInit.Init(_repo.FullName, [stack, "--name", "invoice"]).ToList();
+
+        Assert.True(File.Exists(Path.Combine(_repo.FullName, "models/invoice.kdl")));
+        Assert.Contains("machine \"Invoice\"", File.ReadAllText(Path.Combine(_repo.FullName, "models/invoice.kdl")));
+        Assert.True(File.Exists(Path.Combine(_repo.FullName, driver)), string.Join('\n', lines));
+        var plan = TestPlanFile.Read(File.ReadAllText(Path.Combine(_repo.FullName, "testwalk.kdl")));
+        Assert.Equal(["check models/invoice.kdl", "tlc models/invoice.kdl"], plan.Tiers.Single(t => t.Name == "models").Models.Select(m => m.Id));
+        Assert.Contains(command, plan.Tiers.Single(t => t.Name == "models-run").Models.Single().Args);
+    }
+
+    [Fact]
+    public void Init_models_keeps_what_exists_and_detects_the_stack()
+    {
+        File.WriteAllText(Path.Combine(_repo.FullName, "go.mod"), "module x\n");
+        File.WriteAllText(Path.Combine(_repo.FullName, "testwalk.kdl"), "tier \"models\" {\n  statewalk \"check\" \"m.kdl\"\n}\n");
+
+        var lines = ModelsInit.Init(_repo.FullName, []).ToList();
+
+        Assert.True(File.Exists(Path.Combine(_repo.FullName, "models/driver/main.go")));
+        Assert.Contains(lines, l => l.Contains("merge these lines"));
+        Assert.Contains(lines, l => l.Contains("kept models/item.kdl") || l.Contains("wrote models/item.kdl"));
+    }
+
+    [Fact]
+    public void Init_models_for_a_kw_app_writes_its_check_and_verify_lines()
+    {
+        File.WriteAllText(Path.Combine(_repo.FullName, "teams.app.kw"), "(app teams)\n");
+        ModelsInit.Init(_repo.FullName, []).ToList();
+        var plan = TestPlanFile.Read(File.ReadAllText(Path.Combine(_repo.FullName, "testwalk.kdl")));
+        Assert.Equal(["kw check teams.app.kw", "kw verify teams.app.kw"], plan.Tiers.Single(t => t.Name == "models").Models.Select(m => m.Id));
+        Assert.False(Directory.Exists(Path.Combine(_repo.FullName, "models")));
+    }
+}
+
+/// <summary>The tlc node, fast mode and the hook through the built tool, on samples/tla and samples/models (docker and statewalk on the host).</summary>
+[Trait("Tier", "Integration")]
+public sealed class ModelKindsRunTests
+{
+    private static void ShareTlaTools(SampleGround sample)
+    {
+        var real = TlcContainer.JarPath(Environment.GetEnvironmentVariable("HOME")!);
+        if (!File.Exists(real)) return;
+        var copy = TlcContainer.JarPath(sample.Home);
+        Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
+        File.Copy(real, copy);
+    }
+
+    [Fact]
+    public async Task A_tlc_node_passes_a_sound_spec_and_fails_a_broken_one_with_its_trace()
+    {
+        using var sample = new SampleGround("tla");
+        ShareTlaTools(sample);
+        sample.Write("testwalk.kdl", """
+            tier "models" {
+              tlc "Mutex.tla"
+              tlc "Mutex.tla" "--config" "Mutex_unguarded.cfg"
+              tlc "Mutex.tla" "--config" "Mutex_unguarded.cfg" "--expect-violation"
+            }
+            """);
+
+        var run = await sample.RunAsync([]);
+
+        Assert.True(run.Exit == 1, run.ToString());
+        var failed = Assert.Single(run.Of("fail"));
+        Assert.Equal("tlc Mutex.tla (Mutex_unguarded.cfg)", failed.GetProperty("test").GetString());
+        Assert.Contains("invariant MutualExclusion is violated, shortest trace of 3 states", failed.GetProperty("message").GetString());
+        Assert.Contains(run.Lines, l => l.Contains("tlc Mutex.tla: 1 passed") && l.Contains("distinct states, no error"));
+        Assert.Contains(run.Lines, l => l.Contains("found as expected"));
+        Assert.True(Directory.Exists(Path.Combine(sample.Repo, "states")) is false, "TLC wrote into the spec's directory");
+    }
+
+    [Fact]
+    public async Task Fast_mode_runs_only_the_checks_the_staged_change_reaches_in_a_few_seconds()
+    {
+        using var sample = new SampleGround("models");
+        sample.Write("other.kdl", File.ReadAllText(Path.Combine(sample.Repo, "lamp.kdl")).Replace("\"lamp\"", "\"other\""));
+        sample.Write("testwalk.kdl", """
+            tier "models" {
+              statewalk "check" "lamp.kdl"
+              statewalk "run" "lamp.kdl" "features" "--driver" "python3 driver.py"
+            }
+            """);
+        sample.Git("init", "-q");
+        sample.Git("add", ".");
+        sample.Git("commit", "-qm", "base");
+
+        var idle = await sample.RunAsync(["fast", "--staged"]);
+        Assert.True(idle.Exit == 0, idle.ToString());
+        Assert.Contains(idle.Lines, l => l.Contains("reaches no fast check"));
+
+        File.AppendAllText(Path.Combine(sample.Repo, "lamp.kdl"), "\n// touched\n");
+        sample.Git("add", "lamp.kdl");
+        var clock = Stopwatch.StartNew();
+        var reached = await sample.RunAsync(["fast", "--staged"]);
+        clock.Stop();
+
+        Assert.True(reached.Exit == 0, reached.ToString());
+        Assert.Contains(reached.Lines, l => l.Contains("statewalk check lamp.kdl: 1 passed"));
+        Assert.DoesNotContain(reached.Lines, l => l.Contains("statewalk run"));
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(10), $"testwalk fast took {clock.Elapsed}");
+        Console.WriteLine($"testwalk fast --staged (one statewalk check): {clock.Elapsed.TotalSeconds:0.00}s");
+    }
+
+    [Fact]
+    public async Task The_hook_installs_runs_fast_on_commit_and_uninstalls()
+    {
+        using var sample = new SampleGround("models");
+        sample.Write("testwalk.kdl", "tier \"models\" {\n  statewalk \"check\" \"lamp.kdl\"\n}\n");
+        sample.Git("init", "-q");
+
+        var installed = await sample.RunAsync(["hook", "install"]);
+        Assert.True(installed.Exit == 0, installed.ToString());
+        var hook = Path.Combine(sample.Repo, ".git", "hooks", "pre-commit");
+        Assert.Contains("testwalk fast --staged", File.ReadAllText(hook));
+
+        var removed = await sample.RunAsync(["hook", "uninstall"]);
+        Assert.True(removed.Exit == 0, removed.ToString());
+        Assert.False(File.Exists(hook));
+
+        File.WriteAllText(hook, "#!/bin/sh\nexit 0\n");
+        var refused = await sample.RunAsync(["hook", "install"]);
+        Assert.Equal(CheckExitCodesUsage, refused.Exit);
+        Assert.Contains(refused.Lines, l => l.Contains("is not testwalk's"));
+    }
+
+    private static int CheckExitCodesUsage => Testwalk.Reports.CheckExitCodes.Usage;
+}

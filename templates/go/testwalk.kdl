@@ -1,0 +1,10 @@
+// The Go starter kit: unit tests failure-first, the order model checked and the product driven through it.
+tier "unit" {
+  driver "go" "./..."
+}
+
+tier "models" {
+  statewalk "check" "models/order.kdl"
+  statewalk "tlc" "models/order.kdl"
+  statewalk "run" "models/order.kdl" "models/features" "--driver" "go run ./models/driver"
+}

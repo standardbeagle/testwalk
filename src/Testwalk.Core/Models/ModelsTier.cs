@@ -1,0 +1,402 @@
+using System.Collections.Immutable;
+using System.Globalization;
+using System.Text;
+using System.Text.Json;
+using System.Xml.Linq;
+using Testwalk.Engine;
+using Testwalk.Git;
+using Testwalk.Notify;
+using Testwalk.Reports;
+using Testwalk.Runs;
+using Testwalk.Scheduling;
+
+namespace Testwalk.Models;
+
+/// <summary>
+/// One node a models tier runs: a <c>statewalk</c> command (<c>check</c>, <c>tlc</c>, <c>run</c>), a <c>kw</c> command
+/// (<c>check</c>, <c>verify</c>, <c>conform</c>, <c>diff</c>) on a kw app's source, or <c>tlc</c> on a hand-written
+/// TLA+ module. <see cref="Args"/> starts with the model (the <c>.kdl</c>, the <c>.kw</c> or the <c>.tla</c>).
+/// </summary>
+public sealed record ModelCheck(string Command, ImmutableArray<string> Args, int Line)
+{
+    public const string Statewalk = "statewalk", Kw = "kw", Tlc = "tlc";
+
+    public static readonly ImmutableArray<string> Commands = ["gen", "check", "tlc", "run"];
+    public static readonly ImmutableArray<string> KwCommands = ["check", "verify", "conform", "diff"];
+
+    /// <summary>The tool the node runs: <see cref="Statewalk"/>, <see cref="Kw"/> or <see cref="Tlc"/>.</summary>
+    public string Tool { get; init; } = Statewalk;
+
+    public string Model => Args[0];
+
+    /// <summary>The node's test id. statewalk's keep their first spelling (<c>check order.kdl</c>) so history carries over.</summary>
+    public string Id => Tool switch
+    {
+        Statewalk => $"{Command} {Model}",
+        Tlc => Args.IndexOf("--config") is var c and >= 0 && c + 1 < Args.Length ? $"tlc {Model} ({Path.GetFileName(Args[c + 1])})" : $"tlc {Model}",
+        _ => $"{Tool} {Command} {Model}",
+    };
+
+    /// <summary>
+    /// Whether <c>testwalk fast</c> runs it: the static checks, which need no running product and no build.
+    /// <c>statewalk run</c> drives a product; <c>kw conform</c> and <c>kw diff</c> are land-time checks.
+    /// </summary>
+    public bool Fast => (Tool, Command) is (Statewalk, "check" or "tlc") or (Kw, "check" or "verify") or (Tlc, _);
+}
+
+/// <summary>What a models tier's run produced: the output a judge reads, and the results to remember.</summary>
+public sealed record ModelsTierRun(ProcessOutput Output, ImmutableArray<TestObservation> Seen);
+
+/// <summary>
+/// A <c>models</c> tier: each <c>statewalk</c> node runs <c>statewalk &lt;command&gt; ... --json</c> through the run's
+/// ledger, and its JSON becomes test results that join the run's verdict and its stream. <c>check</c> and
+/// <c>tlc</c> are one test each (<c>check &lt;model&gt;</c>), failed by a violation, a deadlock, a truncated
+/// exploration or a TLC finding, each named in its message; <c>run</c> is one test per scenario
+/// (<c>run &lt;model&gt; &gt; &lt;scenario&gt;</c>), its <c>not_checked</c> a skip. statewalk's exit 2 (the model or the
+/// scenarios do not load) fails the tier with its message; exit 3 (a driver or TLC fault) is unreadable, never the
+/// change's. <c>tlc</c> runs under tman when this run is not already inside one, so its container carries a live
+/// <c>tman.run</c> label.
+/// </summary>
+public sealed class ModelsTier(TestTier tier, Notifier notifier, TextWriter lines, string run)
+{
+    public const string ReportFile = "testwalk-models.xml";
+
+    private sealed record Case(string Id, char Outcome, double? Seconds, string? Message, string? Output, ImmutableArray<string> Repro);
+
+    public async Task<ModelsTierRun> RunAsync(LedgeredProcesses processes, IReadOnlyDictionary<string, string> variables, string reports,
+        ImmutableArray<string> selection, Func<string, string?> environment, CancellationToken ct, string? repo = null)
+    {
+        repo ??= Environment.CurrentDirectory;
+        var cases = new List<Case>();
+        var log = new StringBuilder();
+        var exit = 0;
+        // A fault (a driver that broke, a tool that could not run) is never a verdict on the product, and it ends only
+        // its own node: the rest still run, and what it kept from running is listed as not run.
+        var faults = new List<string>();
+        foreach (var check in tier.Models)
+        {
+            var id = check.Id;
+            if (!selection.IsDefaultOrEmpty && !selection.Any(s => id.Contains(s, StringComparison.Ordinal))) continue;
+            List<Case> found;
+            try
+            {
+                if (check.Tool == ModelCheck.Tlc)
+                {
+                    try
+                    {
+                        await TlcContainer.EnsureJarAsync(TlcContainer.JarPath(environment("HOME") ?? "/tmp"), ct);
+                    }
+                    catch (Exception e) when (e is HttpRequestException or IOException || e is TaskCanceledException && !ct.IsCancellationRequested)
+                    {
+                        throw new CheckUnreadableException($"tlc {check.Model}: tla2tools.jar is not cached and could not be fetched: {e.Message}");
+                    }
+                }
+                var (argv, repro) = Command(check, reports, environment, repo);
+                var output = await processes.RunAsync($"tier '{tier.Name}' {check.Tool} {check.Command}", argv, variables, ct);
+                log.AppendLine(output.Stderr.TrimEnd());
+                // tman stopped it: no answer, and the exit goes to the judge, which reads it as tman's.
+                if (TmanExit.Judge(output.ExitCode, output.Printed) is not null)
+                    return new ModelsTierRun(output, [.. cases.Select(c => new TestObservation(tier.Name, c.Id, null, c.Outcome == 'N' ? 'S' : c.Outcome, c.Seconds))]);
+                found = check.Tool switch
+                {
+                    ModelCheck.Kw => [KwCase(check, output, reports, repro)],
+                    ModelCheck.Tlc => [TlcCase(check, output, reports, repro)],
+                    _ => StatewalkCases(check, output, repro),
+                };
+            }
+            catch (CheckUnreadableException e)
+            {
+                found = [new Case(id, 'N', null, e.Message, null, [])];
+            }
+            foreach (var c in found)
+            {
+                cases.Add(c);
+                if (c.Outcome == 'F')
+                {
+                    exit = 1;
+                    await notifier.PublishAsync(new TestEvent("fail", run, tier.Name, c.Id, c.Id, check.Model, c.Seconds, c.Message,
+                        Drivers.Shell.Join(c.Repro), c.Repro), ct);
+                }
+                else if (c.Outcome == 'N')
+                {
+                    faults.Add($"{c.Id}: {c.Message}");
+                    await lines.WriteLineAsync($"NOT RUN {tier.Name} {c.Id}: {c.Message}");
+                }
+            }
+            var verb = check.Tool == ModelCheck.Tlc ? "tlc" : $"{check.Tool} {check.Command}";
+            var notRun = found.Count(c => c.Outcome == 'N');
+            await lines.WriteLineAsync($"{tier.Name}  {verb} {check.Model}: {found.Count(c => c.Outcome == 'P')} passed, "
+                + $"{found.Count(c => c.Outcome == 'F')} failed, {found.Count(c => c.Outcome == 'S')} not checked"
+                + (notRun > 0 ? $", {notRun} not run" : "")
+                + (found.Count == 1 && found[0].Outcome == 'P' && found[0].Message is { } note ? $" ({note})" : ""));
+        }
+        WriteJunit(Path.Combine(reports, ReportFile), cases);
+        // A product failure is a verdict whatever else broke; with none, a fault leaves the tier unjudged, never passed.
+        if (exit == 0 && faults.Count > 0)
+            throw new CheckUnreadableException($"{faults.Count} model check{(faults.Count == 1 ? "" : "s")} did not run, for a driver or tool fault "
+                + $"(never the product's): {string.Join("; ", faults.Take(5))}{(faults.Count > 5 ? $"; and {faults.Count - 5} more" : "")}");
+        return new ModelsTierRun(new ProcessOutput(exit, "", log.ToString()),
+            [.. cases.Select(c => new TestObservation(tier.Name, c.Id, null, c.Outcome == 'N' ? 'S' : c.Outcome, c.Seconds))]);
+    }
+
+    /// <summary>The argv a node runs and the command that reproduces it by hand.</summary>
+    private static (ImmutableArray<string> Argv, ImmutableArray<string> Repro) Command(ModelCheck check, string reports, Func<string, string?> environment, string repo)
+    {
+        var inTman = !string.IsNullOrEmpty(environment("TMAN_RUN_ID"));
+        var tman = !inTman && ProgramPath.Resolve("tman", repo, environment("PATH")) is not null;
+        switch (check.Tool)
+        {
+            case ModelCheck.Kw:
+            {
+                var kw = environment("TESTWALK_KW") is { Length: > 0 } custom ? custom : "kw";
+                var rest = KwDiff.WithoutTestwalkFlags(check.Args[1..]);
+                ImmutableArray<string> repro = [kw, check.Command, "--source", check.Model, .. rest];
+                ImmutableArray<string> argv = check.Command switch
+                {
+                    "verify" => [kw, "--error-format", "json", "verify", "--source", check.Model, .. rest, "--json"],
+                    "diff" => [kw, "--error-format", "json", "diff", "--source", check.Model, .. rest, "--json"],
+                    _ => [kw, "--error-format", "json", check.Command, "--source", check.Model, .. rest],
+                };
+                // kw verify runs TLC in a container, labelled with the tman run it is in.
+                if (check.Command == "verify" && tman) argv = ["tman", "run", "--", .. argv];
+                return (argv, repro);
+            }
+            case ModelCheck.Tlc:
+            {
+                var plan = TlcContainer.Plan(check, repo, TlcContainer.JarPath(environment("HOME") ?? "/tmp"));
+                // The container's label must name a live tman run: the one this run is in, else one started for it.
+                ImmutableArray<string> shell = ["sh", "-c", TlcContainer.LabelledShell, "tlc", .. plan.DockerArgv(null).Skip(2)];
+                ImmutableArray<string> argv = tman ? ["tman", "run", "--", .. shell] : shell;
+                return (argv, ["tman", "run", "--", .. plan.DockerArgv("$TMAN_RUN_ID")]);
+            }
+            default:
+            {
+                ImmutableArray<string> argv = ["statewalk", check.Command, .. check.Args, "--json"];
+                // check and tlc write their exports; they go beside the tier's reports, never into the repository.
+                if (check.Command is "check" or "tlc" && !check.Args.Contains("--out"))
+                    argv = [.. argv, "--out", Path.Combine(reports, $"statewalk-{check.Line}")];
+                // run keeps statewalk's coverage beside the tier's reports, which the caller's reports receive.
+                if (check.Command == "run" && !check.Args.Contains("--coverage"))
+                    argv = [.. argv, "--coverage", Path.Combine(reports, $"statewalk-coverage-{check.Line}.json")];
+                if (check.Command == "tlc" && tman) argv = ["tman", "run", "--", .. argv];
+                return (argv, ["statewalk", check.Command, .. check.Args]);
+            }
+        }
+    }
+
+    private static List<Case> StatewalkCases(ModelCheck check, ProcessOutput output, ImmutableArray<string> repro)
+    {
+        var json = LastJson(output.Stdout);
+        // exit 3 is a driver or tool fault; a run that got as far as its scenarios still says which ran.
+        if (output.ExitCode == 3 && !(check.Command == "run" && json is { } ran && ran.TryGetProperty("scenarios", out _)))
+            throw new CheckUnreadableException($"statewalk {check.Command} {check.Model} faulted (exit 3): {Excerpt(output)}");
+        return (check.Command, output.ExitCode, json) switch
+        {
+            // gen writes the scenarios a later run node reads: it passes by writing them.
+            ("gen", 0, _) => [new Case(check.Id, 'P', null, null, null, repro)],
+            (_, 2, _) => [new Case(check.Id, 'F', null, $"statewalk refused the input (exit 2): {ErrorOf(json) ?? Excerpt(output)}", output.Printed, repro)],
+            (_, _, null) => throw new CheckUnreadableException($"statewalk {check.Command} {check.Model} printed no JSON (exit {output.ExitCode}): {Excerpt(output)}"),
+            ("run", _, { } j) => Scenarios(check, j, repro),
+            (_, _, { } j) => [Whole(check.Id, check, j, output.ExitCode, repro)],
+        };
+    }
+
+    private static Case KwCase(ModelCheck check, ProcessOutput output, string reports, ImmutableArray<string> repro)
+    {
+        var id = check.Id;
+        // A diagnostic kw printed (--error-format json): its code says whether the app or the host is at fault.
+        var diagnostic = LastJson(output.Stderr);
+        var code = diagnostic is { } d ? Str(d, "code") ?? (d.TryGetProperty("error", out var e) && e.ValueKind == JsonValueKind.Object ? Str(e, "code") : null) : null;
+        if (code is not null && KwFaults.Contains(code))
+            throw new CheckUnreadableException($"kw {check.Command} {check.Model} could not run ({code}): {Excerpt(output)}");
+        switch (check.Command)
+        {
+            case "verify":
+            {
+                if (LastJson(output.Stdout) is not { } report)
+                    return output.ExitCode == 0
+                        ? new Case(id, 'P', null, null, null, repro)
+                        : new Case(id, 'F', null, $"kw verify refused the app: {KwMessage(diagnostic, output)}", output.Printed, repro);
+                File.WriteAllText(Path.Combine(reports, $"kw-verify-{check.Line}.json"), report.GetRawText());
+                return output.ExitCode == 0 && (!report.TryGetProperty("holds", out var h) || h.ValueKind != JsonValueKind.False)
+                    ? new Case(id, 'P', null, KwVerify.Summary(report), null, repro)
+                    : new Case(id, 'F', null, KwVerify.Failure(report), report.GetRawText(), repro);
+            }
+            case "diff":
+            {
+                if (output.ExitCode != 0 || LastJson(output.Stdout) is not { } report)
+                    return new Case(id, 'F', null, $"kw diff refused the app: {KwMessage(diagnostic, output)}", output.Printed, repro);
+                File.WriteAllText(Path.Combine(reports, $"kw-diff-{check.Line}.json"), report.GetRawText());
+                var summary = KwDiff.Summary(report);
+                return KwDiff.Breach(report, check.Args) is { } breach
+                    ? new Case(id, 'F', null, $"{breach}; {summary}", report.GetRawText(), repro)
+                    : new Case(id, 'P', null, summary, null, repro);
+            }
+            default:
+                return output.ExitCode == 0
+                    ? new Case(id, 'P', null, null, null, repro)
+                    : new Case(id, 'F', null, $"kw {check.Command}: {KwMessage(diagnostic, output)}", output.Printed, repro);
+        }
+    }
+
+    /// <summary>kw's codes for a run that could not happen on this host: never the app's fault.</summary>
+    private static readonly ImmutableHashSet<string> KwFaults =
+        ["verify-docker-unavailable", "verify-tlc-image-missing", "verify-tlc-failed", "verify-io"];
+
+    private static string KwMessage(JsonElement? diagnostic, ProcessOutput output) =>
+        diagnostic is { } d && (Str(d, "message") ?? (d.TryGetProperty("error", out var e) && e.ValueKind == JsonValueKind.Object ? Str(e, "message") : null)) is { } m
+            ? (Str(d, "code") is { } c ? $"{c}: {m}" : m)
+            : Excerpt(output);
+
+    private static Case TlcCase(ModelCheck check, ProcessOutput output, string reports, ImmutableArray<string> repro)
+    {
+        var dir = Path.Combine(reports, $"tlc-{check.Line}");
+        Directory.CreateDirectory(dir);
+        File.WriteAllText(Path.Combine(dir, "tlc.out"), output.Printed);
+        if (TlcContainer.Reported(output.Printed) is not var (exitCode, printed))
+            throw new CheckUnreadableException($"tlc {check.Model}: the container's exit was never reported (exit {output.ExitCode}): {Excerpt(output)}");
+        var verdict = TlcOutput.Read(printed, exitCode);
+        return verdict switch
+        {
+            { Fault: { } fault } => throw new CheckUnreadableException($"tlc {check.Model} could not run: {fault}"),
+            { Refused: { } why } => new Case(check.Id, 'F', null, $"TLC refused the spec: {why}", output.Printed, repro),
+            // A config that pins a known defect (an as-built model) passes by finding it, and fails when it no longer does.
+            { Findings.Length: > 0 } when check.Args.Contains(TlcContainer.ExpectViolation) =>
+                new Case(check.Id, 'P', null, $"found as expected: {verdict.Findings[0].Split(", shortest trace")[0]}", null, repro),
+            { Findings.Length: > 0 } => new Case(check.Id, 'F', null, string.Join("; ", verdict.Findings), printed, repro),
+            _ when check.Args.Contains(TlcContainer.ExpectViolation) =>
+                new Case(check.Id, 'F', null, $"{TlcContainer.ExpectViolation}: TLC found no violation ({verdict.Summary}); the defect this config pins is gone, or the config no longer reaches it", null, repro),
+            _ => new Case(check.Id, 'P', null, verdict.Summary, null, repro),
+        };
+    }
+
+    private static Case Whole(string id, ModelCheck check, JsonElement json, int exitCode, ImmutableArray<string> repro)
+    {
+        if (exitCode == 0 && json.TryGetProperty("ok", out var ok) && ok.GetBoolean()) return new Case(id, 'P', null, null, null, repro);
+        var problems = new List<string>();
+        if (json.TryGetProperty("violations", out var violations) && violations.ValueKind == JsonValueKind.Array)
+            foreach (var v in violations.EnumerateArray())
+                problems.Add($"{Str(v, "kind")} {Str(v, "rule")}{(Str(v, "instance") is { } i ? $" ({i})" : "")}: {string.Join(" → ", v.TryGetProperty("path", out var p) ? p.EnumerateArray().Select(x => x.GetString()) : [])}");
+        if (json.TryGetProperty("findings", out var findings) && findings.ValueKind == JsonValueKind.Array)
+            foreach (var f in findings.EnumerateArray()) problems.Add($"{Str(f, "kind")} {Str(f, "rule")}");
+        if (json.TryGetProperty("truncated", out var t) && t.ValueKind == JsonValueKind.True) problems.Add("the exploration was truncated");
+        if (json.TryGetProperty("completed", out var c) && c.ValueKind == JsonValueKind.False) problems.Add("TLC did not complete");
+        var message = problems.Count == 0 ? $"statewalk {check.Command} exited {exitCode}" : string.Join("; ", problems);
+        return new Case(id, 'F', null, message, json.GetRawText(), repro);
+    }
+
+    private static List<Case> Scenarios(ModelCheck check, JsonElement json, ImmutableArray<string> repro)
+    {
+        var cases = new List<Case>();
+        if (!json.TryGetProperty("scenarios", out var scenarios) || scenarios.ValueKind != JsonValueKind.Array) return cases;
+        foreach (var s in scenarios.EnumerateArray())
+        {
+            var name = Str(s, "name") ?? "?";
+            var id = $"run {check.Model} > {name}";
+            var seconds = s.TryGetProperty("seconds", out var sec) && sec.ValueKind == JsonValueKind.Number ? sec.GetDouble() : (double?)null;
+            switch (Str(s, "outcome"))
+            {
+                case "pass":
+                    cases.Add(new Case(id, 'P', seconds, null, null, repro));
+                    break;
+                case "not_checked":
+                    cases.Add(new Case(id, 'S', seconds, null, null, repro));
+                    break;
+                case "error":
+                    // A driver fault is never a verdict on the product: the scenario did not run, and the rest go on.
+                    cases.Add(new Case(id, 'N', seconds, $"driver fault: {FailureOf(s)}", s.GetRawText(), repro));
+                    break;
+                default:
+                    cases.Add(new Case(id, 'F', seconds, FailureOf(s), s.GetRawText(), repro));
+                    break;
+            }
+        }
+        return cases;
+    }
+
+    /// <summary>
+    /// A failed scenario's message, what differed first so it survives the one-line FAIL: statewalk's kind, each
+    /// mismatch's expected and observed value (else statewalk's own message), the shortest path statewalk confirmed
+    /// (else the path the run took), then where it was noticed.
+    /// <c>state-mismatch: m1 expected Invited, observed Active; path: invite on m1 as olive → remove on m1 as olive →
+    /// restore on m1 as olive (pairs.feature:94: Do restore on m1 as olive)</c>.
+    /// </summary>
+    private static string FailureOf(JsonElement scenario)
+    {
+        if (!scenario.TryGetProperty("failure", out var f) || f.ValueKind != JsonValueKind.Object) return "failed";
+        var text = new StringBuilder($"{Str(f, "kind")}: ");
+        if (f.TryGetProperty("mismatches", out var mismatches) && mismatches.ValueKind == JsonValueKind.Array && mismatches.GetArrayLength() > 0)
+            text.AppendJoin(", ", mismatches.EnumerateArray()
+                .Select(m => $"{Str(m, "instance")} expected {Str(m, "expected")}, observed {Str(m, "observed")}"));
+        else
+            text.Append(Str(f, "message"));
+        foreach (var name in (string[])["shortestPath", "path"])
+        {
+            if (!f.TryGetProperty(name, out var path) || path.ValueKind != JsonValueKind.Array || path.GetArrayLength() == 0) continue;
+            text.Append("; path: ").AppendJoin(" → ", path.EnumerateArray().Select(step => step.GetString()));
+            break;
+        }
+        if (Str(f, "at") is { } at) text.Append($" ({at})");
+        // The table statewalk printed, one row per instance that differed, so a reader need not run it again.
+        if (f.TryGetProperty("mismatches", out var rows) && rows.ValueKind == JsonValueKind.Array && rows.GetArrayLength() > 0)
+        {
+            text.Append("\n  instance | expected | observed");
+            foreach (var m in rows.EnumerateArray()) text.Append($"\n  {Str(m, "instance")} | {Str(m, "expected")} | {Str(m, "observed")}");
+        }
+        return text.ToString();
+    }
+
+    private static JsonElement? LastJson(string stdout)
+    {
+        foreach (var line in stdout.Split('\n').Select(l => l.Trim()).Reverse())
+        {
+            if (!line.StartsWith('{')) continue;
+            try
+            {
+                using var doc = JsonDocument.Parse(line);
+                return doc.RootElement.Clone();
+            }
+            catch (JsonException)
+            {
+            }
+        }
+        // A pretty-printed object (kw's): parse from the last line that opens one, then the ones before it.
+        var lines = stdout.Split('\n');
+        for (var i = lines.Length - 1; i >= 0; i--)
+        {
+            if (!lines[i].TrimStart().StartsWith('{')) continue;
+            try
+            {
+                using var whole = JsonDocument.Parse(string.Join('\n', lines[i..]));
+                return whole.RootElement.Clone();
+            }
+            catch (JsonException)
+            {
+            }
+        }
+        return null;
+    }
+
+    private static string? ErrorOf(JsonElement? json) =>
+        json is { } j && Str(j, "message") is { } m
+            ? m + (j.TryGetProperty("problems", out var p) && p.ValueKind == JsonValueKind.Array ? ": " + string.Join("; ", p.EnumerateArray().Select(x => x.GetString())) : "")
+            : null;
+
+    private static string Excerpt(ProcessOutput output) => output.Printed.Length <= 600 ? output.Printed : "…" + output.Printed[^600..];
+
+    private static string? Str(JsonElement e, string name) => e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+
+    private static void WriteJunit(string path, List<Case> cases)
+    {
+        var elements = cases.Select(c =>
+        {
+            var e = new XElement("testcase", new XAttribute("name", c.Id));
+            if (c.Seconds is { } s) e.Add(new XAttribute("time", s.ToString("0.###", CultureInfo.InvariantCulture)));
+            if (c.Outcome == 'F') e.Add(new XElement("failure", new XAttribute("message", c.Message ?? "failed"), c.Output ?? ""));
+            else if (c.Outcome == 'S') e.Add(new XElement("skipped"));
+            else if (c.Outcome == 'N') e.Add(new XElement("skipped", new XAttribute("message", $"not run: {c.Message}")));
+            return e;
+        }).ToArray();
+        new XDocument(new XElement("testsuites", new XElement("testsuite", new XAttribute("name", "models"), new XAttribute("tests", elements.Length), elements))).Save(path);
+    }
+}

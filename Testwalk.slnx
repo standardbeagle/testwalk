@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Testwalk.Core/Testwalk.Core.csproj" />
+    <Project Path="src/Testwalk/Testwalk.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Testwalk.Tests/Testwalk.Tests.csproj" />
+  </Folder>
+</Solution>

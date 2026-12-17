@@ -1,0 +1,54 @@
+; The kw starter kit: purchase orders a customer drafts and a manager decides. The enum's transition table is the
+; lifecycle; the claims are the rules kw verify proves with TLC over every reachable state of a bounded app.
+
+(entity Order
+  (fields
+    (id Id :pk)
+    (title String)
+    (status OrderStatus :default Draft)
+    (requestId String :optional)))
+
+(enum OrderStatus
+  Draft Submitted Approved Rejected Cancelled
+  (transitions
+    (Draft -> Submitted Cancelled)
+    (Submitted -> Approved Rejected)
+    (Rejected -> Draft Cancelled)
+    (Approved -> ())
+    (Cancelled -> ())))
+
+(op draftOrder
+  :on Order
+  :reads ()
+  :writes (title status requestId)
+  :idempotency-key requestId)
+
+(op submitOrder
+  :on Order
+  :reads (status)
+  :writes (status requestId)
+  :idempotency-key requestId)
+
+(op approveOrder
+  :on Order
+  :reads (status)
+  :writes (status requestId)
+  :idempotency-key requestId)
+
+(op rejectOrder
+  :on Order
+  :reads (status)
+  :writes (status requestId)
+  :idempotency-key requestId)
+
+(op cancelOrder
+  :on Order
+  :reads (status)
+  :writes (status requestId)
+  :idempotency-key requestId)
+
+; R3, R5: a decided or cancelled order stays as it is. A step claim: `(old status)` reads it before each write.
+(claim finishedOrdersStayFinished
+  :on Order
+  :assert (or (not (or (eq (old status) Approved) (eq (old status) Cancelled)))
+              (= status (old status))))

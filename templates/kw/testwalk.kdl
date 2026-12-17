@@ -1,0 +1,11 @@
+// The kw starter kit: the app checked on every save and commit, its claims proved by TLC, and at land the diff
+// against the last build's manifest.
+tier "models" {
+  kw "check" "orders.app.kw"
+  kw "verify" "orders.app.kw" "--bound" "Order=2"
+}
+
+tier "land" {
+  named-only
+  kw "diff" "orders.app.kw" "--against" "gen/runtime/manifest.json" "--fail-on" "destructive-gated"
+}

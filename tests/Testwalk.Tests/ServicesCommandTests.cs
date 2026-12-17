@@ -1,0 +1,225 @@
+using System.Runtime.Versioning;
+using Testwalk.Reports;
+using Testwalk.Runs;
+using Testwalk.Engine;
+
+namespace Testwalk.Tests;
+
+/// <summary>
+/// <c>worktrack test services up | status</c> against a throwaway Postgres of this class's own,
+/// which the fixture made with <c>up</c> itself (a Postgres is up in seconds): what the container
+/// and the file are, and that running <c>up</c> again changes neither. Keycloak's creation, about a
+/// minute, is the smoke tier's (<c>KeycloakServiceSmokeTests</c>).
+/// </summary>
+[Trait("Tier", "Integration")]
+[Trait("Service", "postgres")]
+public sealed class ServicesCommandTests(PostgresServiceFixture services) : IClassFixture<PostgresServiceFixture>
+{
+    private static readonly DockerCli Docker = DockerCli.Find(Environment.GetEnvironmentVariable("PATH"))
+        ?? throw new InvalidOperationException("these tests run docker");
+
+    [Fact]
+    [SupportedOSPlatform("linux")]
+    public void Up_writes_a_private_file_and_never_prints_the_admin_password()
+    {
+        var pg = services.Postgres;
+
+        Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(services.File));
+        Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute, File.GetUnixFileMode(Path.GetDirectoryName(services.File)!));
+        Assert.Equal($"{services.Prefix}pg18", pg.Container);
+        Assert.Equal(64, pg.AdminPassword.Length);
+        Assert.DoesNotContain(pg.AdminPassword, services.Up.Stdout + services.Up.Stderr);
+        Assert.Contains($"{pg.Container}: created", services.Up.Stdout);
+        Assert.Contains("admin login checked", services.Up.Stdout);
+    }
+
+    [Fact]
+    public async Task The_container_binds_loopback_with_caps_and_has_no_restart_policy()
+    {
+        var pg = services.Postgres;
+
+        var shape = (await Docker.RunAsync(["container", "inspect", "-f",
+            "{{.HostConfig.RestartPolicy.Name}} {{.HostConfig.NanoCpus}} {{.HostConfig.Memory}} {{(index (index .HostConfig.PortBindings \"5432/tcp\") 0).HostIp}} {{(index (index .HostConfig.PortBindings \"5432/tcp\") 0).HostPort}}",
+            pg.Container], null, CancellationToken.None)).Trim();
+
+        Assert.Equal($"no 2000000000 2147483648 127.0.0.1 {pg.Port}", shape);
+        var env = await Docker.RunAsync(["container", "inspect", "-f", "{{json .Config.Cmd}}", pg.Container], null, CancellationToken.None);
+        Assert.DoesNotContain(pg.AdminPassword, env);
+    }
+
+    // Throwaway services are the run's that made them, so tman removes them once it is gone, even
+    // when this test process dies before the fixture's end removes them.
+    [Fact]
+    public async Task A_throwaway_container_carries_the_making_tman_run()
+    {
+        var label = await Docker.RunAsync(["container", "inspect", "-f", $"{{{{index .Config.Labels \"{TmanRunLabel.Key}\"}}}}", services.Postgres.Container],
+            null, CancellationToken.None);
+
+        Assert.Equal(Environment.GetEnvironmentVariable("TMAN_RUN_ID") ?? "", label.Trim());
+    }
+
+    [Fact]
+    public async Task Up_again_keeps_the_file_and_the_container()
+    {
+        var file = await File.ReadAllBytesAsync(services.File);
+        var id = await Docker.RunAsync(["container", "inspect", "-f", "{{.Id}}", services.Postgres.Container], null, CancellationToken.None);
+
+        var again = await services.RunServices("up");
+
+        Assert.True(again.Exit == 0, again.ToString());
+        Assert.Contains($"{services.Postgres.Container}: kept", again.Stdout);
+        Assert.Equal(file, await File.ReadAllBytesAsync(services.File));
+        Assert.Equal(id, await Docker.RunAsync(["container", "inspect", "-f", "{{.Id}}", services.Postgres.Container], null, CancellationToken.None));
+    }
+
+    // A cap raised in a later build reaches a container `up` keeps, in place: a Keycloak was OOM-killed under
+    // the 2 GB cap it was made with long before.
+    [Fact]
+    public async Task Up_again_gives_a_kept_container_this_build_s_caps_without_restarting_it()
+    {
+        await Docker.RunAsync(["update", "--memory", "1g", "--memory-swap", "2g", services.Postgres.Container], null, CancellationToken.None);
+        var started = await Docker.RunAsync(["container", "inspect", "-f", "{{.State.StartedAt}}", services.Postgres.Container], null, CancellationToken.None);
+
+        var again = await services.RunServices("up");
+
+        Assert.True(again.Exit == 0, again.ToString());
+        Assert.Equal("2147483648", (await Docker.RunAsync(["container", "inspect", "-f", "{{.HostConfig.Memory}}", services.Postgres.Container], null, CancellationToken.None)).Trim());
+        Assert.Equal(started, await Docker.RunAsync(["container", "inspect", "-f", "{{.State.StartedAt}}", services.Postgres.Container], null, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task Up_starts_a_stopped_container_rather_than_making_another()
+    {
+        await Docker.RunAsync(["stop", services.Postgres.Container], null, CancellationToken.None);
+
+        var stopped = await services.RunServices("status");
+        var up = await services.RunServices("up");
+        var status = await services.RunServices("status");
+
+        Assert.Equal(CheckExitCodes.Missing, stopped.Exit);
+        Assert.Contains("exited", stopped.Stdout);
+        Assert.True(up.Exit == 0, up.ToString());
+        Assert.Contains("kept", up.Stdout);
+        Assert.True(status.Exit == 0, status.ToString());
+    }
+
+    [Fact]
+    public async Task Up_again_takes_the_restart_policy_off_a_kept_container()
+    {
+        await Docker.RunAsync(["update", "--restart", "unless-stopped", services.Postgres.Container], null, CancellationToken.None);
+
+        var again = await services.RunServices("up");
+
+        Assert.True(again.Exit == 0, again.ToString());
+        Assert.Equal("no", (await Docker.RunAsync(["container", "inspect", "-f", "{{.HostConfig.RestartPolicy.Name}}", services.Postgres.Container],
+            null, CancellationToken.None)).Trim());
+    }
+
+    // A host may stop a shared service nobody used for 30 minutes; the next run that needs it starts it.
+    [Fact]
+    public async Task Start_stopped_starts_a_stopped_container_in_place_and_waits_until_it_is_healthy()
+    {
+        var id = await Docker.RunAsync(["container", "inspect", "-f", "{{.Id}}", services.Postgres.Container], null, CancellationToken.None);
+        await Docker.RunAsync(["stop", services.Postgres.Container], null, CancellationToken.None);
+        using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(3));
+
+        var (started, absent) = await ServicesCommand.StartStoppedAsync(Docker, [services.Postgres], deadline.Token);
+        var again = await ServicesCommand.StartStoppedAsync(Docker, [services.Postgres], deadline.Token);
+
+        Assert.Equal(services.Postgres.Container, Assert.Single(started));
+        Assert.Empty(absent);
+        Assert.Empty(again.Started);
+        Assert.Equal("healthy", (await Docker.InspectAsync(services.Postgres.Container, deadline.Token))!.Value.Health);
+        Assert.Equal(id, await Docker.RunAsync(["container", "inspect", "-f", "{{.Id}}", services.Postgres.Container], null, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task Start_stopped_makes_nothing_for_a_container_docker_does_not_have()
+    {
+        var gone = services.Postgres with { Container = $"wtt-absent-{Guid.NewGuid():N}" };
+
+        var (started, absent) = await ServicesCommand.StartStoppedAsync(Docker, [gone], CancellationToken.None);
+
+        Assert.Empty(started);
+        Assert.Equal(gone.Container, Assert.Single(absent));
+        Assert.Null(await Docker.InspectAsync(gone.Container, CancellationToken.None));
+    }
+
+    // Before the builds, so a run on a host whose service was stopped as idle does not fail its tiers on a refused connection.
+    [Fact]
+    public async Task Worktrack_test_starts_a_stopped_service_its_tiers_need_before_the_builds()
+    {
+        await Docker.RunAsync(["stop", services.Postgres.Container], null, CancellationToken.None);
+        using var ground = RunnerGround.Create(
+            "build \"sh\" \"-c\" \"docker container inspect -f '{{.State.Health.Status}}' " + services.Postgres.Container + " > health-at-build.txt\"\n" +
+            "postgres \"18\" {\n  migrate \"m\"\n  schema \"s\"\n  app-role \"app\"\n}\n" + RunnerGround.Tier("unit", "  needs \"postgres\"\n"));
+        HostServicesFile.Write(HostServicesFile.PathUnder(ground.Home), [services.Postgres]);
+
+        var output = await HostServicesFixture.Run(ground);
+
+        Assert.Contains($"started {services.Postgres.Container}, which was stopped; it is healthy", output.Stderr);
+        Assert.Equal("healthy", ground.Read("health-at-build.txt").Trim());
+    }
+
+    [Fact]
+    public async Task Status_names_each_service_s_container_port_and_health_only()
+    {
+        var status = await services.RunServices("status");
+
+        Assert.True(status.Exit == 0, status.ToString());
+        Assert.Equal($"{services.Postgres.Container}  postgres 18  127.0.0.1:{services.Postgres.Port}  healthy", status.Stdout.Trim());
+        Assert.DoesNotContain(services.Postgres.AdminPassword, status.Stdout + status.Stderr);
+    }
+
+    [Fact]
+    public async Task Status_on_a_host_with_no_services_is_missing_naming_up()
+    {
+        using var ground = RunnerGround.Create(RunnerGround.Tier("unit"));
+
+        var status = await ground.Run("services", "status");
+
+        Assert.Equal(CheckExitCodes.Missing, status.Exit);
+        Assert.Contains("run `testwalk services up`", status.Stderr);
+    }
+
+    // A container made outside the file holds an admin password nobody kept.
+    [Fact]
+    public async Task Up_refuses_a_container_the_file_does_not_name()
+    {
+        using var ground = RunnerGround.Create(RunnerGround.Tier("unit"));
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var (stdout, stderr) = (new StringWriter(), new StringWriter());
+
+        // An empty HOME, the fixture's prefix: its pg18 exists, and this HOME's file names nothing.
+        var exit = await ServicesCommand.RunAsync(["up"],
+            name => name == ServicesCommand.PrefixVariable ? services.Prefix : Environment.GetEnvironmentVariable(name),
+            services.UpDirectory, ground.Home, stdout, stderr, deadline.Token);
+
+        Assert.Equal(CheckExitCodes.Unreadable, exit);
+        Assert.Contains($"{services.Postgres.Container} exists but", stderr.ToString());
+        Assert.False(File.Exists(HostServicesFile.PathUnder(ground.Home)), "up wrote a file for a container it did not make");
+    }
+}
+
+/// <summary><c>services up</c> against another one in progress, which needs no docker: it is refused before docker is looked for.</summary>
+[Trait("Tier", "Unit")]
+public sealed class ServicesUpLockTests
+{
+    // Two at once would each pick a port and a password and write the file, and the container one
+    // of them made would not have the password the file kept.
+    [Fact]
+    public async Task Up_while_another_up_holds_the_services_file_is_refused()
+    {
+        using var ground = RunnerGround.Create(RunnerGround.Tier("unit"));
+        var file = HostServicesFile.PathUnder(ground.Home);
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        using var other = new FileStream(file + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        var (stdout, stderr) = (new StringWriter(), new StringWriter());
+
+        var exit = await ServicesCommand.RunAsync(["up"], name => name == "PATH" ? "" : null, ground.Root, ground.Home, stdout, stderr, CancellationToken.None);
+
+        Assert.Equal(CheckExitCodes.Unreadable, exit);
+        Assert.Contains("another `testwalk services up` is running on this host", stderr.ToString());
+        Assert.False(File.Exists(file));
+    }
+}

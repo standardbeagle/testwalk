@@ -1,0 +1,118 @@
+using System.Diagnostics;
+using Testwalk.Reports;
+using Testwalk.Runs;
+using Testwalk.Engine;
+
+namespace Testwalk.Tests;
+
+/// <summary>The reap of ledgers, in this process: what a reap keeps, and what it never touches.</summary>
+[Trait("Tier", "Integration")]
+public sealed class TestLedgerTests
+{
+    // A resource a later build records is not torn down by a build that cannot name it.
+    [Fact]
+    public async Task A_ledger_naming_a_kind_this_build_does_not_know_is_kept_and_named()
+    {
+        using var ground = RunnerGround.Create(RunnerGround.Tier("unit"));
+        Directory.CreateDirectory(ground.Ledgers);
+        var ledger = Path.Combine(ground.Ledgers, "01future.json");
+        File.WriteAllText(ledger, """{"run":"01future","runner":{"pid":1,"startTime":0},"repo":"/r","resources":[{"kind":"bucket","name":"wtt_x"}]}""");
+
+        var reap = await ground.Run("reap");
+
+        Assert.Equal(CheckExitCodes.Unreadable, reap.Exit);
+        Assert.Contains($"kept {ledger}: the ledger is not one this build reads", reap.Stderr);
+        Assert.True(File.Exists(ledger));
+    }
+
+    // A dead run's database on a service the host's file no longer names cannot be dropped: the
+    // ledger is kept, naming it, rather than deleted as if it were gone.
+    [Fact]
+    public async Task A_dead_run_s_database_on_an_unknown_service_is_kept_and_named()
+    {
+        using var ground = RunnerGround.Create(RunnerGround.Tier("unit"));
+        Directory.CreateDirectory(ground.Ledgers);
+        var ledger = Path.Combine(ground.Ledgers, "01gone.json");
+        File.WriteAllText(ledger, """{"run":"01gone","runner":{"pid":1,"startTime":0},"repo":"/r","resources":[{"kind":"database","name":"wtt_01gone","port":1}]}""");
+
+        var reap = await ground.Run("reap");
+
+        Assert.Equal(CheckExitCodes.Unreadable, reap.Exit);
+        Assert.Contains("database wtt_01gone on 127.0.0.1:1 (this host's services file names no postgres on that port", reap.Stderr);
+        Assert.True(File.Exists(ledger));
+    }
+
+    // A reap never touches a run in progress: its runner is this process.
+    [Fact]
+    public async Task A_live_runner_s_ledger_is_left_alone()
+    {
+        using var ground = RunnerGround.Create(RunnerGround.Tier("unit"));
+        var made = Path.Combine(ground.Root, "made");
+        var live = Testwalk.Engine.RunLedger.Open(ground.Ledgers, "01live", ground.Repo);
+        live.Add(new Testwalk.Engine.LedgerDirectory(made));
+        Directory.CreateDirectory(made);
+
+        var reap = await ground.Run("reap");
+
+        Assert.True(reap.Exit == 0, reap.ToString());
+        Assert.Equal("", reap.Stderr);
+        Assert.True(Directory.Exists(made));
+        Assert.Single(Directory.GetFiles(ground.Ledgers));
+    }
+
+    // A recorded leader's pid, once free, can be the id of a stranger's group: a daemon's session
+    // whose leader forked and exited. A reap of a dead run must not kill that group.
+    [Fact]
+    public async Task A_reap_never_kills_a_stranger_s_group_led_once_by_a_recorded_pid()
+    {
+        // setsid makes sh the leader of a new group; sh leaves sleep in it and exits.
+        using var shell = Process.Start(new ProcessStartInfo("setsid", ["sh", "-c", "sleep 30 >/dev/null 2>&1 & echo $!"]) { RedirectStandardOutput = true })!;
+        var stranger = int.Parse((await shell.StandardOutput.ReadToEndAsync()).Trim(), System.Globalization.CultureInfo.InvariantCulture);
+        await shell.WaitForExitAsync();
+        try
+        {
+            Assert.Equal(shell.Id, ProcFs.Stat(stranger)!.ProcessGroup);
+            var self = ProcFs.Stat(Environment.ProcessId)!;
+            // A dead runner that once had the leader's pid: started before it, at another start time.
+            var record = new LedgerRecord("01stranger", new LedgerRunner(1, self.StartTime), "/r", [new LedgerProcess(shell.Id, StartTime: self.StartTime)]);
+
+            var survivors = await LedgerTeardown.TearDownAsync(record, []);
+
+            Assert.True(ProcFs.Stat(stranger) is { HasEnded: false } && !ProcFs.KillPending(stranger), "the reap killed a group the run never made");
+            // Nor can it tell that group is not the run's: it keeps the ledger, naming the group.
+            Assert.Contains(survivors, s => s.What.StartsWith($"process group {shell.Id} ", StringComparison.Ordinal));
+        }
+        finally
+        {
+            ProcFs.Signal(stranger, ProcFs.SigKill);
+        }
+    }
+
+    // A test may start a process with an environment of its own, dropping the run's mark; it is
+    // still in the run's group, which a member that does carry the mark proves the run's.
+    [Fact]
+    public async Task A_reap_kills_a_dead_run_s_group_member_that_lost_the_run_s_mark()
+    {
+        var start = new ProcessStartInfo("setsid", ["sh", "-c",
+            $"sleep 1000 >/dev/null 2>&1 & echo $!; env -u {RunLedger.RunVariable} sleep 1000 >/dev/null 2>&1 & echo $!"]) { RedirectStandardOutput = true };
+        start.Environment[RunLedger.RunVariable] = "01marked";
+        using var shell = Process.Start(start)!;
+        var members = (await shell.StandardOutput.ReadToEndAsync()).Split('\n', StringSplitOptions.RemoveEmptyEntries)
+            .Select(line => int.Parse(line, System.Globalization.CultureInfo.InvariantCulture)).ToArray();
+        await shell.WaitForExitAsync();
+        try
+        {
+            var self = ProcFs.Stat(Environment.ProcessId)!;
+            var record = new LedgerRecord("01marked", new LedgerRunner(1, self.StartTime), "/r", [new LedgerProcess(shell.Id, StartTime: self.StartTime)]);
+
+            var survivors = await LedgerTeardown.TearDownAsync(record, []);
+
+            Assert.Empty(survivors);
+            Assert.All(members, pid => Assert.True(RunnerGround.Ended(pid), $"the run's process {pid} outlived the reap"));
+        }
+        finally
+        {
+            foreach (var pid in members) ProcFs.Signal(pid, ProcFs.SigKill);
+        }
+    }
+}
