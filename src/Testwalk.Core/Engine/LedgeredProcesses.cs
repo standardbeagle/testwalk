@@ -53,7 +53,7 @@ public sealed class LedgeredProcesses(RunLedger ledger, string setsid, string wo
             // with it, so the output reaches its end and nothing outlives the step that made it.
             Exited: _ => LedgerTeardown.KillGroup(recorded!, ownRun: true));
         var output = await BoundedProcess.RunAsync(workingDirectory, gated, BoundedProcess.DefaultMaxOutputBytes, ct,
-            [CheckCli.InputVariable, Runs.EarlierNames.Of(CheckCli.InputVariable)!, .. InheritedContract()], Runs.EarlierNames.WithEarlier(PlainOutput.Under(variables)), hooks);
+            [CheckCli.InputVariable, Runs.EarlierNames.Of(CheckCli.InputVariable)!, .. InheritedContract()], Runs.EarlierNames.WithEarlier(PlainOutput.Under(variables)).ToImmutableDictionary(), hooks);
         scan.Text($"the output of {label}", output.Stdout + "\n" + output.Stderr);
         return output;
     }
