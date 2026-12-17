@@ -1,0 +1,14 @@
+// The panel hook's unit tests, then its lifetime checked against the model: every order the API can answer in.
+//   testwalk                  every tier
+//   testwalk --tier models    the model only
+build "npm" "install" "--no-audit" "--no-fund"
+
+tier "unit" {
+  driver "vitest" "."
+}
+
+tier "models" {
+  statewalk "check" "models/use-customer.kdl"
+  statewalk "gen" "models/use-customer.kdl" "--out" "out/features"   // every step and pair of steps, as scenarios
+  statewalk "run" "models/use-customer.kdl" "out/features/transitions.feature" "out/features/pairs.feature" "--driver" "node test/statewalk-react-hooks/cli/statewalk-react-driver.mjs models/use-customer.model.test.ts --config vitest.models.config.ts"
+}

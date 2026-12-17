@@ -1,0 +1,75 @@
+---
+title: 'A pending save lands on the wrong note (React router)'
+description: A notes editor's debounced autosave reads the note id from a ref when it fires, so a save typed in one note lands in the note opened a moment later. Four unit tests pass; a model across the route change finds it.
+---
+
+import ModelDiagram from '../../../components/ModelDiagram.astro';
+
+The sample is [`samples/notes-autosave`](https://github.com/standardbeagle/testwalk/tree/main/samples/notes-autosave):
+a React hook under [@standardbeagle/virtual-router](https://github.com/standardbeagle/beagle-core/tree/main/virtual-router),
+its Vitest unit tests, and an adapter built on statewalk's React-hooks driver kit and its router harness.
+
+## The app
+
+The editor lives at `/notes/:id`. `useNoteEditor` reads the id from the path, loads the note, and saves the draft
+one second after the last keystroke. The delayed save reads the open note's id from a ref, kept up to date on every
+render so the timer "never reads an old one":
+
+```ts
+timer.current = setTimeout(() => {
+  setStatus('saving');
+  api.save(idRef.current, text).then(() => setStatus('saved'));
+}, SAVE_DELAY_MS);
+```
+
+## What goes wrong
+
+Type "groceries, milk" into note a and open note b within the second. The timer fires on b's page: `text` is what
+was typed into a, and `idRef.current` is `b`. Note b's text is replaced with a's, and a keeps its old text. The
+screen says "saved". The four unit tests pass, and none of them changes the route while a save is waiting.
+
+## The model
+
+The editor across one route change: open on a, type, open b, and the second passing as a clock step. The server's
+two notes are data on the model, so every step checks both.
+
+<ModelDiagram src="notes-autosave/models/note-editor.mmd" alt="The editor model: None, OnA, OnADirty after an edit, OnB or OnBPendingA after opening b, and the autosave clock step back to OnA or on to OnB." caption="models/note-editor.mmd, as statewalk check draws it from models/note-editor.kdl. OnBPendingA looks like OnB on screen; a's save is still waiting." />
+
+## The adapter
+
+```ts
+router: () => virtualRouter(router, { initial: '/notes/a' }),
+hook: (_props, { setup }) => useNoteEditor(setup.api),
+actions: {
+  edit: ({ result }) => result!.edit('groceries, milk'),
+  open_b: ({ kit }) => kit.router!.navigate('/notes/b'),
+},
+```
+
+The kit's fake timers hold the save until the model's `autosave` step moves the clock one second.
+
+## The run
+
+```sh
+cd testwalk/samples/notes-autosave && testwalk
+```
+
+```
+FAIL models run models/note-editor.kdl > autosave h1: OnBPendingA -> OnB (0.08 s): data-mismatch: h1.aText expected
+  'groceries, milk', observed 'groceries', h1.bText expected 'standup notes', observed 'groceries, milk';
+  path: mount on h1 as writer → edit on h1 as writer → open_b on h1 as writer → autosave on h1 as time
+models  statewalk run models/note-editor.kdl: 11 passed, 2 failed, 0 not checked
+```
+
+## The fix
+
+`edit` closes over the render it came from, so its `id` is the note the text was typed in:
+
+```diff
+-      api.save(idRef.current, text).then(() => setStatus('saved'));
++      api.save(id, text).then(() => setStatus('saved'));
+```
+
+```
+models  statewalk run models/note-editor.kdl: 13 passed, 0 failed, 0 not checked
+```

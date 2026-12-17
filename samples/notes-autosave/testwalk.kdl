@@ -1,0 +1,14 @@
+// The editor hook's unit tests, then its autosave checked against the model across a route change.
+//   testwalk                  every tier
+//   testwalk --tier models    the model only
+build "npm" "install" "--no-audit" "--no-fund"
+
+tier "unit" {
+  driver "vitest" "."
+}
+
+tier "models" {
+  statewalk "check" "models/note-editor.kdl"
+  statewalk "gen" "models/note-editor.kdl" "--out" "out/features"   // every step and pair of steps, as scenarios
+  statewalk "run" "models/note-editor.kdl" "out/features/transitions.feature" "out/features/pairs.feature" "--driver" "node test/statewalk-react-hooks/cli/statewalk-react-driver.mjs models/note-editor.model.test.ts --config vitest.models.config.ts"
+}

@@ -1,0 +1,48 @@
+// The note editor's autosave across a route change. The editor opens on note a; typing makes the draft
+// unsaved, and the save fires one second later. Opening note b before that second is up leaves a's save
+// pending. When it fires, a's text must go to a, and b must keep its own.
+//   statewalk check models/note-editor.kdl
+model "note-editor"
+actor "writer" role="writer"
+actor "time" role="time"
+
+machine "Editor" {
+    state "None" unborn=#true description="the editor is not open"
+    state "OnA" initial=#true observe="on /notes/a, everything saved"
+    state "OnADirty" observe="on /notes/a, typed less than a second ago"
+    state "OnB" terminal=#true observe="on /notes/b, everything saved"
+    // On b, with a's save still waiting for its second. The screen shows b, saved, as OnB does.
+    state "OnBPendingA" observe-as="OnB" description="moved to b while a's save was pending"
+
+    field "draft" type="string" initial="" observe="the text in the editor"
+    field "aText" type="string" initial="groceries" observe="note a as the server holds it"
+    field "bText" type="string" initial="standup notes" observe="note b as the server holds it"
+    instance "h1" initial="None"
+
+    action "mount" creates=#true {
+        move from="None" to="OnA"
+        roles "writer"
+        set "draft" "aText"
+    }
+    action "edit" {
+        move from="OnA" to="OnADirty"
+        roles "writer"
+        set "draft" "'groceries, milk'"
+    }
+    action "open_b" {
+        move from="OnA" to="OnB"
+        move from="OnADirty" to="OnBPendingA"
+        roles "writer"
+        set "draft" "bText"
+    }
+    // The second after the last keystroke passes, and the pending save goes out and lands.
+    action "autosave" environment=#true {
+        move from="OnADirty" to="OnA"
+        move from="OnBPendingA" to="OnB"
+        roles "time"
+        clock by="PT1S"
+        set "aText" "'groceries, milk'"
+    }
+
+    invariant "b-keeps-its-text" "bText == 'standup notes'"
+}
