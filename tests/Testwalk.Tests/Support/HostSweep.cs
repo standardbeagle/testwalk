@@ -24,7 +24,7 @@ namespace Testwalk.Tests;
 /// </summary>
 public static class HostSweep
 {
-    public const string MarkVariable = "WORKTRACK_TEST_HOST";
+    public const string MarkVariable = "TESTWALK_TEST_HOST";
 
     // ProcessTree's mark, which a v2 step's cancel kills by; Engine keeps the type internal, and
     // HostSweepTests inherits it by that name, so the two cannot drift apart unseen.

@@ -10,8 +10,8 @@ namespace Testwalk.Tests;
 [Trait("Tier", "Integration")]
 public sealed class TestAdaptersTests
 {
-    private const string DotnetDirectory = "tests/Worktrack.Testing";
-    private static readonly string[] DotnetFiles = ["AppClient.cs", "ClientCookies.cs", "Oidc.cs", "RouteTimer.cs", "TestServices.cs", "Worktrack.Testing.csproj"];
+    private const string DotnetDirectory = "tests/Testwalk.Testing";
+    private static readonly string[] DotnetFiles = ["AppClient.cs", "ClientCookies.cs", "Oidc.cs", "RouteTimer.cs", "TestServices.cs", "Testwalk.Testing.csproj"];
 
     private static RunnerGround Ground()
     {
@@ -33,11 +33,11 @@ public sealed class TestAdaptersTests
         foreach (var file in DotnetFiles)
         {
             var text = ground.Read($"{DotnetDirectory}/{file}");
-            Assert.Contains($"Worktrack.Testing {TestAdapters.Version} sha256:", text.Split('\n')[0]);
+            Assert.Contains($"Testwalk.Testing {TestAdapters.Version} sha256:", text.Split('\n')[0]);
             Assert.DoesNotContain("{{", text.Split('\n')[0]);
             Assert.Contains($"wrote {DotnetDirectory}/{file}", init.Stderr);
         }
-        Assert.Contains("<PackageReference Include=\"xunit.v3.extensibility.core\" Version=\"1.0.0\" />", ground.Read($"{DotnetDirectory}/Worktrack.Testing.csproj"));
+        Assert.Contains("<PackageReference Include=\"xunit.v3.extensibility.core\" Version=\"1.0.0\" />", ground.Read($"{DotnetDirectory}/Testwalk.Testing.csproj"));
         Assert.Equal(0, (await ground.Run()).Exit);
     }
 
@@ -51,7 +51,7 @@ public sealed class TestAdaptersTests
         Assert.Equal(0, (await ground.Run("init", "ts")).Exit);
 
         Assert.Contains($"\"{RouteRecords.QueryCountsHeader}\"", ground.Read($"{DotnetDirectory}/RouteTimer.cs"));
-        Assert.Contains($"'{RouteRecords.QueryCountsHeader}'", ground.Read("tests/worktrack-testing/index.ts"));
+        Assert.Contains($"'{RouteRecords.QueryCountsHeader}'", ground.Read("tests/testwalk-testing/index.ts"));
     }
 
     // A redeploy changes the version's +sha and nothing else, so it must stale nothing.
@@ -60,7 +60,7 @@ public sealed class TestAdaptersTests
     {
         using var ground = Ground();
         Assert.Equal(0, (await ground.Run("init", "ts")).Exit);
-        const string index = "tests/worktrack-testing/index.ts";
+        const string index = "tests/testwalk-testing/index.ts";
         ground.Write(index, ground.Read(index).Replace(TestAdapters.Version, "0.9.0+old", StringComparison.Ordinal));
 
         var run = await ground.Run();
@@ -74,7 +74,7 @@ public sealed class TestAdaptersTests
     {
         using var ground = Ground();
         Assert.Equal(0, (await ground.Run("init", "ts")).Exit);
-        const string index = "tests/worktrack-testing/index.ts";
+        const string index = "tests/testwalk-testing/index.ts";
         var written = ground.Read(index);
         var split = written.IndexOf('\n', StringComparison.Ordinal) + 1;
         var rest = written[split..] + "// an older adapter's line\n";
@@ -85,7 +85,7 @@ public sealed class TestAdaptersTests
         var run = await ground.Run();
 
         Assert.Equal(CheckExitCodes.Usage, run.Exit);
-        Assert.Contains($"the adapter in tests/worktrack-testing is not this runner's ({TestAdapters.Version}): {index} (from 0.9.0+old); run `testwalk init ts` to refresh it", run.Stderr);
+        Assert.Contains($"the adapter in tests/testwalk-testing is not this runner's ({TestAdapters.Version}): {index} (from 0.9.0+old); run `testwalk init ts` to refresh it", run.Stderr);
         Assert.False(ground.Exists("argv-unit.txt"), "a tier ran beside a stale adapter");
 
         var refresh = await ground.Run("init", "ts");
@@ -134,7 +134,7 @@ public sealed class TestAdaptersTests
         var init = await ground.Run("init", "dotnet");
 
         Assert.True(init.Exit == 0, init.ToString());
-        Assert.Contains("<PackageReference Include=\"xunit.v3.extensibility.core\" />", ground.Read($"{DotnetDirectory}/Worktrack.Testing.csproj"));
+        Assert.Contains("<PackageReference Include=\"xunit.v3.extensibility.core\" />", ground.Read($"{DotnetDirectory}/Testwalk.Testing.csproj"));
         Assert.Contains("    <PackageVersion Include=\"xunit.v3\" Version=\"3.1.0\" />\n    <PackageVersion Include=\"xunit.v3.extensibility.core\" Version=\"3.1.0\" />\n    <PackageVersion Include=\"Npgsql\"",
             ground.Read("Directory.Packages.props"));
         Assert.Contains("added xunit.v3.extensibility.core to Directory.Packages.props", init.Stderr);

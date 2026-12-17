@@ -103,7 +103,7 @@ public static class CheckExitCodes
         new(Vacuous, "vacuous: nothing was judged, such as no commit carrying the task's trailer; never a pass"),
         new(Missing, "missing: a tool the check needs is not installed on this host"),
         new(HostBusy, "host busy: slow under a measured load; retried when the host is quieter"),
-        new(ReportUnreadable, "report unreadable: a test run exited 0 but its reports did not read; worktrack's, never the change's, and never a pass"),
+        new(ReportUnreadable, "report unreadable: a test run exited 0 but its reports did not read; the runner's, never the change's, and never a pass"),
         new(124, "tman stopped a command the check ran: timeout"),
         new(125, "tman stopped a command the check ran: stall"),
         new(126, "tman stopped a command the check ran: resource cull"),

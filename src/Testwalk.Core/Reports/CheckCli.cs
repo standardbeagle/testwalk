@@ -7,14 +7,14 @@ namespace Testwalk.Reports;
 
 /// <summary>
 /// The result JSON every run prints on stdout: one line naming its check and result, the shape
-/// <c>worktrack check</c> and <c>worktrack test</c> print, so a reader of either reads this one too.
+/// <c>worktrack check</c> and <c>testwalk</c> print, so a reader of either reads this one too.
 /// </summary>
 public static class CheckCli
 {
     /// <summary>The variable a run's input file is named in; a tier's process never inherits it.</summary>
-    public const string InputVariable = "WORKTRACK_INPUT";
+    public const string InputVariable = "TESTWALK_INPUT";
 
-    public const string RepoVariable = "WORKTRACK_REPO";
+    public const string RepoVariable = "TESTWALK_REPO";
 
     /// <summary>The exit of a run stopped before it finished: 128 + SIGTERM, as a process the signal ended exits.</summary>
     public const int StoppedExit = 143;

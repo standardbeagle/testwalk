@@ -39,7 +39,7 @@ the run: in its own process group, named in the ledger before it starts, with th
 
 ```json
 {"id":1,"op":"hello","protocol":1,"root":"/abs/repo","args":["./..."]}
-{"id":1,"op":"hello","driver":"go","version":"0.2.2","protocol":1,"capabilities":["list","run","graph"]}
+{"id":1,"op":"hello","driver":"go","version":"0.2.3","protocol":1,"capabilities":["list","run","graph"]}
 ```
 
 `args` are the built-in driver's arguments from the tier (empty for `driver-command`, whose arguments are its

@@ -13,6 +13,9 @@
     <Compile Remove="Engine/Adapters/**" />
     <EmbeddedResource Include="Engine/Adapters/dotnet/*" LogicalName="Testwalk.Engine.Adapters/dotnet/%(Filename)%(Extension)" />
     <EmbeddedResource Include="Engine/Adapters/ts/*" LogicalName="Testwalk.Engine.Adapters/ts/%(Filename)%(Extension)" />
+    <!-- The adapters as an earlier testwalk wrote them, under their first names: a copy of one stays current. -->
+    <EmbeddedResource Include="Engine/Adapters/legacy-dotnet/*" LogicalName="Testwalk.Engine.Adapters/legacy-dotnet/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Engine/Adapters/legacy-ts/*" LogicalName="Testwalk.Engine.Adapters/legacy-ts/%(Filename)%(Extension)" />
     <!-- The live reporters the JavaScript drivers write beside a run's reports. -->
     <EmbeddedResource Include="Drivers/Builtin/Reporters/*" LogicalName="Testwalk.Drivers.Reporters/%(Filename)%(Extension)" />
   </ItemGroup>
