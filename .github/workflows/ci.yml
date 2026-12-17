@@ -18,7 +18,7 @@ jobs:
     # A fork's pull request runs on a GitHub-hosted runner; everything else on the project's self-hosted
     # runners. See "CI runners" in CONTRIBUTING.md: the runners' job-started hook is what keeps a fork off
     # them, since a pull request can edit this file.
-    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && 'ubuntu-latest' || fromJSON('["self-hosted", "Linux", "X64", "build3"]') }}
+    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && 'ubuntu-latest' || fromJSON('["self-hosted", "Linux", "X64"]') }}
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
@@ -60,7 +60,8 @@ jobs:
 
   kits:
     # Every starter kit under templates/ runs whole through the testwalk this change builds.
-    runs-on: [self-hosted, Linux, X64, build3]
+    # kw is installed only on build3's runners; every other kit runs on whichever org runner is free.
+    runs-on: ${{ matrix.kit == 'kw' && fromJSON('["self-hosted", "Linux", "X64", "buildhost3"]') || fromJSON('["self-hosted", "Linux", "X64"]') }}
     timeout-minutes: 40
     strategy:
       fail-fast: false
