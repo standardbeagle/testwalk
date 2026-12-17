@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <!-- Seams.At compiles to nothing unless the build is -c Seams, and the package stays out of the output. -->
+    <PackageReference Include="Statewalk.Seams" Version="$(StatewalkVersion)" PrivateAssets="all" />
+  </ItemGroup>
+</Project>

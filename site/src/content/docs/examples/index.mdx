@@ -18,4 +18,5 @@ explores every state of a TLA+ spec.
 |---|---|---|---|
 | [members](/testwalk/start/tutorial/) | Python, HTTP | restoring a member who never signed in makes them active | 246 scenarios: 18 transitions, 192 pairs, 36 refusal |
 | [jobqueue](/testwalk/examples/jobqueue/) | Go | a worker whose lease ran out acks the job another worker now holds | 34 scenarios: 8 transitions, 14 pairs, 12 refusal; a test clock |
+| [cancel-race](/testwalk/examples/cancel-race/) | .NET, pause points | a cancel and a completion overlap, and the second write replaces the first | 24 scenarios: 6 transitions, 8 pairs, 10 refusal, each forced through the real code; TLC on the model: 10 distinct states |
 | [checkout-retry](/testwalk/examples/checkout-retry/) | TLA+ | a retry that overlaps the first request charges the card twice | TLC alone: 37 distinct states with the fix |

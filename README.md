@@ -111,6 +111,7 @@ Each ships with the bug, so the first run fails, and its README gives the one-li
 | sample | stack | what goes wrong |
 |---|---|---|
 | [`samples/jobqueue`](samples/jobqueue) | Go | a worker whose lease ran out acks a job another worker now holds |
+| [`samples/cancel-race`](samples/cancel-race) | .NET, pause points | a cancel and a completion overlap, and the second write replaces the first |
 | [`samples/checkout-retry`](samples/checkout-retry) | TLA+, TLC only | a retry that overlaps the first request charges the card twice |
 
 The [examples section](https://dev.standardbeagle.com/testwalk/examples/) of the docs walks through each one.

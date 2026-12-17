@@ -107,7 +107,8 @@ cd testwalk/samples/members && testwalk                    # fails on purpose, i
 ```
 
 More examples, each with a bug its unit tests pass and the one-line fix: a
-[Go job queue](/testwalk/examples/jobqueue/) that accepts a late ack, and a
+[Go job queue](/testwalk/examples/jobqueue/) that accepts a late ack, a [.NET race](/testwalk/examples/cancel-race/)
+between a cancel and a completion driven through pause points, and a
 [checkout](/testwalk/examples/checkout-retry/) whose retry charges twice, found by TLC alone.
 [All examples](/testwalk/examples/).
 

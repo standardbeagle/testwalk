@@ -57,6 +57,7 @@ export default defineConfig({
 					label: 'Examples',
 					items: [
 						{ label: 'Overview', slug: 'examples' },
+						{ label: 'A cancel and a completion race (.NET)', slug: 'examples/cancel-race' },
 						{ label: 'A late ack in a job queue (Go)', slug: 'examples/jobqueue' },
 						{ label: 'A double charge on retry (TLA+)', slug: 'examples/checkout-retry' },
 					],

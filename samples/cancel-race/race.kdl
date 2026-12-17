@@ -1,0 +1,68 @@
+// A job that a worker is finishing while a person cancels it. Each side reads the job, decides, and writes it back;
+// the store refuses a write whose copy is out of date. Each machine is one side, each action one atomic step:
+// a read of the row, or a write of it.
+//   statewalk check race.kdl
+model "cancel-race"
+
+actor "sys" role="system"
+
+machine "Job" {
+    state "Running" initial=#true observe="running"
+    state "Completed" terminal=#true observe="completed, with its result"
+    state "Cancelled" terminal=#true observe="cancelled"
+    instance "j1"
+}
+
+machine "Worker" {
+    // A worker that never got to write its result (the job was cancelled first) can end here.
+    state "Working" initial=#true terminal=#true observe="has not read the job yet"
+    state "Read" observe="read the job as running; about to write its result"
+    // Read the job as running, and since then the cancel was written. Looks the same as Read from outside.
+    state "Stale" observe-as="Read" description="its copy is out of date: the cancel was written after it read"
+    state "Saved" terminal=#true observe="told it completed the job"
+    state "Lost" terminal=#true observe="told the job was cancelled; its result is dropped"
+    instance "worker"
+
+    action "read" {
+        move from="Working" to="Read"
+        requires "j1 is Running"
+        roles "system"
+        refusal "cancelled" reason="guard"
+    }
+    action "save" {
+        move from="Read" to="Saved" {
+            effect machine="Job" from="Running" to="Completed"
+            effect machine="Canceller" from="Read" to="Stale"
+        }
+        move from="Stale" to="Lost"
+        roles "system"
+    }
+}
+
+machine "Canceller" {
+    state "Idle" initial=#true terminal=#true observe="has not read the job yet"
+    state "Read" observe="read the job as running; about to write the cancel"
+    state "Stale" observe-as="Read" description="its copy is out of date: the result was written after it read"
+    state "Confirmed" terminal=#true observe="told the person the job is cancelled"
+    state "TooLate" terminal=#true observe="told the person the job had already finished"
+    instance "canceller"
+
+    action "read" {
+        move from="Idle" to="Read"
+        requires "j1 is Running"
+        roles "system"
+        refusal "already_finished" reason="guard"
+    }
+    action "save" {
+        move from="Read" to="Confirmed" {
+            effect machine="Job" from="Running" to="Cancelled"
+            effect machine="Worker" from="Read" to="Stale"
+        }
+        move from="Stale" to="TooLate"
+        roles "system"
+    }
+}
+
+// What each side was told is what the job says.
+invariant "a-confirmed-cancel-holds" "canceller is Confirmed => j1 is Cancelled"
+invariant "a-saved-result-holds" "worker is Saved => j1 is Completed"
