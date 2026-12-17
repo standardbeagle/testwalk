@@ -48,9 +48,9 @@ ack    Holding -> Idle                                   j1 Leased -> Done
 expire j1 Leased -> Queued                               every Holding worker -> Lapsed
 ```
 
-`statewalk check` explores the model's 12 reachable states. `statewalk gen` writes a scenario for each of its 8
-transitions, each of its 14 pairs of transitions, and each state with refusals to try; with `--refusals`, the run
-tries every action the model forbids after each step.
+`statewalk check` explores the model's 12 reachable states. `statewalk gen` writes one scenario for each of its 8
+transitions and 14 pairs of transitions, each reached by the shortest route, and 12 refusal scenarios, 34 in all;
+with `--refusals`, the run also tries every action the model forbids after each step.
 
 ## The adapter
 
