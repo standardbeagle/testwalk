@@ -48,7 +48,8 @@ then saved its stale copy and the run ended with 130. It first showed when 4 of 
 model failed once on a busy machine; the race models then pinned down the order of steps that causes it, and four
 unit tests that force that order fail on the code before the fix. The pause points are compiled only into a test
 build: a unit test checks that the ordinary build has none, and CI checks the published binary. The [film](/testwalk/start/tutorial/) shows this race driven
-against tman with and without the fix.
+against tman with and without the fix, and [Finding races with pause points](/testwalk/models/races/) shows how to
+model and drive races like it.
 
 ## BeagleTerm, a terminal and agent fleet manager
 

@@ -46,7 +46,8 @@ on the docs site has the details.
 - **[tman](https://github.com/standardbeagle/tman), a process runner.** A run killed on request sometimes ended
   with exit 130 instead of 75, because a background sweep saved a stale copy of its record.
   [#50](https://github.com/standardbeagle/tman/pull/50) (merged) fixes it and adds race models, driven through real
-  tman processes held at pause points that only a test build compiles. The film shows this race.
+  tman processes held at pause points that only a test build compiles. The film shows this race, and
+  [Finding races with pause points](https://dev.standardbeagle.com/testwalk/models/races/) shows how to do the same.
 - **BeagleTerm's fleet manager.** An open pull request,
   [#411](https://github.com/standardbeagle/beagle-term/pull/411), fixes seven races found by code review. Each fix has a
   model; five of the models are driven through the same kind of pause points, and fail on the unfixed code and pass
