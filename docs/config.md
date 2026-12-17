@@ -979,6 +979,9 @@ and with no product failure the tier is `unreadable`, naming them.
 `tman.run` label. `--select` matches the tests' ids. A models tier takes no `run`, `select`, `driver` or
 `reports` other than `junit`; statewalk must be on PATH.
 
+Race models (each thread or process a machine, each atomic step an action) are driven through the real code with
+pause points: see [Finding races with pause points](races.md).
+
 #### kw nodes
 
 A kw app's statechart is its model. `kw` nodes run kw (`kw` on PATH, or the

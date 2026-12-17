@@ -59,6 +59,7 @@ export default defineConfig({
 					items: [
 						{ label: 'statewalk', slug: 'models/statewalk' },
 						{ label: 'TLC on TLA+', slug: 'models/tlc' },
+						{ label: 'Finding races with pause points', slug: 'models/races' },
 						{ label: 'kw', slug: 'models/kw' },
 					],
 				},
