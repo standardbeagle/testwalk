@@ -1,0 +1,821 @@
+{
+	"diagram": {
+		"states": [
+			"None",
+			"Invited",
+			"Active",
+			"Suspended",
+			"RemovedInvite",
+			"Removed"
+		],
+		"edges": [
+			{
+				"from": "None",
+				"to": "Invited",
+				"action": "invite",
+				"role": "owner",
+				"id": "invite-None-Invited",
+				"d": "M225.5,130.0 Q272.0,130.0 318.6,130.0",
+				"label": {
+					"x": 277,
+					"y": 112
+				}
+			},
+			{
+				"from": "Invited",
+				"to": "Active",
+				"action": "sign_in",
+				"role": "member",
+				"id": "sign_in-Invited-Active",
+				"d": "M555.5,130.0 Q602.0,130.0 648.6,130.0",
+				"label": {
+					"x": 607,
+					"y": 112
+				}
+			},
+			{
+				"from": "Active",
+				"to": "Suspended",
+				"action": "suspend",
+				"role": "owner",
+				"id": "suspend-Active-Suspended",
+				"d": "M885.4,88.3 Q930.1,80.6 974.8,86.7",
+				"label": {
+					"x": 935,
+					"y": 68
+				}
+			},
+			{
+				"from": "Suspended",
+				"to": "Active",
+				"action": "reactivate",
+				"role": "owner",
+				"id": "reactivate-Suspended-Active",
+				"d": "M984.6,171.7 Q939.9,179.4 895.2,173.3",
+				"label": {
+					"x": 935,
+					"y": 206
+				}
+			},
+			{
+				"from": "Invited",
+				"to": "RemovedInvite",
+				"action": "remove",
+				"role": "owner",
+				"id": "remove-Invited-RemovedInvite",
+				"d": "M428.6,175.1 Q380.8,354.9 425.9,534.8",
+				"label": {
+					"x": 352,
+					"y": 366
+				}
+			},
+			{
+				"from": "Active",
+				"to": "Removed",
+				"action": "remove",
+				"role": "owner",
+				"id": "remove-Active-Removed",
+				"d": "M758.6,175.1 Q710.8,354.9 755.9,534.8",
+				"label": {
+					"x": 682,
+					"y": 366
+				}
+			},
+			{
+				"from": "Suspended",
+				"to": "Removed",
+				"action": "remove",
+				"role": "owner",
+				"id": "remove-Suspended-Removed",
+				"d": "M1078.2,175.4 Q985.5,377.1 830.2,534.5",
+				"label": {
+					"x": 1017.1083207963143,
+					"y": 392.50285343390965
+				}
+			},
+			{
+				"from": "Removed",
+				"to": "Active",
+				"action": "restore",
+				"role": "owner",
+				"id": "restore-Removed-Active",
+				"d": "M785.4,544.9 Q833.2,365.1 788.1,185.2",
+				"label": {
+					"x": 866,
+					"y": 366
+				}
+			},
+			{
+				"from": "RemovedInvite",
+				"to": "Invited",
+				"action": "restore",
+				"role": "owner",
+				"id": "restore-RemovedInvite-Invited",
+				"d": "M455.4,544.9 Q503.2,365.1 458.1,185.2",
+				"label": {
+					"x": 536,
+					"y": 366
+				}
+			}
+		],
+		"observed": {
+			"RemovedInvite": "Removed"
+		},
+		"actions": [
+			"invite",
+			"sign_in",
+			"suspend",
+			"reactivate",
+			"remove",
+			"restore"
+		],
+		"nodes": [
+			{
+				"name": "None",
+				"x": 112,
+				"y": 130,
+				"w": 220,
+				"h": 84
+			},
+			{
+				"name": "Invited",
+				"x": 442,
+				"y": 130,
+				"w": 220,
+				"h": 84
+			},
+			{
+				"name": "Active",
+				"x": 772,
+				"y": 130,
+				"w": 220,
+				"h": 84
+			},
+			{
+				"name": "Suspended",
+				"x": 1098,
+				"y": 130,
+				"w": 220,
+				"h": 84
+			},
+			{
+				"name": "RemovedInvite",
+				"x": 442,
+				"y": 590,
+				"w": 220,
+				"h": 84,
+				"shows": "Removed"
+			},
+			{
+				"name": "Removed",
+				"x": 772,
+				"y": 590,
+				"w": 220,
+				"h": 84
+			}
+		]
+	},
+	"bug": "M474.3,544.9 Q603.4,365.1 732.4,185.2",
+	"passes": [
+		{
+			"name": "invite m1: None -> Invited, then sign_in m1: Invited -> Active",
+			"steps": [
+				{
+					"action": "invite",
+					"edge": "invite-None-Invited",
+					"from": "None",
+					"model": "Invited",
+					"app": "Invited",
+					"agrees": true
+				},
+				{
+					"action": "sign_in",
+					"edge": "sign_in-Invited-Active",
+					"from": "Invited",
+					"model": "Active",
+					"app": "Active",
+					"agrees": true
+				}
+			]
+		},
+		{
+			"name": "suspend m1: Active -> Suspended, then reactivate m1: Suspended -> Active",
+			"steps": [
+				{
+					"action": "invite",
+					"edge": "invite-None-Invited",
+					"from": "None",
+					"model": "Invited",
+					"app": "Invited",
+					"agrees": true
+				},
+				{
+					"action": "sign_in",
+					"edge": "sign_in-Invited-Active",
+					"from": "Invited",
+					"model": "Active",
+					"app": "Active",
+					"agrees": true
+				},
+				{
+					"action": "suspend",
+					"edge": "suspend-Active-Suspended",
+					"from": "Active",
+					"model": "Suspended",
+					"app": "Suspended",
+					"agrees": true
+				},
+				{
+					"action": "reactivate",
+					"edge": "reactivate-Suspended-Active",
+					"from": "Suspended",
+					"model": "Active",
+					"app": "Active",
+					"agrees": true
+				}
+			]
+		},
+		{
+			"name": "remove m1: Active -> Removed, then restore m1: Removed -> Active",
+			"steps": [
+				{
+					"action": "invite",
+					"edge": "invite-None-Invited",
+					"from": "None",
+					"model": "Invited",
+					"app": "Invited",
+					"agrees": true
+				},
+				{
+					"action": "sign_in",
+					"edge": "sign_in-Invited-Active",
+					"from": "Invited",
+					"model": "Active",
+					"app": "Active",
+					"agrees": true
+				},
+				{
+					"action": "remove",
+					"edge": "remove-Active-Removed",
+					"from": "Active",
+					"model": "Removed",
+					"app": "Removed",
+					"agrees": true
+				},
+				{
+					"action": "restore",
+					"edge": "restore-Removed-Active",
+					"from": "Removed",
+					"model": "Active",
+					"app": "Active",
+					"agrees": true
+				}
+			]
+		},
+		{
+			"name": "suspend m1: Active -> Suspended, then remove m1: Suspended -> Removed",
+			"steps": [
+				{
+					"action": "invite",
+					"edge": "invite-None-Invited",
+					"from": "None",
+					"model": "Invited",
+					"app": "Invited",
+					"agrees": true
+				},
+				{
+					"action": "sign_in",
+					"edge": "sign_in-Invited-Active",
+					"from": "Invited",
+					"model": "Active",
+					"app": "Active",
+					"agrees": true
+				},
+				{
+					"action": "suspend",
+					"edge": "suspend-Active-Suspended",
+					"from": "Active",
+					"model": "Suspended",
+					"app": "Suspended",
+					"agrees": true
+				},
+				{
+					"action": "remove",
+					"edge": "remove-Suspended-Removed",
+					"from": "Suspended",
+					"model": "Removed",
+					"app": "Removed",
+					"agrees": true
+				}
+			]
+		},
+		{
+			"name": "remove m1: Invited -> RemovedInvite, then restore m1: RemovedInvite -> Invited",
+			"steps": [
+				{
+					"action": "invite",
+					"edge": "invite-None-Invited",
+					"from": "None",
+					"model": "Invited",
+					"app": "Invited",
+					"agrees": true
+				},
+				{
+					"action": "remove",
+					"edge": "remove-Invited-RemovedInvite",
+					"from": "Invited",
+					"model": "RemovedInvite",
+					"app": "Removed",
+					"agrees": true
+				},
+				{
+					"action": "restore",
+					"edge": "restore-RemovedInvite-Invited",
+					"from": "RemovedInvite",
+					"model": "Invited",
+					"app": "Active",
+					"agrees": false
+				}
+			]
+		}
+	],
+	"calls": {
+		"invite": 480,
+		"sign_in": 415,
+		"suspend": 262,
+		"reactivate": 162,
+		"remove": 370,
+		"restore": 220
+	},
+	"observes": 4338,
+	"performs": 1909,
+	"scenarios": 246,
+	"kinds": {
+		"transitions": 18,
+		"pairs": 192,
+		"refusals": 36
+	},
+	"names": [
+		"invite m1: None -> Invited",
+		"invite m2: None -> Invited",
+		"sign_in m1: Invited -> Active",
+		"remove m1: Invited -> RemovedInvite",
+		"sign_in m2: Invited -> Active",
+		"remove m2: Invited -> RemovedInvite",
+		"suspend m1: Active -> Suspended",
+		"remove m1: Active -> Removed",
+		"restore m1: RemovedInvite -> Invited",
+		"suspend m2: Active -> Suspended",
+		"remove m2: Active -> Removed",
+		"restore m2: RemovedInvite -> Invited",
+		"reactivate m1: Suspended -> Active",
+		"remove m1: Suspended -> Removed",
+		"restore m1: Removed -> Active",
+		"reactivate m2: Suspended -> Active",
+		"remove m2: Suspended -> Removed",
+		"restore m2: Removed -> Active",
+		"invite m1: None -> Invited, then invite m2: None -> Invited",
+		"invite m1: None -> Invited, then sign_in m1: Invited -> Active",
+		"invite m1: None -> Invited, then remove m1: Invited -> RemovedInvite",
+		"invite m2: None -> Invited, then invite m1: None -> Invited",
+		"invite m2: None -> Invited, then sign_in m2: Invited -> Active",
+		"invite m2: None -> Invited, then remove m2: Invited -> RemovedInvite",
+		"invite m2: None -> Invited, then sign_in m1: Invited -> Active",
+		"invite m2: None -> Invited, then remove m1: Invited -> RemovedInvite",
+		"sign_in m1: Invited -> Active, then invite m2: None -> Invited",
+		"sign_in m1: Invited -> Active, then suspend m1: Active -> Suspended",
+		"sign_in m1: Invited -> Active, then remove m1: Active -> Removed",
+		"remove m1: Invited -> RemovedInvite, then invite m2: None -> Invited",
+		"remove m1: Invited -> RemovedInvite, then restore m1: RemovedInvite -> Invited",
+		"invite m1: None -> Invited, then sign_in m2: Invited -> Active",
+		"invite m1: None -> Invited, then remove m2: Invited -> RemovedInvite",
+		"sign_in m2: Invited -> Active, then invite m1: None -> Invited",
+		"sign_in m2: Invited -> Active, then suspend m2: Active -> Suspended",
+		"sign_in m2: Invited -> Active, then remove m2: Active -> Removed",
+		"remove m2: Invited -> RemovedInvite, then invite m1: None -> Invited",
+		"remove m2: Invited -> RemovedInvite, then restore m2: RemovedInvite -> Invited",
+		"sign_in m1: Invited -> Active, then sign_in m2: Invited -> Active",
+		"sign_in m1: Invited -> Active, then remove m2: Invited -> RemovedInvite",
+		"sign_in m2: Invited -> Active, then sign_in m1: Invited -> Active",
+		"sign_in m2: Invited -> Active, then remove m1: Invited -> RemovedInvite",
+		"remove m1: Invited -> RemovedInvite, then sign_in m2: Invited -> Active",
+		"remove m1: Invited -> RemovedInvite, then remove m2: Invited -> RemovedInvite",
+		"remove m2: Invited -> RemovedInvite, then sign_in m1: Invited -> Active",
+		"remove m2: Invited -> RemovedInvite, then remove m1: Invited -> RemovedInvite",
+		"invite m2: None -> Invited, then suspend m1: Active -> Suspended",
+		"invite m2: None -> Invited, then remove m1: Active -> Removed",
+		"suspend m1: Active -> Suspended, then invite m2: None -> Invited",
+		"suspend m1: Active -> Suspended, then reactivate m1: Suspended -> Active",
+		"suspend m1: Active -> Suspended, then remove m1: Suspended -> Removed",
+		"remove m1: Active -> Removed, then invite m2: None -> Invited",
+		"remove m1: Active -> Removed, then restore m1: Removed -> Active",
+		"invite m2: None -> Invited, then restore m1: RemovedInvite -> Invited",
+		"restore m1: RemovedInvite -> Invited, then invite m2: None -> Invited",
+		"restore m1: RemovedInvite -> Invited, then sign_in m1: Invited -> Active",
+		"restore m1: RemovedInvite -> Invited, then remove m1: Invited -> RemovedInvite",
+		"invite m1: None -> Invited, then suspend m2: Active -> Suspended",
+		"invite m1: None -> Invited, then remove m2: Active -> Removed",
+		"suspend m2: Active -> Suspended, then invite m1: None -> Invited",
+		"suspend m2: Active -> Suspended, then reactivate m2: Suspended -> Active",
+		"suspend m2: Active -> Suspended, then remove m2: Suspended -> Removed",
+		"remove m2: Active -> Removed, then invite m1: None -> Invited",
+		"remove m2: Active -> Removed, then restore m2: Removed -> Active",
+		"invite m1: None -> Invited, then restore m2: RemovedInvite -> Invited",
+		"restore m2: RemovedInvite -> Invited, then invite m1: None -> Invited",
+		"restore m2: RemovedInvite -> Invited, then sign_in m2: Invited -> Active",
+		"restore m2: RemovedInvite -> Invited, then remove m2: Invited -> RemovedInvite",
+		"sign_in m2: Invited -> Active, then suspend m1: Active -> Suspended",
+		"sign_in m2: Invited -> Active, then remove m1: Active -> Removed",
+		"suspend m1: Active -> Suspended, then sign_in m2: Invited -> Active",
+		"suspend m1: Active -> Suspended, then remove m2: Invited -> RemovedInvite",
+		"remove m1: Active -> Removed, then sign_in m2: Invited -> Active",
+		"remove m1: Active -> Removed, then remove m2: Invited -> RemovedInvite",
+		"remove m2: Invited -> RemovedInvite, then suspend m1: Active -> Suspended",
+		"remove m2: Invited -> RemovedInvite, then remove m1: Active -> Removed",
+		"sign_in m1: Invited -> Active, then suspend m2: Active -> Suspended",
+		"sign_in m1: Invited -> Active, then remove m2: Active -> Removed"
+	],
+	"pairs": [
+		[
+			"invite-None-Invited",
+			"sign_in-Invited-Active"
+		],
+		[
+			"invite-None-Invited",
+			"remove-Invited-RemovedInvite"
+		],
+		[
+			"sign_in-Invited-Active",
+			"suspend-Active-Suspended"
+		],
+		[
+			"sign_in-Invited-Active",
+			"remove-Active-Removed"
+		],
+		[
+			"remove-Invited-RemovedInvite",
+			"restore-RemovedInvite-Invited"
+		],
+		[
+			"suspend-Active-Suspended",
+			"reactivate-Suspended-Active"
+		],
+		[
+			"suspend-Active-Suspended",
+			"remove-Suspended-Removed"
+		],
+		[
+			"remove-Active-Removed",
+			"restore-Removed-Active"
+		],
+		[
+			"restore-RemovedInvite-Invited",
+			"sign_in-Invited-Active"
+		],
+		[
+			"restore-RemovedInvite-Invited",
+			"remove-Invited-RemovedInvite"
+		],
+		[
+			"reactivate-Suspended-Active",
+			"suspend-Active-Suspended"
+		],
+		[
+			"reactivate-Suspended-Active",
+			"remove-Active-Removed"
+		],
+		[
+			"remove-Suspended-Removed",
+			"restore-Removed-Active"
+		],
+		[
+			"restore-Removed-Active",
+			"suspend-Active-Suspended"
+		],
+		[
+			"restore-Removed-Active",
+			"remove-Active-Removed"
+		]
+	],
+	"terminal": {
+		"unit": {
+			"command": "python3 -m unittest test_app",
+			"exit": 0,
+			"seconds": 0.04,
+			"out": [
+				[
+					0.035,
+					"."
+				],
+				[
+					0.035,
+					".."
+				],
+				[
+					0.035,
+					"."
+				],
+				[
+					0.036,
+					"."
+				],
+				[
+					0.036,
+					"."
+				],
+				[
+					0.036,
+					"."
+				],
+				[
+					0.036,
+					"\n"
+				],
+				[
+					0.036,
+					"----------------------------------------------------------------------\n"
+				],
+				[
+					0.036,
+					"Ran 7 tests in 0.000s\n\nOK\n"
+				]
+			]
+		},
+		"check": {
+			"command": "statewalk check members.kdl",
+			"exit": 0,
+			"seconds": 0.06,
+			"out": [
+				[
+					0.059,
+					"model members: 1 machines, 2 instances, 6 actions, 0 invariants, 0 data fields\nexplored 36 reachable states, 108 steps\n"
+				],
+				[
+					0.059,
+					"coverage targets: 18 transitions, 192 transition pairs, 52 refusal probes\n"
+				],
+				[
+					0.06,
+					"wrote out/members/members.tla, .cfg, .mmd\n"
+				]
+			]
+		},
+		"run": {
+			"command": "testwalk --no-history --events none > result.json",
+			"exit": 1,
+			"seconds": 2.89,
+			"out": [
+				[
+					0.259,
+					"unit  wall 0.04 s  ok\n"
+				],
+				[
+					0.323,
+					"serve  python3 app.py --port {app.port}  ready http://127.0.0.1:10359  0.06 s  ok\n"
+				],
+				[
+					0.4,
+					"models  statewalk check members.kdl: 1 passed, 0 failed, 0 not checked\n"
+				],
+				[
+					0.479,
+					"models  statewalk gen members.kdl: 1 passed, 0 failed, 0 not checked\n"
+				],
+				[
+					2.833,
+					"FAIL models run members.kdl > remove m1: Invited -> RemovedInvite, then restore m1: RemovedInvite -> Invited (0.01 s): state-mismatch: m1 expected Invited, observed Active; path: invite on m1 as olive → remove on m1 as olive → restore on m1 as olive (pairs.feature:94: Do restore on m1 as olive) — repro: statewalk run members.kdl out/features --driver 'python3 driver.py' --refusals\n"
+				],
+				[
+					2.833,
+					"FAIL models run members.kdl > remove m2: Invited -> RemovedInvite, then restore m2: RemovedInvite -> Invited (0.01 s): state-mismatch: m2 expected Invited, observed Active; path: invite on m2 as olive → remove on m2 as olive → restore on m2 as olive (pairs.feature:150: Do restore on m2 as olive) — repro: statewalk run members.kdl out/features --driver 'python3 driver.py' --refusals\n"
+				],
+				[
+					2.833,
+					"FAIL models run members.kdl > invite m2: None -> Invited, then restore m1: RemovedInvite -> Invited (0.01 s): state-mismatch: m1 expected Invited, observed Active; path: invite on m1 as olive → invite on m2 as olive → remove on m1 as olive → restore on m1 as olive (pairs.feature:310: Do restore on m1 as olive… — repro: statewalk run members.kdl out/features --driver 'python3 driver.py' --refusals\n"
+				],
+				[
+					2.834,
+					"FAIL models run members.kdl > restore m1: RemovedInvite -> Invited, then invite m2: None -> Invited (0.00 s): state-mismatch: m1 expected Invited, observed Active; path: invite on m1 as olive → remove on m1 as olive → restore on m1 as olive (pairs.feature:318: Do restore on m1 as olive) — repro: statewalk run members.kdl out/features --driver 'python3 driver.py' --refusals\n"
+				],
+				[
+					2.834,
+					"FAIL models run members.kdl > restore m1: RemovedInvite -> Invited, then sign_in m1: Invited -> Active (0.00 s): state-mismatch: m1 expected Invited, observed Active; path: invite on m1 as olive → remove on m1 as olive → restore on m1 as olive (pairs.feature:328: Do restore on m1 as olive) — repro: statewalk run members.kdl out/features --driver 'python3 driver.py' --refusals\n"
+				],
+				[
+					2.834,
+					"FAIL models run members.kdl > restore m1: RemovedInvite -> Invited, then remove m1: Invited -> RemovedInvite (0.01 s): state-mismatch: m1 expected Invited, observed Active; path: invite on m1 as olive → remove on m1 as olive → restore on m1 as olive (pairs.feature:338: Do restore on m1 as olive) — repro: statewalk run members.kdl out/features --driver 'python3 driver.py' --refusals\n"
+				],
+				[
+					2.834,
+					"FAIL models run members.kdl > invite m1: None -> Invited, then restore m2: RemovedInvite -> Invited (0.01 s): state-mismatch: m2 expected Invited, observed Active; path: invite on m1 as olive → invite on m2 as olive → remove on m2 as olive → restore on m2 as olive (pairs.feature:420: Do restore on m2 as olive… — repro: statewalk run members.kdl out/features --driver 'python3 driver.py' --refusals\nFAIL models run members.kdl > restore m2: RemovedInvite -> Invited, then invite m1: None -> Invited (0.01 s): state-mismatch: m2 expected Invited, observed Active; path: invite on m2 as olive → remove on m2 as olive → restore on m2 as olive (pairs.feature:428: Do restore on m2 as olive) — repro: statewalk run members.kdl out/features --driver 'python3 driver.py' --refusals\nFAIL models run members.kdl > restore m2: RemovedInvite -> Invited, then sign_in m2: Invited -> Active (0.00 s): state-mismatch: m2 expected Invited, observed Active; path: invite on m2 as olive → remove on m2 as olive → restore on m2 as olive (pairs.feature:438: Do restore on m2 as olive) — repro: statewalk run members.kdl out/features --driver 'python3 driver.py' --refusals\n"
+				],
+				[
+					2.834,
+					"FAIL models run members.kdl > restore m2: RemovedInvite -> Invited, then remove m2: Invited -> RemovedInvite (0.00 s): state-mismatch: m2 expected Invited, observed Active; path: invite on m2 as olive → remove on m2 as olive → restore on m2 as olive (pairs.feature:448: Do restore on m2 as olive) — repro: statewalk run members.kdl out/features --driver 'python3 driver.py' --refusals\n"
+				],
+				[
+					2.834,
+					"FAIL models run members.kdl > sign_in m2: Invited -> Active, then restore m1: RemovedInvite -> Invited (0.01 s): state-mismatch: m1 expected Invited, observed Active; path: invite on m1 as olive → invite on m2 as olive → sign_in on m2 as ivan → remove on m1 as olive → restore on m1 as olive (pairs.feature:654: D… — repro: statewalk run members.kdl out/features --driver 'python3 driver.py' --refusals\n"
+				],
+				[
+					2.834,
+					"FAIL models run members.kdl > remove m2: Invited -> RemovedInvite, then restore m1: RemovedInvite -> Invited (0.01 s): state-mismatch: m1 expected Invited, observed Active; path: invite on m1 as olive → invite on m2 as olive → remove on m1 as olive → remove on m2 as olive → restore on m1 as olive (pairs.feature:666: D… — repro: statewalk run members.kdl out/features --driver 'python3 driver.py' --refusals\n"
+				],
+				[
+					2.834,
+					"FAIL models run members.kdl > restore m1: RemovedInvite -> Invited, then sign_in m2: Invited -> Active (0.01 s): state-mismatch: m1 expected Invited, observed Active; path: invite on m1 as olive → invite on m2 as olive → remove on m1 as olive → restore on m1 as olive (pairs.feature:676: Do restore on m1 as olive… — repro: statewalk run members.kdl out/features --driver 'python3 driver.py' --refusals\n"
+				],
+				[
+					2.834,
+					"FAIL models run members.kdl > restore m1: RemovedInvite -> Invited, then remove m2: Invited -> RemovedInvite (0.01 s): state-mismatch: m1 expected Invited, observed Active; path: invite on m1 as olive → invite on m2 as olive → remove on m1 as olive → restore on m1 as olive (pairs.feature:688: Do restore on m1 as olive… — repro: statewalk run members.kdl out/features --driver 'python3 driver.py' --refusals\n"
+				],
+				[
+					2.834,
+					"FAIL models run members.kdl > sign_in m1: Invited -> Active, then restore m2: RemovedInvite -> Invited (0.01 s): state-mismatch: m2 expected Invited, observed Active; path: invite on m1 as olive → invite on m2 as olive → sign_in on m1 as ivan → remove on m"
+				],
+				[
+					2.834,
+					"2 as olive → restore on m2 as olive (pairs.feature:702: D… — repro: statewalk run members.kdl out/features --driver 'python3 driver.py' --refusals\n"
+				],
+				[
+					2.834,
+					"FAIL models run members.kdl > remove m1: Invited -> RemovedInvite, then restore m2: RemovedInvite -> Invited (0.01 s): state-mismatch: m2 expected Invited, observed Active; path: invite on m1 as olive → invite on m2 as olive → remove on m1 as olive → remove on m2 as olive → restore on m2 as olive (pairs.feature:714: D… — repro: statewalk run members.kdl out/features --driver 'python3 driver.py' --refusals\n"
+				],
+				[
+					2.834,
+					"FAIL models run members.kdl > restore m2: RemovedInvite -> Invited, then sign_in m1: Invited -> Active (0.01 s): state-mismatch: m2 expected Invited, observed Active; path: invite on m1 as olive → invite on m2 as olive → remove on m2 as olive → restore on m2 as olive (pairs.feature:724: Do restore on m2 as olive… — repro: statewalk run members.kdl out/features --driver 'python3 driver.py' --refusals\n"
+				],
+				[
+					2.834,
+					"FAIL models run members.kdl > restore m2: RemovedInvite -> Invited, then remove m1: Invited -> RemovedInvite (0.01 s): state-mismatch: m2 expected Invited, observed Active; path: invite on m1 as olive → invite on m2 as olive → remove on m2 as olive → restore on m2 as olive (pairs.feature:736: Do restore on m2 as olive… — repro: statewalk run members.kdl out/features --driver 'python3 driver.py' --refusals\n"
+				],
+				[
+					2.834,
+					"FAIL models run members.kdl > suspend m1: Active -> Suspended, then restore m2: RemovedInvite -> Invited (0.01 s): state-mismatch: m2 expected Invited, observed Active; path: invite on m1 as olive → invite on m2 as olive → sign_in on m1 as ivan → suspend on m1 as olive → remove on m2 as olive → restore on m2 as ol… — repro: statewalk run members.kdl out/features --driver 'python3 driver.py' --refusals\n"
+				],
+				[
+					2.834,
+					"FAIL models run members.kdl > remove m1: Active -> Removed, then restore m2: RemovedInvite -> Invited (0.01 s): state-mismatch: m2 expected Invited, observed Active; path: invite on m1 as olive → invite on m2 as olive → sign_in on m1 as ivan → remove on m1 as olive → remove on m2 as olive → restore on m2 as oli… — repro: statewalk run members.kdl out/features --driver 'python3 driver.py' --refusals\n"
+				],
+				[
+					2.834,
+					"FAIL models run members.kdl > restore m2: RemovedInvite -> Invited, then suspend m1: Active -> Suspended (0.01 s): state-mismatch: m2 expected Invited, observed Active; path: invite on m1 as olive → invite on m2 as olive → sign_in on m1 as ivan → remove on m2 as olive → restore on m2 as olive (pairs.feature:1322: … — repro: statewalk run members.kdl out/features --driver 'python3 driver.py' --refusals\n"
+				],
+				[
+					2.834,
+					"FAIL models run members.kdl > restore m2: RemovedInvite -> Invited, then remove m1: Active -> Removed (0.01 s): state-mismatch: m2 expected Invited, observed Active; path: invite on m1 as olive → invite on m2 as olive → sign_in on m1 as ivan → remove on m2 as olive → restore on m2 as olive (pairs.feature:1336: … — repro: statewalk run members.kdl out/features --driver 'python3 driver.py' --refusals\n"
+				],
+				[
+					2.834,
+					"FAIL models run members.kdl > suspend m2: Active -> Suspended, then restore m1: RemovedInvite -> Invited (0.01 s): state-mismatch: m1 expected Invited, observed Active; path: invite on m1 as olive → invite on m2 as olive → sign_in on m2 as ivan → suspend on m2 as olive → remove on m1 as olive → restore on m1 as ol… — repro: statewalk run members.kdl out/features --driver 'python3 driver.py' --refusals\n"
+				],
+				[
+					2.834,
+					"FAIL models run members.kdl > remove m2: Active -> Removed, then restore m1: RemovedInvite -> Invited (0.01 s): state-mismatch: m1 expected Invited, observed Active; path: invite on m1 as olive → invite on m2 as olive → sign_in on m2 as ivan → remove on m1 as olive → remove on m2 as olive → restore on m1 as oli… — repro: statewalk run members.kdl out/features --driver 'python3 driver.py' --refusals\n"
+				],
+				[
+					2.834,
+					"FAIL models run members.kdl > restore m1: RemovedInvite -> Invited, then suspend m2: Active -> Suspended (0.00 s): state-mismatch: m1 expected Invited, observed Active; path: invite on m1 as olive → invite on m2 as olive → sign_in on m2 as ivan → remove on m1 as olive → restore on m1 as olive (pairs.feature:1490: … — repro: statewalk run members.kdl out/features --driver 'python3 driver.py' --refusals\n"
+				],
+				[
+					2.834,
+					"FAIL models run members.kdl > restore m1: RemovedInvite -> Invited, then remove m2: Active -> Removed (0.00 s): state-mismatch: m1 expected Invited, observed Active; path: invite on m1 as olive → invite on m2 as olive → sign_in on m2 as ivan → remove on m1 as olive → restore on m1 as olive (pairs.feature:1504: … — repro: statewalk run members.kdl out/features --driver 'python3 driver.py' --refusals\n"
+				],
+				[
+					2.834,
+					"FAIL models run members.kdl > restore m1: RemovedInvite -> Invited, then restore m2: RemovedInvite -> Invited (0.01 s): state-mismatch: m1 expected Invited, observed Active; path: invite on m1 as olive → invite on m2 as olive → remove on m1 as olive → remove on m2 as olive → restore on m1 as olive (pairs.feature:1574: … — repro: statewalk run members.kdl out/features --driver 'python3 driver.py' --refusals\n"
+				],
+				[
+					2.834,
+					"FAIL models run members.kdl > restore m2: RemovedInvite -> Invited, then restore m1: RemovedInvite -> Invited (0.01 s): state-mismatch: m2 expected Invited, observed Active; path: invite on m1 as olive → invite on m2 as olive → remove on m1 as olive → remove on m2 as olive → restore on m2 as olive (pairs.feature:1588: … — repro: statewalk run members.kdl out/features --driver 'python3 driver.py' --refusals\n"
+				],
+				[
+					2.834,
+					"FAIL models run members.kdl > reactivate m1: Suspended -> Active, then restore m2: RemovedInvite -> Invited (0.01 s): state-mismatch: m2 expected Invited, observed Active; path: invite on m1 as olive → invite on m2 as olive → sign_in on m1 as ivan → remove on m2 as olive → restore on m2 as olive (pairs.feature:1990: … — repro: statewalk run members.kdl out/features --driver 'python3 driver.py' --refusals\n"
+				],
+				[
+					2.834,
+					"FAIL models run members.kdl > remove m1: Suspended -> Removed, then restore m2: RemovedInvite -> Invited (0.01 s): state-mismatch: m2 expected Invited, observed Active; path: invite on m1 as olive → invite on m2 as olive → sign_in on m1 as ivan → remove on m1 as olive → remove on m2 as olive → restore on m2 as oli… — repro: statewalk run members.kdl out/features --driver 'python3 driver.py' --refusals\n"
+				],
+				[
+					2.834,
+					"FAIL models run members.kdl > restore m2: RemovedInvite -> Invited, then reactivate m1: Suspended -> Active (0.01 s): state-mismatch: m2 expected Invited, observed Active; path: invite on m1 as olive → invite on m2 as olive → sign_in on m1 as ivan → suspend on m1 as olive → remove on m2 as olive → restore on m2 as ol… — repro: statewalk run members.kdl out/features --driver 'python3 driver.py' --refusals\n"
+				],
+				[
+					2.834,
+					"FAIL models run members.kdl > restore m2: RemovedInvite -> Invited, then remove m1: Suspended -> Removed (0.01 s): state-mismatch: m2 expected Invited, observed Active; path: invite on m1 as olive → invite on m2 as olive → sign_in on m1 as ivan → suspend on m1 as olive → remove on m2 as olive → restore on m2 as ol… — repro: statewalk run members.kdl out/features --driver 'python3 driver.py' --refusals\nFAIL models run members.kdl > restore m1: Removed -> Active, then restore m2: RemovedInvite -> Invited (0.02 s): state-mismatch: m2 expected Invited, observed Active; path: invite on m1 as olive → invite on m2 as olive → sign_in on m1 as ivan → remove on m"
+				],
+				[
+					2.834,
+					"2 as olive → restore on m2 as olive (pairs.feature:2054: … — repro: statewalk run members.kdl out/features --driver 'python3 driver.py' --refusals\n"
+				],
+				[
+					2.834,
+					"FAIL models run members.kdl > restore m2: RemovedInvite -> Invited, then restore m1: Removed -> Active (0.01 s): state-mismatch: m2 expected Invited, observed Active; path: invite on m1 as olive → invite on m2 as olive → sign_in on m1 as ivan → remove on m1 as olive → remove on m2 as olive → restore on m2 as oli… — repro: statewalk run members.kdl out/features --driver 'python3 driver.py' --refusals\n"
+				],
+				[
+					2.834,
+					"FAIL models run members.kdl > reactivate m2: Suspended -> Active, then restore m1: RemovedInvite -> Invited (0.02 s): state-mismatch: m1 expected Invited, observed Active; path: invite on m1 as olive → invite on m2 as olive → sign_in on m2 as ivan → remove"
+				],
+				[
+					2.834,
+					" on m1 as olive → restore on m1 as olive (pairs.feature:2086: … — repro: statewalk run members.kdl out/features --driver 'python3 driver.py' --refusals\n"
+				],
+				[
+					2.834,
+					"FAIL models run members.kdl > remove m2: Suspended -> Removed, then restore m1: RemovedInvite -> Invited (0.02 s): state-mismatch: m1 expected Invited, observed Active; path: invite on m1 as olive → invite on m2 as olive → sign_in on m2 as ivan → remove on"
+				],
+				[
+					2.834,
+					" m1 as olive → remove on m2 as olive → restore on m1 as oli… — repro: statewalk run members.kdl out/features --driver 'python3 driver.py' --refusals\n"
+				],
+				[
+					2.834,
+					"FAIL models run members.kdl > restore m1: RemovedInvite -> Invited, then reactivate m2: Suspended -> Active (0.01 s): state-mismatch: m1 expected Invited, observed Active; path: invite on m1 as olive → invite on m2 as olive → sign_in on m2 as ivan → suspend on m2 as olive → remove on m1 as olive → restore on m1 as ol… — repro: statewalk run members.kdl out/features --driver 'python3 driver.py' --refusals\n"
+				],
+				[
+					2.834,
+					"FAIL models run members.kdl > restore m1: RemovedInvite -> Invited, then remove m2: Suspended -> Removed (0.01 s): state-mismatch: m1 expected Invited, observed Active; path: invite on m1 as olive → invite on m2 as olive → sign_in on m2 as ivan → suspend on m2 as olive → remove on m1 as olive → restore on m1 as ol… — repro: statewalk run members.kdl out/features --driver 'python3 driver.py' --refusals\n"
+				],
+				[
+					2.834,
+					"FAIL models run members.kdl > restore m1: RemovedInvite -> Invited, then restore m2: Removed -> Active (0.01 s): state-mismatch: m1 expected Invited, observed Active; path: invite on m1 as olive → invite on m2 as olive → sign_in on m2 as ivan → remove on m1 as olive → remove on m2 as olive → restore on m1 as oli… — repro: statewalk run members.kdl out/features --driver 'python3 driver.py' --refusals\n"
+				],
+				[
+					2.834,
+					"FAIL models run members.kdl > restore m2: Removed -> Active, then restore m1: RemovedInvite -> Invited (0.01 s): state-mismatch: m1 expected Invited, observed Active; path: invite on m1 as olive → invite on m2 as olive → sign_in on m2 as ivan → remove on m1 as olive → restore on m1 as olive (pairs.feature:2166: … — repro: statewalk run members.kdl out/features --driver 'python3 driver.py' --refusals\n"
+				],
+				[
+					2.834,
+					"FAIL models run members.kdl > restore m1: RemovedInvite -> Invited (0.00 s): state-mismatch: m1 expected Invited, observed Active; path: invite on m1 as olive → remove on m1 as olive → restore on m1 as olive (transitions.feature:58: Do restore on m1 as olive) — repro: statewalk run members.kdl out/features --driver 'python3 driver.py' --refusals\n"
+				],
+				[
+					2.834,
+					"FAIL models run members.kdl > restore m2: RemovedInvite -> Invited (0.01 s): state-mismatch: m2 expected Invited, observed Active; path: invite on m2 as olive → remove on m2 as olive → restore on m2 as olive (transitions.feature:82: Do restore on m2 as olive) — repro: statewalk run members.kdl out/features --driver 'python3 driver.py' --refusals\n"
+				],
+				[
+					2.834,
+					"models  statewalk run members.kdl: 204 passed, 42 failed, 0 not checked\n"
+				],
+				[
+					2.846,
+					"models  248 tests  42 failed  2.15 s  115/s  wall 2.51 s  fail\n"
+				],
+				[
+					2.852,
+					"serve  stopped  0.01 s\n"
+				],
+				[
+					2.876,
+					"run 01ma283eqy5gb2rm4xp447sspa  2 tiers  wall 2.56 s  fail\n"
+				]
+			]
+		},
+		"fixed": {
+			"command": "testwalk --no-history --events none > result.json",
+			"exit": 0,
+			"seconds": 2.73,
+			"out": [
+				[
+					0.243,
+					"unit  wall 0.05 s  ok\n"
+				],
+				[
+					0.309,
+					"serve  python3 app.py --port {app.port}  ready http://127.0.0.1:61121  0.06 s  ok\n"
+				],
+				[
+					0.397,
+					"models  statewalk check members.kdl: 1 passed, 0 failed, 0 not checked\n"
+				],
+				[
+					0.464,
+					"models  statewalk gen members.kdl: 1 passed, 0 failed, 0 not checked\n"
+				],
+				[
+					2.69,
+					"models  statewalk run members.kdl: 246 passed, 0 failed, 0 not checked\n"
+				],
+				[
+					2.701,
+					"models  248 tests  2.08 s  119/s  wall 2.38 s  ok\n"
+				],
+				[
+					2.707,
+					"serve  stopped  0.01 s\n"
+				],
+				[
+					2.723,
+					"run 01ma283md95r9ps71hcjk6pgbz  2 tiers  wall 2.43 s  ok\n"
+				]
+			]
+		}
+	},
+	"failure": "FAIL models run members.kdl > remove m1: Invited -> RemovedInvite, then restore m1: RemovedInvite -> Invited (0.01 s): state-mismatch: m1 expected Invited, observed Active; path: invite on m1 as olive → remove on m1 as olive → restore on m1 as olive (pairs.feature:94: Do restore on m1 as olive) — repro: statewalk run members.kdl out/features --driver 'python3 driver.py' --refusals",
+	"code": {
+		"model": "machine \"Member\" {\n    state \"None\" unborn=#true description=\"not invited yet\"\n    state \"Invited\" initial=#true observe=\"invited, has never signed in\"\n    state \"Active\" observe=\"signed in and using a seat\"\n    state \"Suspended\" observe=\"signed in before, blocked by the owner\"\n    state \"Removed\" observe=\"removed after signing in\"\n    // Removed before ever signing in. The product shows it as \"removed\" too; the\n    // model keeps it apart because restore must remember the person never signed in.\n    state \"RemovedInvite\" observe-as=\"Removed\" description=\"removed before ever signing in\"\n\n    instance \"m1\" initial=\"None\"\n    instance \"m2\" initial=\"None\"\n\n    action \"invite\" creates=#true {\n        move from=\"None\" to=\"Invited\"\n        roles \"owner\"\n    }\n    action \"sign_in\" {\n        move from=\"Invited\" to=\"Active\"\n        roles \"member\"\n    }\n    action \"suspend\" {\n        move from=\"Active\" to=\"Suspended\"\n        roles \"owner\"\n    }\n    action \"reactivate\" {\n        move from=\"Suspended\" to=\"Active\"\n        roles \"owner\"\n    }\n    action \"remove\" {\n        move from=\"Invited\" to=\"RemovedInvite\"\n        move from=\"Active\" to=\"Removed\"\n        move from=\"Suspended\" to=\"Removed\"\n        roles \"owner\"\n    }\n    action \"restore\" {\n        move from=\"Removed\" to=\"Active\"\n        move from=\"RemovedInvite\" to=\"Invited\"\n        roles \"owner\"\n    }\n}",
+		"adapter": "def invite(member, role):\n    return call(\"POST\", \"/members\", role, {\"id\": member})\n\ndef sign_in(member, role):\n    return call(\"POST\", f\"/members/{member}/sign-in\", role)\n\ndef suspend(member, role):\n    return call(\"POST\", f\"/members/{member}/suspend\", role)\n\ndef reactivate(member, role):\n    return call(\"POST\", f\"/members/{member}/reactivate\", role)\n\ndef remove(member, role):\n    return call(\"POST\", f\"/members/{member}/remove\", role)\n\ndef restore(member, role):\n    return call(\"POST\", f\"/members/{member}/restore\", role)\n\n# The app's word for each state, as the model's name for it.\nSTATES = {\n    \"invited\": \"Invited\",\n    \"active\": \"Active\",\n    \"suspended\": \"Suspended\",\n    \"removed\": \"Removed\",  # RemovedInvite too: one word for both\n}\n\ndef observe(member):\n    status, body = call(\"GET\", f\"/members/{member}\")\n    return \"None\" if status == 404 else STATES.get(body[\"status\"], body[\"status\"])",
+		"test": "def test_remove_and_restore(self):\n    self.team.change(\"m1\", \"sign-in\")\n    self.team.change(\"m1\", \"remove\")\n    self.assertEqual(\"removed\", self.status())\n    self.team.change(\"m1\", \"restore\")\n    self.assertEqual(\"active\", self.status())",
+		"app": "elif action == \"restore\" and status == \"removed\":\n    # A restored member gets their seat back.\n    m[\"status\"] = \"active\""
+	}
+}

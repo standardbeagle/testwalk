@@ -1,0 +1,38 @@
+---
+/** The adapter's functions (read from samples/members/driver.py), each beside the part of the lifecycle it serves. */
+import fs from 'node:fs';
+import { Code } from '@astrojs/starlight/components';
+import Lifecycle from './Lifecycle.astro';
+import { parse } from '../lib/lifecycle.mjs';
+const driver = fs.readFileSync('../samples/members/driver.py', 'utf8');
+const { edges, observed } = parse(fs.readFileSync('../samples/members/members.mmd', 'utf8'));
+const cut = (from: string, to: string) => {
+	const a = driver.indexOf(from), b = driver.indexOf(to, a);
+	if (a < 0 || b < 0) throw new Error(`driver.py has no ${from}`);
+	return driver.slice(a, b).trimEnd();
+};
+const arrows = (action: string) => edges.filter((e) => e.action === action).map((e) => `${e.from} to ${e.to}`).join(', ');
+const rows = [
+	{ code: cut('def invite', '\n\n\ndef sign_in'), actions: ['invite'], says: 'One function, one arrow.' },
+	{ code: cut('def remove', '\n\n\ndef restore'), actions: ['remove'], says: 'One function, three arrows. The app decides what removing does; the model says where it should end.' },
+	{ code: cut('def restore', '\n\n\n#'), actions: ['restore'], says: 'One function, two arrows.' },
+];
+const words = cut('STATES = {', '\n\n\ndef reset');
+---
+
+{rows.map(({ code, actions, says }) => (
+	<div class="pair not-content">
+		<Code code={code} lang="python" />
+		<Lifecycle actions={actions} alt={`The ${actions[0]} function serves these arrows of the lifecycle: ${arrows(actions[0])}.`} caption={says} />
+	</div>
+))}
+<div class="pair not-content">
+	<Code code={words} lang="python" wrap />
+	<Lifecycle states={['None', 'Invited', 'Active', 'Suspended', 'Removed', 'RemovedInvite']} alt={`observe names the state the member is in: None, Invited, Active, Suspended or Removed. ${Object.keys(observed).join()} is read as Removed.`} caption="One function reads the state. The app says removed for both Removed and RemovedInvite, and the model knows it." />
+</div>
+
+<style>
+	.pair { display: grid; gap: 1rem 1.5rem; align-items: center; margin: 1.5rem 0; padding-bottom: 1rem; border-bottom: 1px solid var(--sl-color-hairline); }
+	.pair > :global(*) { margin: 0; min-width: 0; }
+	@media (min-width: 60rem) { .pair { grid-template-columns: 1fr 1fr; } }
+</style>

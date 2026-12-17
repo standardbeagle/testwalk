@@ -10,15 +10,18 @@ before they sign in, restore them, and the app makes them an active member.
 
 testwalk runs on Linux (on Windows, use WSL2; macOS is untested). You need git, the
 [.NET 10 SDK](https://dotnet.microsoft.com/download) and Python 3. The sample uses Python's standard library only,
-and testwalk starts the app on a free port.
+and testwalk starts the app on a free port. The packages are not on nuget.org yet, so this builds them from source:
 
 ```sh
-dotnet tool install -g Testwalk
-dotnet tool install -g Statewalk          # the model checker the models tier runs
-export PATH="$PATH:$HOME/.dotnet/tools"   # if your shell cannot find them
+git clone https://github.com/standardbeagle/statewalk      # the model checker testwalk runs
 git clone https://github.com/standardbeagle/testwalk
+dotnet pack statewalk/src/Statewalk -c Release -o nupkg
+dotnet pack testwalk/src/Testwalk -c Release -o nupkg
+dotnet tool install -g Statewalk --add-source ./nupkg
+dotnet tool install -g Testwalk --add-source ./nupkg
+export PATH="$PATH:$HOME/.dotnet/tools"                    # if your shell cannot find them
 cd testwalk/samples/members
-testwalk                                  # the file's tiers in order: unit, then models
+testwalk                                                   # the file's tiers in order: unit, then models
 ```
 
 The run is meant to fail, after a few seconds (2 s on an idle machine, up to 40 s on a busy one). The unit tier passes. The models tier runs 246 generated

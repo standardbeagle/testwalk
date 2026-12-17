@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **The members sample reads as an adapter should.** `driver.py` is one function per action and an `observe`; the
+  JSON-lines loop is `statewalk_io.py`. `members.mmd` is the model's diagram, held to the model by a test, and the
+  README, the tutorial and the demo film all draw it.
+
 ## 0.2.1 (2026-12-17)
 
 What BeagleTerm's adoption found.

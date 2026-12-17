@@ -3,23 +3,19 @@ title: 'Tutorial: find a state bug'
 description: Model a team-members lifecycle, drive the running app through every step and pair of steps, and find the restore bug that seven green unit tests miss.
 ---
 
+import AdapterMap from '../../../components/AdapterMap.astro';
 import DemoVideo from '../../../components/DemoVideo.astro';
+import Lifecycle from '../../../components/Lifecycle.astro';
 
 This tutorial uses the sample in
 [`samples/members`](https://github.com/standardbeagle/testwalk/tree/main/samples/members): a small team-members
 web service in standard-library Python. Owners invite people; an invited person signs in; owners suspend,
 reactivate, remove and restore members.
 
-You need testwalk, statewalk and Python 3:
+[Install](/testwalk/start/install/) testwalk and statewalk, have Python 3, and go to `testwalk/samples/members` in the
+clone.
 
-```sh
-dotnet tool install -g Testwalk
-dotnet tool install -g Statewalk
-git clone https://github.com/standardbeagle/testwalk
-cd testwalk/samples/members
-```
-
-<DemoVideo scene="testwalk-demo" title="The tutorial in 100 seconds" />
+<DemoVideo scene="testwalk-demo" title="The tutorial as a film" description="3:41, with sound and captions" />
 
 ## 1. The tests pass
 
@@ -41,7 +37,11 @@ OK
 ## 2. The model
 
 [`members.kdl`](https://github.com/standardbeagle/testwalk/blob/main/samples/members/members.kdl) says what the
-lifecycle is, not how the app does it. The part that matters:
+lifecycle is, not how the app does it. Each state is somewhere a member can be, and each action is an arrow:
+
+<Lifecycle alt="The members lifecycle. Invite leads from None to Invited, and sign_in from Invited to Active. Suspend leads from Active to Suspended, and reactivate back. Remove leads from Invited to RemovedInvite, and from Active and from Suspended to Removed. Restore leads from RemovedInvite back to Invited, and from Removed back to Active." caption="One member's lifecycle, drawn from the Mermaid file that `statewalk check` writes from the model." />
+
+The part that matters:
 
 ```kdl
 state "Removed" observe="removed after signing in"
@@ -76,27 +76,24 @@ coverage targets: 18 transitions, 192 transition pairs, 52 refusal probes
 wrote out/members/members.tla, .cfg, .mmd
 ```
 
-Two members, six actions: 36 reachable states. From them statewalk generates one scenario per transition, per
+The picture shows one member. The model has two, and statewalk explores both at once: six states each, 36 together. From them statewalk generates one scenario per transition, per
 pair of transitions, and per forbidden attempt. Nobody writes these by hand.
 
-## 3. The driver
+## 3. The adapter
 
-[`driver.py`](https://github.com/standardbeagle/testwalk/blob/main/samples/members/driver.py) is the adapter
-between the model and the app. statewalk sends it `perform` and `observe` requests as JSON lines; it turns each
-into an HTTP request and answers with the state the app shows:
+The model does not know how to reach your app. The adapter does:
+[`driver.py`](https://github.com/standardbeagle/testwalk/blob/main/samples/members/driver.py) has one function for each
+action, named like it, and `observe`, which reads the state. Each piece of it serves part of the picture.
 
-```python
-elif op == "perform":
-    inst, action, role = req["instance"], req["action"], req.get("role", "")
-    if action == "invite":
-        status, body = call("POST", "/members", role, {"id": inst})
-    else:
-        status, body = call("POST", f"/members/{inst}/{ROUTES[action]}", role)
-    ...
-elif op == "observe":
-    status, body = call("GET", f"/members/{req['instance']}")
-    state = "None" if status == 404 else STATES.get(body.get("status"), body.get("status"))
-```
+<AdapterMap />
+
+`sign_in`, `suspend` and `reactivate` are the same shape as `invite`, one arrow each. That is all you write for the
+app. The loop that reads statewalk's requests and calls these functions is in
+[`statewalk_io.py`](https://github.com/standardbeagle/testwalk/blob/main/samples/members/statewalk_io.py), and it would
+be the same for another app.
+
+Each scenario is a pass through the picture, and every pass calls the same functions. In one run of the 246 scenarios a
+proxy between statewalk and the adapter counted 1,909 calls to the six actions and 4,338 to `observe`.
 
 ## 4. testwalk runs it
 
@@ -151,6 +148,8 @@ got there. (stdout carries the same failures as JSON lines, and the result last.
 Follow the path: invite `m1`, remove them before they sign in, restore them. The model expects `Invited`. The app
 says `Active`: a person who never signed in, never accepted anything, is now an active member holding a seat.
 
+<Lifecycle bug actions={['restore']} alt="The same lifecycle with both restore arrows lit, and a dashed red arrow from RemovedInvite to Active labelled: the app went here." caption="The model's restore arrows, and where the app went." />
+
 The handler:
 
 ```python
@@ -191,8 +190,8 @@ run 01ma1ehye6vf1mr4rytqpqxtch  2 tiers  wall 39.82 s  ok
 
 - The unit tests were not careless. They covered each handler. The bug lived in an ordering of handlers.
 - The model is short, and says nothing about HTTP. The paths came from the model, not from anyone's memory.
-- The driver is the only code that knows the app's API. Point a second driver at the UI (Playwright) and the same
-  model checks the UI.
+- The adapter is the only code that knows the app's API. Write a second one for the UI (Playwright) and the same model
+  checks the UI.
 
 Next: [the models tier](/testwalk/concepts/models/), [statewalk](/testwalk/models/statewalk/), and
 [TLC](/testwalk/models/tlc/).

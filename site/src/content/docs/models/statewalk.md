@@ -4,11 +4,7 @@ description: Write a lifecycle model in KDL, check it, generate scenarios, and r
 ---
 
 [statewalk](https://github.com/standardbeagle/statewalk) is the model checker and scenario runner the models tier
-calls. Install it beside testwalk:
-
-```sh
-dotnet tool install -g Statewalk
-```
+calls. [Install](/testwalk/start/install/) builds it beside testwalk.
 
 ## A model
 
@@ -65,12 +61,15 @@ statewalk run members.kdl features --driver "python3 driver.py" --refusals
 `run` compares the app with the model after every step. On a mismatch it replays the shortest path to the
 failing step, to confirm it, and reports that path.
 
-## A driver
+## An adapter
 
-A statewalk driver is a program that speaks JSON lines: `hello`, `reset`, `perform`, `observe`, `bye`. The
-sample's is under 70 lines of Python over HTTP:
-[samples/members/driver.py](https://github.com/standardbeagle/testwalk/blob/main/samples/members/driver.py).
-A .NET driver can use the `Statewalk.DriverKit` package.
+An adapter (statewalk calls it a driver) is a program that speaks JSON lines: `hello`, `reset`, `perform`, `observe`,
+`bye`. In practice it is one function per action and one that reads the state. The sample's is Python over HTTP:
+[samples/members/driver.py](https://github.com/standardbeagle/testwalk/blob/main/samples/members/driver.py), with the
+JSON-lines loop in
+[statewalk_io.py](https://github.com/standardbeagle/testwalk/blob/main/samples/members/statewalk_io.py).
+A .NET adapter can use the `Statewalk.DriverKit` library. The [tutorial](/testwalk/start/tutorial/#3-the-adapter) shows
+each function beside the arrows it serves.
 
 ## In testwalk
 

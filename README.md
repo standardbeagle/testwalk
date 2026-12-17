@@ -16,10 +16,11 @@ a scenario for every step and every pair of steps from each of those states. tes
 scenarios beside your other tests, compares the app with the model after each step, and reports a mismatch the
 moment it is found, with the steps that led to it.
 
-[![testwalk finds a restore bug that seven green unit tests miss (100 s video)](site/public/videos/testwalk-demo.webp)](site/public/videos/testwalk-demo.mp4)
+[![The members lifecycle as a diagram: restoring someone who never signed in should lead back to Invited, and the app makes them Active](site/public/videos/testwalk-demo.webp)](https://dev.standardbeagle.com/testwalk/start/tutorial/)
 
-<sub>[Watch testwalk find the restore bug seven passing unit tests miss](https://dev.standardbeagle.com/testwalk/start/tutorial/)
-(100 seconds, with sound) · [Run the sample](#try-it) · [Docs](https://dev.standardbeagle.com/testwalk/)</sub>
+<sub>[Watch the film](https://dev.standardbeagle.com/testwalk/start/tutorial/) (3:41, with sound and chapters): the bug, the
+model, the adapter, five passes through the diagram, the run, the fix · [Run the sample](#try-it) ·
+[Docs](https://dev.standardbeagle.com/testwalk/)</sub>
 
 ## Found in our own tools
 
@@ -33,20 +34,23 @@ show; the sample below reproduces the same kind of bug.
 
 ## Try it
 
-testwalk runs on Linux (on Windows, use WSL2; macOS is untested). You need git and util-linux `setsid` (most distributions have
-both), the .NET 10 SDK, and Python 3 for this sample.
+testwalk runs on Linux (on Windows, use WSL2; macOS is untested). You need git and util-linux `setsid` (most
+distributions have both), the .NET 10 SDK, and Python 3 for this sample. The packages are not on nuget.org yet, so this builds them from source:
 
 ```sh
-dotnet tool install -g Testwalk
-dotnet tool install -g Statewalk          # the model checker testwalk runs
-export PATH="$PATH:$HOME/.dotnet/tools"   # if your shell cannot find them
+git clone https://github.com/standardbeagle/statewalk      # the model checker testwalk runs
 git clone https://github.com/standardbeagle/testwalk
+dotnet pack statewalk/src/Statewalk -c Release -o nupkg
+dotnet pack testwalk/src/Testwalk -c Release -o nupkg
+dotnet tool install -g Statewalk --add-source ./nupkg
+dotnet tool install -g Testwalk --add-source ./nupkg
+export PATH="$PATH:$HOME/.dotnet/tools"                    # if your shell cannot find them
 cd testwalk/samples/members
-testwalk                                  # runs every tier in testwalk.kdl: unit, then models
+testwalk                                                   # runs every tier in testwalk.kdl: unit, then models
 ```
 
-The sample ships with the bug, so the run fails, after a few seconds (2 s on an idle 32-core machine, 40 s on a busy 12-core one). All seven unit tests pass; 42 of the 246
-generated scenarios fail, every one on the same thing: **expected Invited, observed Active**. An excerpt of the
+The sample ships with the bug, so the run fails, after a few seconds (2 s on an idle 32-core machine, 40 s on a busy
+12-core one). All seven unit tests pass; 42 of the 246 generated scenarios fail, every one on the same thing: **expected Invited, observed Active**. An excerpt of the
 output:
 
 ```
@@ -78,8 +82,25 @@ goes through it step by step.
 
 ## What you write
 
-**A model**, in KDL. This is the part of
-[`members.kdl`](samples/members/members.kdl) that catches the bug:
+**A model**, in KDL: the states a member can be in, and the actions that move them. statewalk draws it, so this is
+[`members.kdl`](samples/members/members.kdl) as a picture:
+
+```mermaid
+stateDiagram-v2
+    direction LR
+    None --> Invited : invite
+    Invited --> Active : sign_in
+    Active --> Suspended : suspend
+    Suspended --> Active : reactivate
+    Invited --> RemovedInvite : remove
+    Active --> Removed : remove
+    Suspended --> Removed : remove
+    Removed --> Active : restore
+    RemovedInvite --> Invited : restore
+    note right of RemovedInvite : the app shows "removed" too
+```
+
+And this is the part that catches the bug:
 
 ```kdl
 state "Removed"                                // removed after signing in
@@ -100,8 +121,25 @@ action "restore" {
 
 The whole model is 50 lines: two members, six actions, 36 reachable states.
 
-**An adapter**, in any language (statewalk calls it a driver): it turns each step into a call against your app
-and reports the state the app shows. The sample's [`driver.py`](samples/members/driver.py) is 68 lines of Python over HTTP.
+**An adapter**, in any language (statewalk calls it a driver): one small function for each action, and one that reads
+the state. From the sample's [`driver.py`](samples/members/driver.py):
+
+```python
+def remove(member, role):                          # every "remove" arrow above
+    return call("POST", f"/members/{member}/remove", role)
+
+
+def restore(member, role):                         # both "restore" arrows
+    return call("POST", f"/members/{member}/restore", role)
+
+
+def observe(member):                               # which state is the member in?
+    status, body = call("GET", f"/members/{member}")
+    return "None" if status == 404 else STATES.get(body["status"], body["status"])
+```
+
+Every scenario reuses those functions: 246 of them, with nothing more to write. The JSON-lines loop that talks to
+statewalk is [a file of its own](samples/members/statewalk_io.py) that knows nothing about the app.
 
 **A `testwalk.kdl`** that puts the model beside your other tests (abridged; the
 [full file](samples/members/testwalk.kdl) also declares how to start the app, as `serve`):

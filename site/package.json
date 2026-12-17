@@ -7,7 +7,7 @@
     "node": ">=22.12.0"
   },
   "scripts": {
-    "sync": "node scripts/sync-reference.mjs",
+    "sync": "node scripts/sync-reference.mjs && node scripts/check-readme.mjs",
     "dev": "npm run sync && astro dev",
     "build": "npm run sync && astro build",
     "preview": "astro preview",
