@@ -127,21 +127,23 @@ testwalk
 ```
 
 ```
-unit  wall 0.48 s  ok
-serve  python3 app.py --port {app.port}  ready http://127.0.0.1:7571  0.40 s  ok
+unit  wall 0.04 s  ok
+serve  python3 app.py --port {app.port}  ready http://127.0.0.1:11181  0.06 s  ok
 models  statewalk check members.kdl: 1 passed, 0 failed, 0 not checked
 models  statewalk gen members.kdl: 1 passed, 0 failed, 0 not checked
-FAIL models run members.kdl > remove m1: Invited -> RemovedInvite, then restore m1: RemovedInvite -> Invited (0.07 s): state-mismatch: m1 expected Invited, observed Active; path: invite on m1 as olive → remove on m1 as olive → restore on m1 as olive (pairs.feature:94: Do restore on m1 as olive) — repro: statewalk run members.kdl out/features --driver 'python3 driver.py' --refusals
+FAIL models run members.kdl > remove m1: Invited -> RemovedInvite, then restore m1: RemovedInvite -> Invited (0.01 s): state-mismatch: m1 expected Invited, observed Active; path: invite on m1 as olive → remove on m1 as olive → restore on m1 as olive (pairs.feature:94: Do restore on m1 as olive) — repro: testwalk --tier models --select 'run members.kdl > remove m1: Invited -> RemovedInvite, then restore m1: RemovedInvite -> Invited'
 (41 more FAIL lines)
 models  statewalk run members.kdl: 204 passed, 42 failed, 0 not checked
-models  248 tests  42 failed  37.17 s  7/s  wall 39.09 s  fail
-serve  stopped  0.01 s
-run 01ma1egpp9dbcnsa7n6vdk4z9z  2 tiers  wall 39.57 s  fail
+models  coverage: .testwalk/coverage/models/members.json
+models  248 tests  42 failed  1.86 s  133/s  wall 2.15 s  fail
+serve  stopped  0.00 s
+run 01ma2bwk7tzx9jkx4qqrg9aa02  2 tiers  wall 2.19 s  fail
 ```
 
 The unit tier passes. The models tier fails 42 of its 246 scenarios, every one a restore of someone who never
 signed in, and each `FAIL` line says what differed (`m1 expected Invited, observed Active`) and the path that
-got there. (stdout carries the same failures as JSON lines, and the result last.)
+got there, ending with the command that reruns that one scenario. (stdout carries the same failures as JSON lines,
+and the result last.)
 
 ## 5. The bug
 
@@ -176,14 +178,15 @@ testwalk
 ```
 
 ```
-unit  wall 0.16 s  ok
-serve  python3 app.py --port {app.port}  ready http://127.0.0.1:50282  0.17 s  ok
+unit  wall 0.04 s  ok
+serve  python3 app.py --port {app.port}  ready http://127.0.0.1:17276  0.06 s  ok
 models  statewalk check members.kdl: 1 passed, 0 failed, 0 not checked
 models  statewalk gen members.kdl: 1 passed, 0 failed, 0 not checked
 models  statewalk run members.kdl: 246 passed, 0 failed, 0 not checked
-models  248 tests  37.43 s  7/s  wall 39.65 s  ok
-serve  stopped  0.05 s
-run 01ma1ehye6vf1mr4rytqpqxtch  2 tiers  wall 39.82 s  ok
+models  coverage: .testwalk/coverage/models/members.json
+models  248 tests  1.65 s  150/s  wall 1.92 s  ok
+serve  stopped  0.00 s
+run 01ma2bwr6jmhrqa2ae3pktbpnt  2 tiers  wall 1.96 s  ok
 ```
 
 ## What to take from it

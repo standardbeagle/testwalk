@@ -54,19 +54,19 @@ The sample ships with the bug, so the run fails, after a few seconds (2 s on an 
 output:
 
 ```
-unit  wall 0.37 s  ok
+unit  wall 0.04 s  ok
 models  statewalk check members.kdl: 1 passed, 0 failed, 0 not checked
+models  statewalk gen members.kdl: 1 passed, 0 failed, 0 not checked
 FAIL models run members.kdl > remove m1: Invited -> RemovedInvite, then restore m1: RemovedInvite -> Invited
-  (0.07 s): state-mismatch: m1 expected Invited, observed Active; path: invite on m1 as olive → remove on m1
-  as olive → restore on m1 as olive (pairs.feature:94: Do restore on m1 as olive) — repro: statewalk run
-  members.kdl out/features --driver 'python3 driver.py' --refusals
+  (0.01 s): state-mismatch: m1 expected Invited, observed Active; path: invite on m1 as olive → remove on m1
+  as olive → restore on m1 as olive (pairs.feature:94: Do restore on m1 as olive) — repro: testwalk --tier
+  models --select 'run members.kdl > remove m1: Invited -> RemovedInvite, then restore m1: RemovedInvite -> Invited'
 models  statewalk run members.kdl: 204 passed, 42 failed, 0 not checked
 ```
 
 (41 more `FAIL` lines are left out above; every one is a restore of someone who never signed in.) The scenario is a
-pair, *remove then restore*, run from a state one step in, so the path is three steps long. `testwalk --tier models`
-reruns the model's scenarios with the app started; the `repro` line is the same run through statewalk alone, for
-when the app is already up.
+pair, *remove then restore*, run from a state one step in, so the path is three steps long. The `repro` line reruns
+that one scenario, with the app started; `testwalk --tier models` reruns them all.
 
 The fix is one line in `app.py`:
 

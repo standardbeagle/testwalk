@@ -63,11 +63,15 @@ public sealed class RunValues
         ImmutableInterlocked.Update(ref _secrets, (held, added) => held.Add(added), secret);
     }
 
-    /// <summary>Every placeholder value, with a tier's own <c>{reports}</c> when there is one.</summary>
+    /// <summary>The repository's root, the <c>{repo}</c> placeholder.</summary>
+    public string? Repo { get; set; }
+
+    /// <summary>Every placeholder value, with a tier's own <c>{reports}</c> when there is one, and <c>{repo}</c>.</summary>
     public IReadOnlyDictionary<string, string> Placeholders(string? reports)
     {
         var values = new Dictionary<string, string>(_placeholders, StringComparer.Ordinal);
         if (reports is not null) values["reports"] = reports;
+        if (Repo is not null) values["repo"] = Repo;
         return values;
     }
 

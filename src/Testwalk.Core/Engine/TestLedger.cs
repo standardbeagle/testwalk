@@ -142,6 +142,30 @@ public static class LedgerTeardown
                 throw new InvalidOperationException($"no teardown for the ledger resource {resource.GetType().Name}");
         }
         var survivors = KillMembers(record, own).ToBuilder();
+        // Only a run that made a database, role or realm reaches the drivers that drop them: a run with none never
+        // loads Npgsql, so a missing or swapped driver (a tool updated under a running process) cannot touch it.
+        if (record.Resources.Any(r => r is LedgerDatabase or LedgerRole or LedgerRealm))
+        {
+            try
+            {
+                survivors.AddRange(await DropServicesAsync(record, services));
+            }
+            catch (Exception e) when (e is FileNotFoundException or FileLoadException or TypeLoadException or BadImageFormatException)
+            {
+                survivors.Add(new LedgerSurvivor($"the run's databases, roles and realms (the driver that drops them did not load: {e.Message})"));
+            }
+        }
+        foreach (var directory in record.Resources.OfType<LedgerDirectory>().Reverse())
+        {
+            if (Directory.Exists(directory.Path)) Directory.Delete(directory.Path, recursive: true);
+        }
+        return survivors.ToImmutable();
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static async Task<List<LedgerSurvivor>> DropServicesAsync(LedgerRecord record, ImmutableArray<HostService> services)
+    {
+        var survivors = new List<LedgerSurvivor>();
         // One admin connection per Postgres for the whole teardown, from the process's pool.
         var sessions = new Dictionary<int, NpgsqlConnection>();
         try
@@ -155,11 +179,7 @@ public static class LedgerTeardown
         {
             foreach (var session in sessions.Values) await session.DisposeAsync();
         }
-        foreach (var directory in record.Resources.OfType<LedgerDirectory>().Reverse())
-        {
-            if (Directory.Exists(directory.Path)) Directory.Delete(directory.Path, recursive: true);
-        }
-        return survivors.ToImmutable();
+        return survivors;
     }
 
     /// <summary>Drops one service resource and confirms it is gone; a survivor when it is not, or when its service cannot say.</summary>

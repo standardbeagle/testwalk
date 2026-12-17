@@ -36,7 +36,8 @@ FAIL models run members.kdl > remove m1: Invited -> RemovedInvite, then restore 
 ```
 
 The scenario is a pair of steps, *remove then restore*, run from a state one step in, which is why the path is
-three steps long. `testwalk --tier models` reruns the model's scenarios.
+three steps long. The full line ends with the command that reruns that one scenario; `testwalk --tier models`
+reruns them all.
 
 Fix the one line in `app.py`'s restore handler:
 
@@ -47,8 +48,9 @@ m["status"] = "active" if m["signed_in"] else "invited"
 and run `testwalk` again:
 
 ```
-unit  wall 0.21 s  ok
+unit  wall 0.04 s  ok
 models  statewalk check members.kdl: 1 passed, 0 failed, 0 not checked
+models  statewalk gen members.kdl: 1 passed, 0 failed, 0 not checked
 models  statewalk run members.kdl: 246 passed, 0 failed, 0 not checked
 ```
 

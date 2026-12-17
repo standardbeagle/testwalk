@@ -6,6 +6,19 @@
   JSON-lines loop is `statewalk_io.py`. `members.mmd` is the model's diagram, held to the model by a test, and the
   README, the tutorial and the demo film all draw it.
 
+## 0.2.2 (2026-12-17)
+
+What tman's and BeagleTerm's runs on 0.2.1 found.
+
+- **Selecting a run selects what it reads.** `--select "run <model>"`, or one of its scenarios, also runs the `gen`
+  node that writes its scenarios. A failed scenario's repro is `testwalk --tier <tier> --select '<scenario>'`, quoted,
+  and works as printed.
+- **Coverage has a fixed place.** `.testwalk/coverage/<tier>/<model>.json` in the repository, printed by the run;
+  `.testwalk/` ignores itself in git.
+- **`{repo}`**, the repository's root, in a tier's `run`, `select`, `env`, `build` and model nodes.
+- **Teardown never crashes a run.** A run that made no database never loads the database driver, so a tool updated
+  under a running process cannot fail its teardown; a teardown that throws keeps its ledger and says so, never exit 134.
+
 ## 0.2.1 (2026-12-17)
 
 What BeagleTerm's adoption found.
