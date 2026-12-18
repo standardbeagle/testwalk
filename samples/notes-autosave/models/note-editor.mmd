@@ -1,0 +1,14 @@
+stateDiagram-v2
+    %% note-editor: machine Editor
+    None : None
+    note right of None : the editor is not open
+    OnBPendingA : OnBPendingA
+    note right of OnBPendingA : observed as OnB, moved to b while a's save was pending
+    [*] --> None
+    None --> OnA : mount by writer
+    OnA --> OnADirty : edit by writer
+    OnA --> OnB : open_b by writer
+    OnADirty --> OnBPendingA : open_b by writer
+    OnADirty --> OnA : autosave by time
+    OnBPendingA --> OnB : autosave by time
+    OnB --> [*]

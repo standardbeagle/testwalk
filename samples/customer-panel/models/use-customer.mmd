@@ -1,0 +1,36 @@
+stateDiagram-v2
+    %% use-customer: machine Hook
+    None : None
+    note right of None : the panel is not open
+    Changed : Changed
+    note right of Changed : observed as Mounted, another customer selected  a second request is out
+    [*] --> None
+    None --> Mounted : mount by app / r1 None→Pending
+    Mounted --> Changed : rerender by app / r2 None→Pending / r1 Pending→Superseded
+    Mounted --> Unmounted : unmount by app / every Request Pending→Orphaned / every Request Superseded→Orphaned
+    Changed --> Unmounted : unmount by app / every Request Pending→Orphaned / every Request Superseded→Orphaned
+    Unmounted --> [*]
+
+stateDiagram-v2
+    %% use-customer: machine Request
+    None : None
+    note right of None : not started
+    Superseded : Superseded
+    note right of Superseded : observed as Pending, out, but another customer has been selected since
+    Orphaned : Orphaned
+    note right of Orphaned : observed as Pending, out, and the panel is closed
+    Ignored : Ignored
+    note right of Ignored : observed as Resolved, answered after it stopped mattering
+    Dropped : Dropped
+    note right of Dropped : observed as Rejected, failed after it stopped mattering
+    [*] --> None
+    Pending --> Resolved : resolve by network
+    Superseded --> Ignored : resolve by network
+    Orphaned --> Ignored : resolve by network
+    Pending --> Rejected : reject by network
+    Superseded --> Dropped : reject by network
+    Orphaned --> Dropped : reject by network
+    Resolved --> [*]
+    Ignored --> [*]
+    Rejected --> [*]
+    Dropped --> [*]
