@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.5 (2026-12-18)
+
+- **A reap survives a directory it cannot remove.** A dead run's directory holding files a container wrote as root
+  (statewalk's TLC, before statewalk ran it as the caller) made every later run on the host crash in its first reap.
+  The directory is now a survivor: named, its ledger kept, and the run goes on (#15, #25).
+- **The `tlc` node's container runs as the caller** (`--user <uid>:<gid>`), so it can never leave the caller anything
+  it cannot remove.
+
 ## 0.2.4 (2026-12-17)
 
 - **No realm sweep where no Keycloak is expected.** A run of a project that uses no Keycloak no longer asks the host's
