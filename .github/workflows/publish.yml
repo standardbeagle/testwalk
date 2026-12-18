@@ -2,7 +2,7 @@ name: release
 
 # Publishes the Testwalk tool to nuget.org for a v* tag pushed to this repository.
 # It uses nuget.org trusted publishing: no API key is stored anywhere. NuGet/login trades this job's GitHub OIDC
-# token for a one-hour key, which nuget.org grants only to this repository, this workflow file and the `release`
+# token for a one-hour key, which nuget.org grants only to this repository, this workflow file and the `production`
 # environment. That environment is limited to v* tags and waits for a maintainer's approval before the job runs.
 # The repository variable NUGET_USER holds the nuget.org profile name that owns the trusted publishing policy.
 on:
@@ -16,7 +16,7 @@ jobs:
   publish:
     if: github.repository == 'standardbeagle/testwalk'
     runs-on: [self-hosted, Linux, X64, build3]
-    environment: release
+    environment: production
     permissions:
       contents: read
       id-token: write   # the OIDC token NuGet/login exchanges for a short-lived key
