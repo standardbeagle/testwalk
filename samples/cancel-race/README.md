@@ -95,24 +95,28 @@ to its pause point; its `save` lets it go and waits for its answer:
 private async Task<Reply> ReadAsync(string side)
 {
     _seams.Arm(side, Points[side]);
-    var work = _seams.Run(side, () => Task.FromResult(side == "worker"
+    var work = _seams.Run(side, async () => side == "worker"
         ? new Worker(_store).Complete("j1", "42 rows").ToString()
-        : new Canceller(_store).Cancel("j1").ToString()));
-    var settled = await _seams.SettleAsync(side, work);   // parked at its point, or ended: refused
+        : new Canceller(_store).Cancel("j1").ToString());
+    var parked = _seams.UntilParkedAsync(side, Points[side]);
+    await Task.WhenAny(parked, work, Task.Delay(Bound));   // parked at its point, or answered: refused
     ...
 }
 
 private async Task<Reply> SaveAsync(string side)
 {
     _seams.Go(side);
-    var settled = await _seams.SettleAsync(side, work);
+    await Task.WhenAny(work, Task.Delay(Bound));            // its answer
     ...
 }
 ```
 
 So the scenario "worker reads, canceller reads, canceller saves, worker saves" happens in the real code in exactly
-that order, every run, with no sleeps and no load. `observe` reads the job from the store and each side's state
-from its call: not started, parked, or the answer it returned.
+that order, every run, with no sleeps and no load. No step waits on a clock for its answer: each side's call has no
+lock to block on, so it parks or it answers, and a slow machine only makes that later. `Bound` (30 s) only turns a
+hung call into a driver fault, never a verdict, and the test `A_slow_machine_changes_no_verdict` starts every call a
+second late and gets the same result. `observe` reads the job from the store and each side's state from its call:
+not started, parked, or the answer it returned.
 
 ## Run it
 

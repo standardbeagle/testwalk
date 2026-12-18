@@ -46,23 +46,36 @@ sealed class RaceDriver : IDriverHandler
         };
     }
 
+    // How late each side's call starts, in ms (STATEWALK_SLOW_START_MS, default 0). A slow or loaded machine is the
+    // same as a late start; the sample's tests set it to show no verdict depends on how fast the machine is.
+    private static readonly int SlowStart = int.TryParse(Environment.GetEnvironmentVariable("STATEWALK_SLOW_START_MS"), out var ms) ? ms : 0;
+
+    // The longest a side may take to reach its point or answer. Past it the step is a driver fault, never a verdict.
+    private static readonly TimeSpan Bound = TimeSpan.FromSeconds(30);
+
     // Start the side's call and let it run to its pause point. A call that answers before it gets there was refused.
+    // Nothing here waits on a clock for its answer: the call has no lock to block on, so it parks or it answers, and
+    // a slow machine only makes that later.
     private async Task<Reply> ReadAsync(string side)
     {
         if (_sides.ContainsKey(side)) return DriverHost.Unsupported($"{side} has already read the job");
         _seams.Arm(side, Points[side]);
-        var work = _seams.Run(side, () => Task.FromResult(side == "worker"
-            ? new Worker(_store).Complete("j1", "42 rows").ToString()
-            : new Canceller(_store).Cancel("j1").ToString()));
-        var settled = await _seams.SettleAsync(side, work);
-        if (settled.Kind == SettleKind.Parked)
+        var work = _seams.Run(side, async () =>
+        {
+            if (SlowStart > 0) await Task.Delay(SlowStart);
+            return side == "worker"
+                ? new Worker(_store).Complete("j1", "42 rows").ToString()
+                : new Canceller(_store).Cancel("j1").ToString();
+        });
+        var parked = _seams.UntilParkedAsync(side, Points[side]);
+        if (await Task.WhenAny(parked, work, Task.Delay(Bound)) is var first && first == parked && await parked)
         {
             _sides[side] = work;
             return DriverHost.Done();
         }
-        if (settled.Kind == SettleKind.Ended)
+        if (work.IsCompleted)
             return DriverHost.Refused(await work == nameof(Cancellation.AlreadyFinished) ? "already_finished" : "cancelled");
-        return Reply.Fault($"{side} neither reached {Points[side]} nor answered");
+        return Reply.Fault($"{side} neither reached {Points[side]} nor answered within {Bound.TotalSeconds:0} s");
     }
 
     // Let the parked side write, and wait for what it is told.
@@ -70,8 +83,9 @@ sealed class RaceDriver : IDriverHandler
     {
         if (!_sides.TryGetValue(side, out var work) || work.IsCompleted) return DriverHost.Unsupported($"{side} is not waiting to write");
         _seams.Go(side);
-        var settled = await _seams.SettleAsync(side, work);
-        return settled.Kind == SettleKind.Ended ? DriverHost.Done() : Reply.Fault($"{side} did not answer after its write ({settled})");
+        return await Task.WhenAny(work, Task.Delay(Bound)) == work
+            ? DriverHost.Done()
+            : Reply.Fault($"{side} did not answer within {Bound.TotalSeconds:0} s of its write");
     }
 
     public Task<Reply> ObserveAsync(Request r, CancellationToken ct)
