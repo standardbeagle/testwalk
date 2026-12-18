@@ -21,7 +21,8 @@ jobs:
   build:
     # A fork's pull request runs on a GitHub-hosted runner; everything else on the project's self-hosted runners
     # (see "CI runners" in CONTRIBUTING.md).
-    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && 'ubuntu-latest' || fromJSON('["self-hosted", "Linux", "X64", "build3"]') }}
+    # The site build needs only Node, and hosted minutes are free for a public repository.
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
