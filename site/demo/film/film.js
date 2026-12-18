@@ -55,7 +55,7 @@ const seamTable = () => { // "plain build: reap.loaded x0, ..." and "seams build
 	return ['pause point      ordinary build   test build', ...Object.keys(plain).map((n) => `${n.padEnd(17)}${plain[n].padEnd(17)}${seams[n]}`)];
 };
 const raceOut = (k) => [R[k].summary, ...R[k].failure.filter((l) => !/^(state-mismatch|at: )/.test(l))].join('\n');
-$('#builds').innerHTML = `<div id="b-intro"><h3>What tman should record</h3><div class="say">tman kill &lt;run&gt; asks a run to stop.<br>Its record should then read <b>killed, exit 75</b>.<br>In one models run on a busy machine, it read <b style="color:${RED}">exit 130</b>.</div></div>`
+$('#builds').innerHTML = `<div id="b-intro"><h3>What tman should record</h3><div class="say">tman kill &lt;run&gt; asks a run to stop.<br>Its record should then read <b>killed, exit 75</b>.<br>In one run of its models, on a busy machine, it read <b style="color:${RED}">exit 130</b>.</div></div>`
 	+ `<div id="b-check"><h3>statewalk check race-outcome.kdl <span style="font-weight:400;color:var(--dim)">(recorded)</span></h3><div class="out">${esc(R.check.join('\n'))}</div></div>`
 	+ [['before', 'tman with the fix taken out of the sweep', RED], ['fixed', 'tman main (PR #50)', GREEN]].map(([k, title, c]) => `<div id="b-${k}"><h3>${title} <span style="font-weight:400;color:var(--dim)">(recorded)</span></h3><div class="verdict" style="color:${c}">${esc(verdictOf(R[k]))}</div><div class="out">${esc(raceOut(k))}</div></div>`).join('')
 	+ `<div id="b-seams"><h3>Pause point names in each build of tman <span style="font-weight:400;color:var(--dim)">(recorded)</span></h3><div class="out">${esc([...seamTable(), 'SeamsCompiledOutTests: ' + R.seamtest[0].replace(/ - Tman.*$/, '').replace(/\s+/g, ' ')].join('\n'))}</div></div>`
@@ -215,6 +215,7 @@ const scenes = {
 		$('#rs1 rect').setAttribute('stroke', t > at[1] && t < at[3] ? AMBER : '#4d546e'); $('#rs2 rect').setAttribute('stroke', t > at[2] && t < at[4] ? AMBER : '#4d546e');
 		const pin = (id, i, on) => { const s = raceSteps[i]; $(id).setAttribute('opacity', on); $(id).setAttribute('transform', `translate(${s.x - 75},${20 + s.lane * 230})`); };
 		pin('#p1', 1, during(t, at[1] + 0.3, at[3] + 0.4)); pin('#p2', 2, during(t, at[2] + 0.3, at[4] + 0.4));
+		$('#rs4 foreignObject div').textContent = t >= L.c9.s ? 'the sweep re-reads under the lock, sees killed, and leaves it' : WORDS.resume[1];
 		const last = $('#rs4 rect'); if (t > L.c8.s + 3) last.setAttribute('stroke', t < L.c9.s ? RED : GREEN);
 		const show = (id, from, to) => { const on = t >= from && t < to; $(id).style.display = on ? 'block' : 'none'; $(id).style.opacity = on ? ramp(t, from) * during(t, a, b) : 0; };
 		show('#b-intro', a, L.c3.s); show('#b-check', L.c3.s, L.c5.s);
@@ -256,7 +257,7 @@ function show(t) {
 		[...handlers.querySelectorAll('.row')].forEach((row, j) => { const n = NAMES[j], c = n === 'observe' ? BLUE : AMBER, on = S.active?.name === n; const [b, dots, u] = row.children; b.style.color = c; row.style.background = on ? `${c}2e` : 'transparent'; row.style.boxShadow = on ? `inset 0 0 0 2px ${c}` : 'none';
 			if (S.pass) { const k = S.pass.done[n]; dots.innerHTML = `<i style="background:${c}"></i>`.repeat(k); u.textContent = k ? `× ${k}` : ''; }
 			else { const total = n === 'observe' ? data.observes : data.calls[n]; dots.innerHTML = `<i style="background:${c};border-radius:6px;height:22px;width:${total / data.observes * S.totals * 100}%"></i>`; u.textContent = Math.round(total * S.totals).toLocaleString('en'); } });
-		handlers.querySelector('p').textContent = S.pass ? (pass ? 'Each dot is one call. The counts add up over the passes so far.' : '') : `${data.performs.toLocaleString('en')} action calls and ${data.observes.toLocaleString('en')} observes, counted by a proxy between statewalk and the adapter.`;
+		handlers.querySelector('p').textContent = S.pass ? (pass ? 'Each dot is one call. The counts add up over the passes so far.' : '') : S.totals < 1 ? 'Counting the calls as the run makes them.' : `${data.performs.toLocaleString('en')} action calls and ${data.observes.toLocaleString('en')} observes, counted by a proxy between statewalk and the adapter.`;
 	}
 }
 window.show = show; window.end = end; show(0); window.ready = true;
