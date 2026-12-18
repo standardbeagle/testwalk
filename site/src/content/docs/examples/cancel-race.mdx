@@ -61,14 +61,16 @@ pause point; its `save` lets it go and waits for its answer:
 
 ```csharp
 _seams.Arm(side, Points[side]);
-var work = _seams.Run(side, () => Task.FromResult(side == "worker"
+var work = _seams.Run(side, async () => side == "worker"
     ? new Worker(_store).Complete("j1", "42 rows").ToString()
-    : new Canceller(_store).Cancel("j1").ToString()));
-var settled = await _seams.SettleAsync(side, work);   // parked at its point, or ended: refused
+    : new Canceller(_store).Cancel("j1").ToString());
+var parked = _seams.UntilParkedAsync(side, Points[side]);
+await Task.WhenAny(parked, work, Task.Delay(Bound));   // parked at its point, or answered: refused
 ```
 
 So "worker reads, canceller reads, canceller saves, worker saves" happens in the real code in that order, every
-run, with no sleeps and no load.
+run, with no sleeps and no load. No step waits on a clock for its answer, so a slow machine gets the same verdict;
+a test starts every call a second late to check it.
 
 ## The run
 
