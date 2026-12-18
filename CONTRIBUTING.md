@@ -56,7 +56,7 @@ The `runs-on:` expressions in `.github/workflows/` send an honest fork pull requ
 works. They do not stop a dishonest one.
 
 Releases (`publish.yml`) run only for a `v*` tag pushed to this repository, in the `production` environment, which is
-limited to v* tags and waits for a maintainer's approval. Publishing uses nuget.org trusted publishing: no API key is
+limited to v* tags. A tag publishes without a further approval. Publishing uses nuget.org trusted publishing: no API key is
 stored. The job trades its GitHub OIDC token for a one-hour key that nuget.org grants only to this repository's
 `publish.yml` in the `production` environment.
 
