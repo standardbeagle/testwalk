@@ -93,15 +93,11 @@ That one wrong rule fails 42 of the 246 generated scenarios: every one that rest
 
 Linux (or WSL2; macOS is untested) with git, the [.NET 10 SDK](https://dotnet.microsoft.com/download) and
 Python 3. The sample uses the standard library only, and testwalk picks a free port for the app.
-The packages are not on nuget.org yet, so this builds them from source:
 
 ```sh
-git clone https://github.com/standardbeagle/statewalk      # the model checker testwalk runs
-git clone https://github.com/standardbeagle/testwalk
-dotnet pack statewalk/src/Statewalk -c Release -o nupkg
-dotnet pack testwalk/src/Testwalk -c Release -o nupkg
-dotnet tool install -g Statewalk --add-source ./nupkg
-dotnet tool install -g Testwalk --add-source ./nupkg
+dotnet tool install -g Testwalk
+dotnet tool install -g Statewalk                           # the model checker testwalk runs
+git clone https://github.com/standardbeagle/testwalk       # for the sample
 export PATH="$PATH:$HOME/.dotnet/tools"                    # if your shell cannot find them
 cd testwalk/samples/members && testwalk                    # fails on purpose, in seconds
 ```

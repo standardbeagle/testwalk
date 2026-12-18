@@ -35,8 +35,7 @@ Two worked examples, both public:
   same interleavings.
 
 The pause-point machinery both projects built by hand is now a package, `Statewalk.Seams`, beside
-Statewalk.DriverKit. It ships with statewalk 1.2.0, the next release; until that is on nuget.org, build it from
-source (`dotnet pack src/Statewalk.Seams` in the statewalk repository) into a local feed. Go and C++ use the same pattern with build tags and `#ifdef` (below).
+Statewalk.DriverKit, on nuget.org since statewalk 1.2.0. Go and C++ use the same pattern with build tags and `#ifdef` (below).
 
 ## 1. Model the threads, not the feature
 
@@ -123,8 +122,7 @@ That is a **pause point**: a named call at a step's boundary in the product's co
 ### .NET: Statewalk.Seams
 
 ```xml
-<!-- The product's project. A build with -p:StatewalkSeams=true keeps the points; every other build drops them.
-     1.2.0 is the next statewalk release; until it is published, pack it from source into a local feed. -->
+<!-- The product's project. A build with -p:StatewalkSeams=true keeps the points; every other build drops them. -->
 <PackageReference Include="Statewalk.Seams" Version="1.2.0" PrivateAssets="all" />
 ```
 

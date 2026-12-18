@@ -3,9 +3,6 @@ title: CI
 description: Run testwalk in GitHub Actions or any CI, keep its history between runs, and read its result.
 ---
 
-The install lines below work once the packages are on nuget.org. Until then, build them in the job as
-[Install](/testwalk/start/install/) does.
-
 testwalk needs nothing from the CI system beyond a Linux machine, .NET 10 and your toolchains. Its exit code is
 the verdict, so any CI reads it.
 

@@ -57,15 +57,12 @@ on the docs site has the details.
 ## Try it
 
 testwalk runs on Linux (on Windows, use WSL2; macOS is untested). You need git and util-linux `setsid` (most
-distributions have both), the .NET 10 SDK, and Python 3 for this sample. The packages are not on nuget.org yet, so this builds them from source:
+distributions have both), the .NET 10 SDK, and Python 3 for this sample.
 
 ```sh
-git clone https://github.com/standardbeagle/statewalk      # the model checker testwalk runs
-git clone https://github.com/standardbeagle/testwalk
-dotnet pack statewalk/src/Statewalk -c Release -o nupkg
-dotnet pack testwalk/src/Testwalk -c Release -o nupkg
-dotnet tool install -g Statewalk --add-source ./nupkg
-dotnet tool install -g Testwalk --add-source ./nupkg
+dotnet tool install -g Testwalk
+dotnet tool install -g Statewalk                           # the model checker testwalk runs
+git clone https://github.com/standardbeagle/testwalk       # for the sample
 export PATH="$PATH:$HOME/.dotnet/tools"                    # if your shell cannot find them
 cd testwalk/samples/members
 testwalk                                                   # runs every tier in testwalk.kdl: unit, then models

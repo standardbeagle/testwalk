@@ -121,13 +121,10 @@ not started, parked, or the answer it returned.
 ## Run it
 
 You need the .NET 10 SDK, docker for TLC, testwalk and statewalk
-([install](https://dev.standardbeagle.com/testwalk/start/install/)), and statewalk's `Statewalk.DriverKit` and
-`Statewalk.Seams` packages. They are not on nuget.org yet: pack them into `nupkg/` beside your clones, where the
-repository README's "Try it" puts the other packages, and the sample finds them there.
+([install](https://dev.standardbeagle.com/testwalk/start/install/)), and a clone of this repository. The sample restores
+statewalk's `Statewalk.DriverKit` and `Statewalk.Seams` packages from nuget.org.
 
 ```sh
-dotnet pack statewalk/src/Statewalk.DriverKit -c Release -o nupkg   # beside your clones, once
-dotnet pack statewalk/src/Statewalk.Seams -c Release -o nupkg
 cd testwalk/samples/cancel-race
 testwalk
 ```

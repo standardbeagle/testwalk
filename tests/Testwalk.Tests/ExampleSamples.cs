@@ -32,7 +32,6 @@ internal static class ExampleSamples
             ["GOCACHE"] = Environment.GetEnvironmentVariable("GOCACHE") is { Length: > 0 } go ? go : Path.Combine(home, ".cache", "go-build"),
             ["GOMODCACHE"] = Environment.GetEnvironmentVariable("GOMODCACHE") is { Length: > 0 } mod ? mod : Path.Combine(home, "go", "pkg", "mod"),
         };
-        if (Environment.GetEnvironmentVariable("STATEWALK_FEED") is { Length: > 0 } feed) env["STATEWALK_FEED"] = feed;
         return env;
     }
 

@@ -3,8 +3,8 @@ namespace Testwalk.Tests;
 /// <summary>
 /// samples/cancel-race, the race example: the unit tests (the pause-point absence check among them) pass, every
 /// interleaving the model names is forced through the real code and the stale saves fail, the documented one-line
-/// fix passes, the unprotected model fails both checkers, and the docs quote the runs as they are. Needs docker and
-/// statewalk's DriverKit and Seams packages (STATEWALK_FEED, until they are on nuget.org).
+/// fix passes, the unprotected model fails both checkers, and the docs quote the runs as they are. Needs docker; the
+/// sample restores statewalk's DriverKit and Seams packages from nuget.org.
 /// </summary>
 [Trait("Tier", "Integration")]
 public sealed class CancelRaceSampleTests
@@ -15,27 +15,13 @@ public sealed class CancelRaceSampleTests
     private const string Path = "read on worker as sys → read on canceller as sys → save on canceller as sys → save on worker as sys";
     private const string Unprotected = "shortest path: init → read on worker → read on canceller → save on canceller → save on worker";
 
-    /// <summary>
-    /// statewalk's DriverKit and Seams packages are not on nuget.org yet, so the sample restores them from
-    /// STATEWALK_FEED (CI's "statewalk's driver packages" step makes it). Without it the sample's build fails NU1101
-    /// within seconds; this says so, rather than failing on a missing line of output.
-    /// </summary>
-    private static Dictionary<string, string> WithDriverPackages()
-    {
-        var env = ExampleSamples.Caches();
-        Assert.True(env.TryGetValue("STATEWALK_FEED", out var feed) && Directory.Exists(feed),
-            "STATEWALK_FEED names no folder of statewalk's DriverKit and Seams packages, which the sample needs until they are on " +
-            "nuget.org: pack them from statewalk (dotnet pack src/Statewalk.DriverKit and src/Statewalk.Seams -o <folder>) and set it");
-        return env;
-    }
-
     [Fact]
     public async Task Each_stale_save_forced_through_the_real_code_writes_over_the_other_side()
     {
         using var sample = new SampleGround("cancel-race");
         ExampleSamples.ShareTlaTools(sample);
 
-        var run = await sample.RunAsync([], WithDriverPackages(), minutes: 12);
+        var run = await sample.RunAsync([], ExampleSamples.Caches(), minutes: 12);
 
         Assert.True(run.Exit == 1, run.ToString());
         Assert.Contains(run.Lines, l => l.StartsWith("unit  5 tests", StringComparison.Ordinal) && l.EndsWith("ok", StringComparison.Ordinal));
@@ -56,7 +42,7 @@ public sealed class CancelRaceSampleTests
     {
         using var sample = new SampleGround("cancel-race");
         ExampleSamples.ShareTlaTools(sample);
-        var env = WithDriverPackages();
+        var env = ExampleSamples.Caches();
         env["STATEWALK_SLOW_START_MS"] = "1000";
 
         var run = await sample.RunAsync([], env, minutes: 15);
@@ -74,7 +60,7 @@ public sealed class CancelRaceSampleTests
         ExampleSamples.Fix(sample, "Jobs/JobStore.cs", "            var stored = _rows[changed.Id];\n",
             "            var stored = _rows[changed.Id];\n            if (stored.Version != changed.Version) return false;\n");
 
-        var run = await sample.RunAsync([], WithDriverPackages(), minutes: 12);
+        var run = await sample.RunAsync([], ExampleSamples.Caches(), minutes: 12);
 
         Assert.True(run.Exit == 0, run.ToString());
         Assert.Contains(run.Lines, l => l.Contains(Green, StringComparison.Ordinal));
