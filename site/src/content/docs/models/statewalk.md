@@ -12,8 +12,8 @@ calls. [Install](/testwalk/start/install/) builds it beside testwalk.
 model "members"
 fixture "empty-team"                    // the driver's reset puts the app here
 
-actor "olive" role="owner"
-actor "ivan" role="member"
+actor "sally" role="owner"
+actor "invitee" role="member"
 
 machine "Member" {
     state "None" unborn=#true           // not invited yet: the app has no record of it
@@ -23,8 +23,8 @@ machine "Member" {
     state "Removed"
     state "RemovedInvite" observe-as="Removed"   // the app shows both as "removed"
 
-    instance "m1" initial="None"
-    instance "m2" initial="None"
+    instance "jeff" initial="None"
+    instance "kim" initial="None"
 
     action "invite" creates=#true { move from="None" to="Invited"; roles "owner"; }
     action "sign_in" { move from="Invited" to="Active"; roles "member"; }
@@ -91,4 +91,4 @@ tier "models" {
 ```
 
 The `gen` node regenerates the scenarios on every run, so they never drift from the model. `serve` starts the
-app on a free port; the driver finds it in `WORKTRACK_TEST_APP_URL`.
+app on a free port; the driver finds it in `TESTWALK_TEST_APP_URL`.

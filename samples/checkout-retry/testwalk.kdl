@@ -1,0 +1,9 @@
+// The checkout's retry protocol, checked by TLC. Needs docker.
+//   testwalk
+tier "models" {
+  // The first client made a new key for every try. TLC must keep finding the double charge it causes:
+  // if a later edit to the spec stops it finding this one, the spec has stopped checking anything.
+  tlc "Checkout.tla" "--config" "as-built.cfg" "--expect-violation"
+  // The client as it is now: one key per checkout.
+  tlc "Checkout.tla" "--config" "fixed.cfg"
+}

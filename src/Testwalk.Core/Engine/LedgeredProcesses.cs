@@ -37,7 +37,7 @@ public sealed class LedgeredProcesses(RunLedger ledger, string setsid, string wo
 
     /// <summary>
     /// Runs <paramref name="argv"/> in the repository with this process's environment, less every
-    /// <c>WORKTRACK_TEST_*</c> variable it inherited, plus colour off (<see cref="PlainOutput"/>), then <paramref name="variables"/>, output bounded, and returns what it printed once it and every
+    /// <c>TESTWALK_TEST_*</c> variable it inherited, plus colour off (<see cref="PlainOutput"/>), then <paramref name="variables"/>, output bounded, and returns what it printed once it and every
     /// process it left in its group are gone. A program the host lacks is
     /// <see cref="CheckToolMissingException"/>, found as a shell standing in the repository would.
     /// <paramref name="label"/> names it to the credentials scan (<c>tier 'unit'</c>), never by its
@@ -53,7 +53,7 @@ public sealed class LedgeredProcesses(RunLedger ledger, string setsid, string wo
             // with it, so the output reaches its end and nothing outlives the step that made it.
             Exited: _ => LedgerTeardown.KillGroup(recorded!, ownRun: true));
         var output = await BoundedProcess.RunAsync(workingDirectory, gated, BoundedProcess.DefaultMaxOutputBytes, ct,
-            [CheckCli.InputVariable, .. InheritedContract()], PlainOutput.Under(variables), hooks);
+            [CheckCli.InputVariable, Runs.EarlierNames.Of(CheckCli.InputVariable)!, .. InheritedContract()], Runs.EarlierNames.WithEarlier(PlainOutput.Under(variables)).ToImmutableDictionary(), hooks);
         scan.Text($"the output of {label}", output.Stdout + "\n" + output.Stderr);
         return output;
     }
@@ -75,8 +75,9 @@ public sealed class LedgeredProcesses(RunLedger ledger, string setsid, string wo
         };
         foreach (var arg in gated.AsSpan()[1..]) start.ArgumentList.Add(arg);
         start.Environment.Remove(CheckCli.InputVariable);
+        start.Environment.Remove(Runs.EarlierNames.Of(CheckCli.InputVariable)!);
         foreach (var inherited in InheritedContract()) start.Environment.Remove(inherited);
-        foreach (var (name, value) in PlainOutput.Under(variables)) start.Environment[name] = value;
+        foreach (var (name, value) in Runs.EarlierNames.WithEarlier(PlainOutput.Under(variables))) start.Environment[name] = value;
 
         Process process;
         try
@@ -125,8 +126,9 @@ public sealed class LedgeredProcesses(RunLedger ledger, string setsid, string wo
         };
         foreach (var arg in gated.AsSpan()[1..]) start.ArgumentList.Add(arg);
         start.Environment.Remove(CheckCli.InputVariable);
+        start.Environment.Remove(Runs.EarlierNames.Of(CheckCli.InputVariable)!);
         foreach (var inherited in InheritedContract()) start.Environment.Remove(inherited);
-        foreach (var (name, value) in PlainOutput.Under(variables)) start.Environment[name] = value;
+        foreach (var (name, value) in Runs.EarlierNames.WithEarlier(PlainOutput.Under(variables))) start.Environment[name] = value;
         Process process;
         try
         {
@@ -158,7 +160,7 @@ public sealed class LedgeredProcesses(RunLedger ledger, string setsid, string wo
             ?? throw new CheckToolMissingException(argv[0].Contains('/')
                 ? $"'{argv[0]}' is not an executable file in {workingDirectory}"
                 : $"'{argv[0]}' is not on this host's PATH");
-        return [setsid, "/bin/sh", "-c", Gate, "worktrack-test-gate", program, .. argv.AsSpan()[1..]];
+        return [setsid, "/bin/sh", "-c", Gate, "testwalk-test-gate", program, .. argv.AsSpan()[1..]];
     }
 
     // Records the gate's pid in the ledger, then lets it exec the command.
@@ -180,10 +182,11 @@ public sealed class LedgeredProcesses(RunLedger ledger, string setsid, string wo
     /// </summary>
     private static IEnumerable<string> InheritedContract() =>
         Environment.GetEnvironmentVariables().Keys.Cast<string>()
-            .Where(name => name.StartsWith(ContractPrefix, StringComparison.Ordinal));
+            .Where(name => name.StartsWith(ContractPrefix, StringComparison.Ordinal)
+                || name.StartsWith(Runs.EarlierNames.Of(ContractPrefix)!, StringComparison.Ordinal));
 
-    /// <summary>The prefix every variable of the env contract carries (<c>WORKTRACK_TEST_RUN</c>, <c>WORKTRACK_TEST_PG_HOST</c>, ...).</summary>
-    public const string ContractPrefix = "WORKTRACK_TEST_";
+    /// <summary>The prefix every variable of the env contract carries (<c>TESTWALK_TEST_RUN</c>, <c>TESTWALK_TEST_PG_HOST</c>, ...).</summary>
+    public const string ContractPrefix = "TESTWALK_TEST_";
 }
 
 /// <summary>

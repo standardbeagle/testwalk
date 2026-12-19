@@ -165,8 +165,12 @@ public sealed class TlcOutputTests
         var check = new ModelCheck("tlc", ["models/tla/Proto.tla", "--config", "models/tla/Proto_bug.cfg", "-deadlock"], 3) { Tool = ModelCheck.Tlc };
         var argv = TlcContainer.Plan(check, "/repo", "/home/u/.cache/statewalk/tla2tools-1.8.0.jar").DockerArgv("run-7");
 
-        Assert.Equal(["docker", "run", "--label", "tman.run=run-7", "--rm", "--network", "none"], argv[..7].ToArray());
+        Assert.Equal(["docker", "run", "--label", "tman.run=run-7"], argv[..4].ToArray());
+        Assert.Contains("--rm", argv);
+        Assert.Equal("none", argv[argv.IndexOf("--network") + 1]);
         Assert.Contains("/repo/models/tla:/spec:ro", argv);
+        // As the caller, so a container never leaves the caller anything it cannot remove.
+        Assert.Equal(TlcContainer.CallerUser(), argv[argv.IndexOf("--user") + 1]);
         Assert.Contains("-noGenerateSpecTE", argv);
         Assert.Equal(["-config", "Proto_bug.cfg", "-deadlock", "Proto.tla"], argv[^4..].ToArray());
     }

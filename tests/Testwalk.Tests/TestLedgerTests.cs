@@ -42,6 +42,36 @@ public sealed class TestLedgerTests
         Assert.True(File.Exists(ledger));
     }
 
+    // A dead run's directory holding what this user cannot remove (a container wrote it as root) is a survivor:
+    // the reap names it and keeps the ledger, and does not throw, which ended every later run on the host.
+    [Fact]
+    public async Task A_dead_run_s_directory_that_cannot_be_removed_is_kept_and_named()
+    {
+        if (OperatingSystem.IsWindows() || Environment.UserName == "root") return;   // root removes it anyway
+        using var ground = RunnerGround.Create(RunnerGround.Tier("unit"));
+        Directory.CreateDirectory(ground.Ledgers);
+        var made = Path.Combine(ground.Root, "made");
+        var locked = Path.Combine(made, "locked");
+        Directory.CreateDirectory(locked);
+        File.WriteAllText(Path.Combine(locked, "state"), "x");
+        File.SetUnixFileMode(locked, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        try
+        {
+            var ledger = Path.Combine(ground.Ledgers, "01locked.json");
+            File.WriteAllText(ledger, $$"""{"run":"01locked","runner":{"pid":1,"startTime":0},"repo":"/r","resources":[{"kind":"directory","path":"{{made}}"}]}""");
+
+            var reap = await ground.Run("reap");
+
+            Assert.Equal(CheckExitCodes.Unreadable, reap.Exit);
+            Assert.Contains($"directory {made} (", reap.Stderr);
+            Assert.True(File.Exists(ledger));
+        }
+        finally
+        {
+            File.SetUnixFileMode(locked, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+    }
+
     // A reap never touches a run in progress: its runner is this process.
     [Fact]
     public async Task A_live_runner_s_ledger_is_left_alone()
@@ -113,6 +143,33 @@ public sealed class TestLedgerTests
         finally
         {
             foreach (var pid in members) ProcFs.Signal(pid, ProcFs.SigKill);
+        }
+    }
+
+    // A container that ran as root can leave a file in the run's directory the runner cannot delete. The reap
+    // keeps the ledger and names the directory; it never throws, so the next run is not stopped by it.
+    [Fact]
+    [System.Runtime.Versioning.SupportedOSPlatform("linux")]
+    public async Task A_reap_keeps_the_ledger_of_a_directory_it_cannot_delete_and_does_not_throw()
+    {
+        var root = Directory.CreateTempSubdirectory("testwalk-undeletable-");
+        var locked = Path.Combine(root.FullName, "locked");
+        Directory.CreateDirectory(locked);
+        File.WriteAllText(Path.Combine(locked, "states.st"), "");
+        File.SetUnixFileMode(locked, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        try
+        {
+            var self = ProcFs.Stat(Environment.ProcessId)!;
+            var record = new LedgerRecord("01locked", new LedgerRunner(1, self.StartTime), "/r", [new LedgerDirectory(root.FullName)]);
+
+            var survivors = await LedgerTeardown.TearDownAsync(record, []);
+
+            Assert.Contains(survivors, s => s.What.StartsWith($"directory {root.FullName} ", StringComparison.Ordinal));
+        }
+        finally
+        {
+            File.SetUnixFileMode(locked, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            root.Delete(recursive: true);
         }
     }
 }

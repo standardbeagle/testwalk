@@ -1,10 +1,36 @@
 # Changelog
 
+## 0.2.5 (2026-12-18)
+
+- **A reap survives a directory it cannot remove.** A dead run's directory holding files a container wrote as root
+  (statewalk's TLC, before statewalk ran it as the caller) made every later run on the host crash in its first reap.
+  The directory is now a survivor: named, its ledger kept, and the run goes on (#15, #25).
+- **The `tlc` node's container runs as the caller** (`--user <uid>:<gid>`), so it can never leave the caller anything
+  it cannot remove.
+
+## 0.2.4 (2026-12-17)
+
+- **No realm sweep where no Keycloak is expected.** A run of a project that uses no Keycloak no longer asks the host's
+  Keycloak to sweep stale run realms, so a stopped one prints nothing. `testwalk reap` still sweeps, and when it
+  cannot reach Keycloak it says so once and names `testwalk services up`.
+
+## 0.2.3 (2026-12-17)
+
+- **testwalk's own names.** The env contract is `TESTWALK_TEST_*` (and `TESTWALK_KEEP_OUTPUT`, `TESTWALK_INPUT`,
+  `TESTWALK_REPO`); state lives under `~/.config/testwalk`, `~/.local/state/testwalk` and `~/.cache/testwalk`; new host
+  services are `testwalk-test-pg<major>` and `testwalk-test-kc<major>`; `testwalk init` writes `tests/Testwalk.Testing`
+  and `tests/testwalk-testing`; a test host reports query counts in `x-testwalk-query-cost`. The earlier names keep
+  working (docs/config.md, "Migrating from worktrack"): every variable is handed under both, read under either; an
+  existing services file, its containers, ledgers, Playwright store and adapter copies are used where they are.
+
 ## Unreleased
 
 - **The members sample reads as an adapter should.** `driver.py` is one function per action and an `observe`; the
   JSON-lines loop is `statewalk_io.py`. `members.mmd` is the model's diagram, held to the model by a test, and the
   README, the tutorial and the demo film all draw it.
+- **The members sample has people.** Sally owns the team and Jeff is the member she invites, removes and restores,
+  in the model, the tests and every quoted run. `app.py` serves Sally's page at `/`, where the bug can be clicked
+  through, and lists members at `GET /members`.
 
 ## 0.2.2 (2026-12-17)
 

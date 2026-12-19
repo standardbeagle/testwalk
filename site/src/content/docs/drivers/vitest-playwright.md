@@ -34,7 +34,7 @@ testwalk adds its own reporter for the run, so each test's result reaches it the
 reporter lives in the tier's report directory; your config does not change.
 
 The `serve` node starts your app on a free port for the run and stops it after. A tier that `needs "serve"`
-gets its URL in `WORKTRACK_TEST_APP_URL`; point Playwright's `baseURL` at it.
+gets its URL in `TESTWALK_TEST_APP_URL`; point Playwright's `baseURL` at it.
 
 `testwalk init ts` writes a small TypeScript adapter into the repository with typed accessors for those
 variables.

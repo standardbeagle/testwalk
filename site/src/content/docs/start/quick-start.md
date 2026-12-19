@@ -1,6 +1,6 @@
 ---
 title: Quick start
-description: Run testwalk on the sample app in two minutes, then point it at your own project.
+description: Run testwalk on the sample app, then set it up for your own project.
 ---
 
 ## See it find a bug
@@ -10,15 +10,12 @@ before they sign in, restore them, and the app makes them an active member.
 
 testwalk runs on Linux (on Windows, use WSL2; macOS is untested). You need git, the
 [.NET 10 SDK](https://dotnet.microsoft.com/download) and Python 3. The sample uses Python's standard library only,
-and testwalk starts the app on a free port. The packages are not on nuget.org yet, so this builds them from source:
+and testwalk starts the app on a free port.
 
 ```sh
-git clone https://github.com/standardbeagle/statewalk      # the model checker testwalk runs
-git clone https://github.com/standardbeagle/testwalk
-dotnet pack statewalk/src/Statewalk -c Release -o nupkg
-dotnet pack testwalk/src/Testwalk -c Release -o nupkg
-dotnet tool install -g Statewalk --add-source ./nupkg
-dotnet tool install -g Testwalk --add-source ./nupkg
+dotnet tool install -g Testwalk
+dotnet tool install -g Statewalk                           # the model checker testwalk runs
+git clone https://github.com/standardbeagle/testwalk       # for the sample
 export PATH="$PATH:$HOME/.dotnet/tools"                    # if your shell cannot find them
 cd testwalk/samples/members
 testwalk                                                   # the file's tiers in order: unit, then models
@@ -30,12 +27,12 @@ what differed and the steps that got there (trimmed and wrapped here; on screen 
 the scenario's file and line and the command that reruns it):
 
 ```
-FAIL models run members.kdl > remove m1: Invited -> RemovedInvite, then restore m1: RemovedInvite -> Invited
-  state-mismatch: m1 expected Invited, observed Active
-  path: invite on m1 as olive → remove on m1 as olive → restore on m1 as olive
+FAIL models run members.kdl > remove jeff: Invited -> RemovedInvite, then restore jeff: RemovedInvite -> Invited
+  state-mismatch: jeff expected Invited, observed Active
+  path: invite on jeff as sally → remove on jeff as sally → restore on jeff as sally
 ```
 
-The scenario is a pair of steps, *remove then restore*, run from a state one step in, which is why the path is
+The scenario is a pair of transitions, *remove then restore*, run from a state one step in, which is why the path is
 three steps long. The full line ends with the command that reruns that one scenario; `testwalk --tier models`
 reruns them all.
 

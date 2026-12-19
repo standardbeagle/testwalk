@@ -26,11 +26,11 @@ public sealed record HostService(HostServiceKind Kind, string Major, string Cont
 public sealed class HostServicesFileException(string message) : Exception(message);
 
 /// <summary>
-/// <c>~/.config/worktrack2/test-services.kdl</c>: this host's test services, written by
+/// <c>~/.config/testwalk/test-services.kdl</c>: this host's test services, written by
 /// <c>testwalk services up</c> and read by every run. One block per service:
 /// <code>
 /// postgres "18" {
-///   container "worktrack2-test-pg18"
+///   container "testwalk-test-pg18"
 ///   port 54321
 ///   admin-user "postgres"
 ///   admin-password "..."
@@ -50,7 +50,18 @@ public static class HostServicesFile
     private static readonly string[] Fields = ["container", "port", "admin-user", "admin-password"];
 
     /// <summary>The file under <paramref name="home"/>.</summary>
-    public static string PathUnder(string home) => Path.Combine(home, ".config", "worktrack2", "test-services.kdl");
+    /// <para>testwalk's own, <c>~/.config/testwalk/test-services.kdl</c>, unless only the one under its earlier name is
+    /// there (a host whose services were made before), which is then the host's: read, and written by
+    /// <c>services up</c>, so both names' readers see one set of services.</para>
+    public static string PathUnder(string home)
+    {
+        var own = Path.Combine(home, ".config", "testwalk", "test-services.kdl");
+        var earlier = EarlierPathUnder(home);
+        return !File.Exists(own) && File.Exists(earlier) ? earlier : own;
+    }
+
+    /// <summary>The services file under testwalk's earlier name.</summary>
+    public static string EarlierPathUnder(string home) => Runs.EarlierNames.Earlier(home, ".config", "test-services.kdl");
 
     /// <summary>The name a kind is written with in the file and in messages (<c>postgres</c>).</summary>
     public static string NameOf(HostServiceKind kind) => Kinds.First(p => p.Value == kind).Key;

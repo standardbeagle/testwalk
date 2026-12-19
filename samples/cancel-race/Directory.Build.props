@@ -1,0 +1,12 @@
+<Project>
+  <!-- The sample stands alone: nothing of testwalk's own build reaches it. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <!-- The driver's build (-c Seams) keeps the pause points; every other build, Debug and Release, has none. -->
+    <StatewalkSeams Condition="'$(Configuration)' == 'Seams'">true</StatewalkSeams>
+    <!-- statewalk's driver packages, from nuget.org. -->
+    <StatewalkVersion>1.2.0</StatewalkVersion>
+  </PropertyGroup>
+</Project>

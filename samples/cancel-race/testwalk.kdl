@@ -1,0 +1,17 @@
+// The jobs code's unit tests, then the race between a cancel and a completion, driven through the real code.
+//   testwalk                  every tier
+//   testwalk --tier models    the model only
+// The driver runs a build of Jobs with its pause points kept (-c Seams). The unit tests run the normal build,
+// and one of them checks that build has no pause point in it.
+build "dotnet" "build" "Driver" "-c" "Seams" "-v:q" "-nologo"
+
+tier "unit" {
+  driver "dotnet" "Jobs.Tests"
+}
+
+tier "models" {
+  statewalk "check" "race.kdl"
+  tlc "tla/cancel_race.tla"                            // the same model as TLA+, as statewalk check exports it
+  statewalk "gen" "race.kdl" "--out" "out/features"   // every step, pair of steps and refusal, as scenarios
+  statewalk "run" "race.kdl" "out/features" "--driver" "dotnet run --no-build -c Seams --project Driver" "--refusals"
+}

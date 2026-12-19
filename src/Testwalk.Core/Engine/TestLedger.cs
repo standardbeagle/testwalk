@@ -46,7 +46,7 @@ public sealed record LedgerRunner(int Pid, long StartTime);
 /// <summary>One run's ledger as written: the run, its runner, the repository it ran in, and what it made, in the order it made it.</summary>
 public sealed record LedgerRecord(string Run, LedgerRunner Runner, string Repo, ImmutableArray<LedgerResource> Resources);
 
-// Generated at build time: a reflection-built serializer costs every `worktrack test` start tens
+// Generated at build time: a reflection-built serializer costs every `testwalk` start tens
 // of milliseconds before its first ledger write.
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, WriteIndented = true)]
 [JsonSerializable(typeof(LedgerRecord))]
@@ -56,7 +56,7 @@ internal sealed partial class LedgerJson : JsonSerializerContext;
 public sealed record LedgerSurvivor(string What);
 
 /// <summary>
-/// The ledger of the run in progress, at <c>~/.local/state/worktrack2/test-runs/&lt;run&gt;.json</c>.
+/// The ledger of the run in progress, at <c>~/.local/state/testwalk/test-runs/&lt;run&gt;.json</c>.
 /// It is written before the run makes anything and again before each resource exists (written to a
 /// temporary name and renamed, so a reader never sees half a ledger), so a runner killed at any
 /// instant leaves a ledger naming everything it made. Every process of the run also carries
@@ -66,7 +66,7 @@ public sealed record LedgerSurvivor(string What);
 public sealed class RunLedger
 {
     /// <summary>The run's id in every process the run starts: the env contract's, and the ledger's mark on its processes.</summary>
-    public const string RunVariable = "WORKTRACK_TEST_RUN";
+    public const string RunVariable = "TESTWALK_TEST_RUN";
 
     private readonly string _path;
     // The database and the realm are made side by side, and a process may start beside them: each
@@ -81,7 +81,10 @@ public sealed class RunLedger
     }
 
     /// <summary>The directory under <paramref name="home"/> every runner on this host writes its ledger in.</summary>
-    public static string DirectoryUnder(string home) => Path.Combine(home, ".local", "state", "worktrack2", "test-runs");
+    public static string DirectoryUnder(string home) => Path.Combine(home, ".local", "state", "testwalk", "test-runs");
+
+    /// <summary>Where runs kept their ledgers under testwalk's earlier name: read beside <see cref="DirectoryUnder"/>, never written.</summary>
+    public static string EarlierDirectoryUnder(string home) => Runs.EarlierNames.Earlier(home, ".local/state", "test-runs");
 
     public LedgerRecord Record => _record;
 
@@ -157,7 +160,15 @@ public static class LedgerTeardown
         }
         foreach (var directory in record.Resources.OfType<LedgerDirectory>().Reverse())
         {
-            if (Directory.Exists(directory.Path)) Directory.Delete(directory.Path, recursive: true);
+            try
+            {
+                if (Directory.Exists(directory.Path)) Directory.Delete(directory.Path, recursive: true);
+            }
+            catch (Exception e) when (e is UnauthorizedAccessException or IOException)
+            {
+                // A file the runner cannot remove (one a container wrote as root): the ledger stays, naming it.
+                survivors.Add(new LedgerSurvivor($"directory {directory.Path} ({e.Message})"));
+            }
         }
         return survivors.ToImmutable();
     }
@@ -294,11 +305,12 @@ public static class LedgerTeardown
             : ProcFs.Pids().Where(pid => pid != Environment.ProcessId).Select(ProcFs.Stat).OfType<ProcStat>()
                 .Where(s => s.StartTime >= record.Runner.StartTime);
         var mark = Mark(record);
+        var earlierMark = EarlierMark(record);
         var members = new List<ProcStat>();
         foreach (var stat in candidates)
         {
             if (stat.HasEnded) continue;
-            if (groups.Contains(stat.ProcessGroup) || ProcFs.EnvironmentHolds(stat.Pid, mark))
+            if (groups.Contains(stat.ProcessGroup) || ProcFs.EnvironmentHolds(stat.Pid, mark) || ProcFs.EnvironmentHolds(stat.Pid, earlierMark))
             {
                 ProcFs.Signal(stat.Pid, ProcFs.SigKill);
                 members.Add(stat);
@@ -333,6 +345,9 @@ public static class LedgerTeardown
     }
 
     private static byte[] Mark(LedgerRecord record) => Encoding.ASCII.GetBytes($"{RunLedger.RunVariable}={record.Run}");
+
+    // A process an earlier testwalk started carries the run under the variable's earlier name.
+    private static byte[] EarlierMark(LedgerRecord record) => Encoding.ASCII.GetBytes($"{Runs.EarlierNames.Of(RunLedger.RunVariable)}={record.Run}");
 }
 
 /// <summary>What one reap did with one dead run's ledger.</summary>

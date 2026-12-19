@@ -4,7 +4,7 @@ namespace Testwalk.Runs;
 
 /// <summary>
 /// The variables that turn colour off in a process whose output worktrack reads: a command step, a
-/// test run a check or a land gate starts, and every process <c>worktrack test</c> starts. A coloured
+/// test run a check or a land gate starts, and every process <c>testwalk</c> starts. A coloured
 /// diff in a failing assertion put an escape character (0x1B), which XML 1.0 forbids, into a JUnit
 /// report, and the report no longer parsed. Colour also
 /// fills a finding a later turn reads with escape codes.

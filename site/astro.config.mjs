@@ -13,12 +13,31 @@ export default defineConfig({
 		starlight({
 			title: 'testwalk',
 			description:
-				'testwalk runs the tests likeliest to fail first, reports each failure the moment it happens with the command that reproduces it, and checks your app against a lifecycle model to find the state bugs ordinary tests miss.',
+				'testwalk runs your app through every short sequence of actions its lifecycle model allows, and reports each sequence where the app ends in a different state from the one the model predicts.',
 			logo: { src: './src/assets/icon.svg', alt: 'testwalk' },
 			favicon: '/favicon.svg',
 			head: [
 				{ tag: 'meta', attrs: { property: 'og:image', content: `${SITE}${BASE}/og.png` } },
 				{ tag: 'meta', attrs: { name: 'twitter:image', content: `${SITE}${BASE}/og.png` } },
+				{ tag: 'meta', attrs: { property: 'og:image:width', content: '1200' } },
+				{ tag: 'meta', attrs: { property: 'og:image:height', content: '630' } },
+				{
+					tag: 'script',
+					attrs: { type: 'application/ld+json' },
+					content: JSON.stringify({
+						'@context': 'https://schema.org',
+						'@type': 'SoftwareApplication',
+						name: 'testwalk',
+						applicationCategory: 'DeveloperApplication',
+						operatingSystem: 'Linux',
+						license: 'https://github.com/standardbeagle/testwalk#licence',
+						codeRepository: 'https://github.com/standardbeagle/testwalk',
+						url: `${SITE}${BASE}/`,
+						description:
+							'testwalk runs an app through every transition and pair of transitions its lifecycle model allows, plus refusal probes, and reports each step where the app ends in a different state from the one the model predicts.',
+						offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
+					}),
+				},
 			],
 			social: [{ icon: 'github', label: 'GitHub', href: 'https://github.com/standardbeagle/testwalk' }],
 			editLink: { baseUrl: 'https://github.com/standardbeagle/testwalk/edit/main/site/' },
@@ -31,6 +50,18 @@ export default defineConfig({
 						{ label: 'Quick start', slug: 'start/quick-start' },
 						{ label: 'Install', slug: 'start/install' },
 						{ label: 'Tutorial: find a state bug', slug: 'start/tutorial' },
+						{ label: 'Found in our own tools', slug: 'start/our-own-tools' },
+					],
+				},
+				{
+					label: 'Examples',
+					items: [
+						{ label: 'Overview', slug: 'examples' },
+						{ label: 'A cancel and a completion race (.NET)', slug: 'examples/cancel-race' },
+						{ label: 'A late ack in a job queue (Go)', slug: 'examples/jobqueue' },
+						{ label: 'A slow answer shows the wrong customer (React)', slug: 'examples/customer-panel' },
+						{ label: 'A pending save lands on the wrong note (React router)', slug: 'examples/notes-autosave' },
+						{ label: 'A double charge on retry (TLA+)', slug: 'examples/checkout-retry' },
 					],
 				},
 				{
@@ -59,6 +90,7 @@ export default defineConfig({
 					items: [
 						{ label: 'statewalk', slug: 'models/statewalk' },
 						{ label: 'TLC on TLA+', slug: 'models/tlc' },
+						{ label: 'Finding races with pause points', slug: 'models/races' },
 						{ label: 'kw', slug: 'models/kw' },
 					],
 				},

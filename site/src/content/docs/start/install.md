@@ -3,22 +3,17 @@ title: Install
 description: Install testwalk as a .NET global tool, and what each tier needs beside it.
 ---
 
-testwalk is a .NET global tool. It runs on Linux. The packages are not on nuget.org yet, so build it, and
-[statewalk](https://github.com/standardbeagle/statewalk) for the models tier, from source:
+testwalk is a .NET global tool on nuget.org. It runs on Linux. The models tier also needs
+[statewalk](https://github.com/standardbeagle/statewalk), the model checker:
 
 ```sh
-git clone https://github.com/standardbeagle/statewalk      # the model checker testwalk runs
-git clone https://github.com/standardbeagle/testwalk
-dotnet pack statewalk/src/Statewalk -c Release -o nupkg
-dotnet pack testwalk/src/Testwalk -c Release -o nupkg
-dotnet tool install -g Statewalk --add-source ./nupkg
-dotnet tool install -g Testwalk --add-source ./nupkg
+dotnet tool install -g Testwalk
+dotnet tool install -g Statewalk                           # the model checker, for the models tier
 export PATH="$PATH:$HOME/.dotnet/tools"                    # if your shell cannot find them
 testwalk --version
 ```
 
-The tools land in `~/.dotnet/tools`. To update, pull, pack again and run `dotnet tool update` with the same
-`--add-source`.
+The tools land in `~/.dotnet/tools`. To update, run `dotnet tool update -g Testwalk` (and `Statewalk`).
 
 ## What it needs
 

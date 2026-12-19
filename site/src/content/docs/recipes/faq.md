@@ -37,11 +37,6 @@ Per test: its last 20 outcomes, a moving mean of its time, its file and its flak
 under `~/.local/state/testwalk/history/`. It prunes itself. `testwalk history` prints it; `--no-history` ignores
 it.
 
-### Why are the environment variables called `WORKTRACK_TEST_*`?
-
-testwalk began as the test runner inside worktrack, and kept its file format and environment names so existing
-projects run unchanged. A repository outside worktrack names its file `testwalk.kdl`.
-
 ### How do I write a driver for another language?
 
 See [Write your own driver](/testwalk/drivers/custom/). Any program that reads and writes JSON lines works.
