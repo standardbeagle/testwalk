@@ -5,7 +5,7 @@ description: Every testwalk command and option.
 
 ```
 testwalk [--tier <name>,...] [--select <item>...]   run the tiers
-         [--fail-fast] [--no-schedule] [--no-history] [--base <ref>] [--events stdout|none]
+         [--fail-fast] [--no-schedule] [--no-history] [--base <ref>] [--batch-target <duration>] [--events stdout|none]
          [--notify beagleterm[=<to>]] [--notify-command <shell>]
 testwalk history [--tier <name>] [--json]           what the history says, likeliest to fail first
 testwalk driver <name>                              serve a built-in driver on stdin/stdout
@@ -26,6 +26,7 @@ testwalk --version
 | `--select <item>...` | run only matching tests; takes the rest of the line |
 | `--fail-fast` | stop a driver tier after the batch with its first failure that is not a flake |
 | `--no-schedule` | run a driver tier in the driver's listed order |
+| `--batch-target <duration>` | the duration each driver batch aims at, for every tier (default each tier's `batch-target`, else `20s`) |
 | `--no-history` | neither read nor write the history |
 | `--base <ref>` | the change is what differs from `<ref>` (default: the merge base with `origin/HEAD`) |
 | `--events none` | leave stdout to the result line alone |

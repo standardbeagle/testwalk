@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using System.Globalization;
 using System.Text;
 using System.Xml.Linq;
+using Testwalk.Batching;
 using Testwalk.Engine;
 using Testwalk.Git;
 using Testwalk.Notify;
@@ -24,8 +25,9 @@ public sealed record DriverTierRun(ProcessOutput Output, ImmutableArray<string> 
 
 /// <summary>
 /// Runs one tier through its driver, failure-first: lists its tests, asks the driver's graph (and the module
-/// map) what the change reaches, orders them (<see cref="Scheduler"/>), and runs them bucket by bucket, so the
-/// likely failures run, and are reported (<see cref="Notifier"/>), first. A test that fails is run once more
+/// map) what the change reaches, orders them (<see cref="Scheduler"/>), cuts the order into batches of about the
+/// tier's target duration (<see cref="BatchPlan"/>), and runs them in order, so the likely failures run, and are
+/// reported (<see cref="Notifier"/>), first. A test that fails is run once more
 /// alone (the tier's <c>flake-retries</c>, 1 unless it says otherwise): one that passes then is a flake,
 /// labelled and remembered, and does not fail the tier. With fail-fast, the first failure that is not a flake
 /// ends the tier after its batch. Every result is written as one JUnit file in the tier's reports directory,
@@ -64,11 +66,12 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
                 + (options.Schedule ? "  " + string.Join(", ", order.GroupBy(o => o.Bucket).Select(g => $"{g.Key.ToString().ToLowerInvariant()} {g.Count()}")) : ""));
             var byId = order.ToDictionary(o => o.Test.Id, o => o.Test, StringComparer.Ordinal);
             var stop = false;
-            foreach (var batch in Batches(order))
+            foreach (var cut in BatchPlan.Cut(order, BatchTarget(tier, options)))
             {
+                var batch = cut.Tests;
                 if (stop)
                 {
-                    notRun += batch.Count;
+                    notRun += batch.Length;
                     continue;
                 }
                 var failed = new List<string>();
@@ -162,21 +165,8 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
         }
     }
 
-    /// <summary>The order cut where its bucket changes: one run request each, so the driver keeps the buckets' order.</summary>
-    public static IEnumerable<List<ScheduledTest>> Batches(ImmutableArray<ScheduledTest> order)
-    {
-        var batch = new List<ScheduledTest>();
-        foreach (var test in order)
-        {
-            if (batch.Count > 0 && batch[^1].Bucket != test.Bucket)
-            {
-                yield return batch;
-                batch = [];
-            }
-            batch.Add(test);
-        }
-        if (batch.Count > 0) yield return batch;
-    }
+    /// <summary>The duration a tier's batches aim at: the command line's <c>--batch-target</c>, else the tier's <c>batch-target</c>, else 20 s.</summary>
+    public static TimeSpan BatchTarget(TestTier tier, RunOptions options) => options.BatchTarget ?? tier.BatchTarget ?? BatchPlan.DefaultTarget;
 
     private TestEvent Event(string kind, DriverTest test, DriverEvent e)
     {

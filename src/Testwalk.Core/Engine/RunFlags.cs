@@ -11,6 +11,9 @@ public sealed class RunFlags
 
     public string? Base { get; private set; }
 
+    /// <summary>The duration every driver tier's batches aim at (<c>--batch-target 20s</c>), over each tier's own.</summary>
+    public TimeSpan? BatchTarget { get; private set; }
+
     /// <summary>Where the event lines go: <c>stdout</c> (the default) or <c>none</c>.</summary>
     public string Events { get; private set; } = "stdout";
 
@@ -41,6 +44,12 @@ public sealed class RunFlags
             case "--base":
                 Base = Value(ref i);
                 return Base is null ? "--base needs a git ref" : null;
+            case "--batch-target":
+                var target = Value(ref i);
+                if (target is null || !Config.Duration.TryParse(target, out var span) || span.Value <= TimeSpan.Zero)
+                    return "--batch-target takes a duration above zero, such as 20s or 1m";
+                BatchTarget = span.Value;
+                return null;
             case "--events":
                 var events = Value(ref i);
                 if (events is not ("stdout" or "none")) return "--events takes stdout or none";

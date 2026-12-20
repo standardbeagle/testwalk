@@ -926,6 +926,7 @@ under the original runner.
 | `driver "<name>" <args>...` | tier | the tier's tests are listed, ordered and run by a built-in driver: `dotnet`, `go`, `gtest`, `ctest`, `vitest`, `playwright`, `cargo` ([driver-protocol.md](driver-protocol.md)) |
 | `driver-command <argv>...` | tier | the same, by any program that speaks the driver protocol |
 | `flake-retries N` | driver tier | a failed test runs again alone up to N times (0 to 5, default 1); passing then labels it a flake |
+| `batch-target "<duration>"` | driver tier | the duration each of the driver's batches aims at, from the history's seconds per test (default `"20s"`; `--batch-target` overrides it for every tier; [scheduling.md](scheduling.md#batches)) |
 | `fail-fast` | top level | a driver tier stops after the batch holding its first failure that is not a flake (also `--fail-fast`) |
 | `notify "beagleterm" ["<process>"]` | top level | post each failure to BeagleTerm, and message the process when one is named ([scheduling.md](scheduling.md)) |
 | `notify-command "<shell>"` | top level | run the command per failure, the event's JSON on its stdin |
@@ -939,7 +940,7 @@ under the original runner.
 | `fast #true` | tier (not a models tier) | `testwalk fast` runs the tier whole when its `watch` reaches the change (always, with no `watch`) |
 
 A driver tier takes no `run`, `select` or `reports` other than `junit`; its arguments take the tier's
-placeholders. The command's options (`--fail-fast`, `--no-schedule`, `--no-history`, `--base`, `--events`,
+placeholders. The command's options (`--fail-fast`, `--no-schedule`, `--no-history`, `--base`, `--batch-target`, `--events`,
 `--notify`, `--notify-command`) come before `--select`, which still takes the rest of the line.
 
 stdout carries one `testwalk.event/1` JSON line per failure or flake as it happens, then the result line,

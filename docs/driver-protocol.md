@@ -49,12 +49,15 @@ command line). `capabilities` must include `list` and `run`; `graph` is optional
 
 ```json
 {"id":2,"op":"list"}
-{"id":2,"op":"list","tests":[{"id":"example.com/m/calc.TestAdd","name":"TestAdd","file":"calc/calc_test.go","suite":"example.com/m/calc"}]}
+{"id":2,"op":"list","tests":[{"id":"example.com/m/calc.TestAdd","name":"TestAdd","file":"calc/calc_test.go","suite":"example.com/m/calc","group":"example.com/m/calc"}]}
 ```
 
 `id` is unique within the tier and stable across runs (the history is keyed by it); `run` takes it, and
 `--select` matches it (an item equal to the id or the name, or contained in the id). `file` is the test's
 source, relative to the repository root, when the driver knows it: a test in a changed file is run first.
+`group` is optional: the unit the driver's tool runs together at no extra cost (a .NET test class, a Go package).
+testwalk never splits a group across batches (see [scheduling.md](scheduling.md#batches)); a test with no
+`group` is a unit of its own. A driver that sends no `group` works as before, with every test its own unit.
 
 ### graph
 
@@ -84,8 +87,9 @@ and tells it as a `fail` event. `done` ends the request; its `exitCode` is the t
 record (the verdict comes from the events). `reports` is a directory the driver may write to (the built-in
 JavaScript drivers put their reporter there).
 
-testwalk sends one `run` per scheduling bucket (unknown tests, then recent failures, then tests beside the change, then related tests, then
-flakes, then the rest), then one `run` per failed test, alone, for each flake retry.
+testwalk sends one `run` per batch: the failure-first order cut into batches of about the tier's `batch-target`
+(20 s unless it says otherwise) from the history's seconds per test, a bucket boundary ending a batch, a group
+never split ([scheduling.md](scheduling.md#batches)). Then one `run` per failed test, alone, for each flake retry.
 
 ### bye
 
@@ -110,8 +114,8 @@ No reply. The driver exits. testwalk then closes its stdin and, past that, the r
 
 | driver | arguments | lists with | runs with | graph |
 |---|---|---|---|---|
-| `dotnet` | the test project or solution, then `dotnet test` flags | `dotnet test --list-tests` | `dotnet test --no-build --filter-method ...` (Microsoft.Testing.Platform, per `global.json`) or `--filter FullyQualifiedName=...` (VSTest), live from its per-test lines | namespace graph of the repository's C# |
-| `go` | package patterns (default `./...`), then `--` and `go test` flags | `go test -list . -json` | `go test -json -run '^(A\|B)$' <pkg>` | `go list -deps` and test imports |
+| `dotnet` | the test project or solution, then `dotnet test` flags | `dotnet test --list-tests` (group: the test class) | `dotnet test --no-build --filter-method ...` (Microsoft.Testing.Platform, per `global.json`) or `--filter FullyQualifiedName=...` (VSTest), live from its per-test lines | namespace graph of the repository's C# |
+| `go` | package patterns (default `./...`), then `--` and `go test` flags | `go test -list . -json` (group: the package) | `go test -json -run '^(A\|B)$' <pkg>` | `go list -deps` and test imports |
 | `gtest` | test binaries, `--compile-commands <file>` | `--gtest_list_tests` (+ JSON for files) | `--gtest_filter=A.B:C.D`, live from `[ OK ]`/`[ FAILED ]` lines | includes, resolved with `compile_commands.json` |
 | `ctest` | build directory (default `build`), then ctest flags | `ctest --show-only=json-v1` | `ctest -R '^(a\|b)$' --output-on-failure`, live from its progress lines | none |
 | `vitest` | project directory, then vitest flags | `vitest list --json` | `vitest run` with testwalk's reporter | relative imports |

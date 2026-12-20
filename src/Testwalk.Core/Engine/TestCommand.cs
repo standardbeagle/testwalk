@@ -16,7 +16,7 @@ public static class TestCommand
 
     public const string Usage =
         "usage: testwalk [--tier <name>,...] [options] [--select <item>...]\n" +
-        "         options: --fail-fast  --no-schedule  --no-history  --base <ref>  --events stdout|none\n" +
+        "         options: --fail-fast  --no-schedule  --no-history  --base <ref>  --batch-target <duration>  --events stdout|none\n" +
         "                  --notify beagleterm[=<to>]  --notify-command <shell command>\n" +
         "       testwalk fast [--staged] [--all] [--base <ref>] [--tier <name>,...] [options]   (the checks a change reaches)\n" +
         "       testwalk hook install|uninstall   (a git pre-commit hook running `testwalk fast --staged`)\n" +
@@ -221,6 +221,7 @@ public static class TestCommand
         {
             Schedule = flags.Schedule,
             FailFast = flags.FailFast || plan.FailFast,
+            BatchTarget = flags.BatchTarget,
             ChangedFiles = changed,
             Modules = plan.Modules,
             HistoryPath = flags.History ? Scheduling.TestHistory.FileFor(Scheduling.TestHistory.DirectoryUnder(home), key) : null,

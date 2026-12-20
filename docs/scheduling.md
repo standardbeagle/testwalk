@@ -2,7 +2,8 @@
 
 A driver tier runs its likely failures first, so a red change is known, and reported, in seconds rather than
 at the end of the suite. testwalk lists the tier's tests through its driver, places each in a bucket, ranks
-within the bucket, and runs the buckets in order, one `run` request each.
+within the bucket, cuts the order into batches of about a target duration, and runs the batches in order, one
+`run` request each.
 
 ## The buckets, first match wins
 
@@ -26,6 +27,21 @@ give the same order.
 **The chance of failing** is read from the test's recent results, newest weighing most: each result counts
 0.7 times the one after it, a flake counts as a failure, and a prior of one tenth of a failure in two tenths of
 a run keeps it off 0 and 1. A test with no history is given 0.5 and one second.
+
+## Batches
+
+The order is cut, front to back, into batches of about the tier's target duration: `batch-target "20s"` in the
+tier, `--batch-target <duration>` on the command line (over every tier's), else 20 seconds. A batch's length is
+the sum of its tests' seconds from the history; a test the history has not timed counts as the whole target, so a
+first run puts each untimed unit in a batch of its own rather than guessing it short. Three rules keep the order's
+point:
+
+- **A bucket boundary ends a batch**, so an early bucket's results are reported before a later bucket's tests start.
+- **A group is never split.** A driver may give each test a `group` ([driver-protocol.md](driver-protocol.md#list)):
+  the unit its tool runs at no extra cost, a .NET test class or a Go package. The group's tests join the batch where
+  the first of them falls in the order. Starting `dotnet test` costs a few seconds while most tests take
+  milliseconds, so a batch of single tests from many classes would be mostly start-up.
+- **A unit longer than the target is a batch of its own**; batches are never cut inside one.
 
 ## The change
 
@@ -58,7 +74,7 @@ A failed test runs again alone, `flake-retries` times (default 1; 0 turns it off
 told as a `flake` event, disclosed in the result, marked in the history, and it does not fail the tier.
 
 `--fail-fast` (or `fail-fast` at the top of the file) ends a driver tier after the batch that held its first
-failure that is not a flake: the buckets after it do not run, and the tier's line says how many tests were
+failure that is not a flake: the batches after it do not run, and the tier's line says how many tests were
 left. Tiers already end the run at the first that does not pass.
 
 ## Live notification

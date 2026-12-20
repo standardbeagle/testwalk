@@ -20,6 +20,13 @@ Inside buckets 1 to 4, tests are ranked by **chance of failing per second**: a q
 fail runs before a slow one. Recent results weigh most (each counts 0.7 times the next newer one). The order
 depends only on the history and the change, so the same inputs give the same order.
 
+## Batches
+
+The ordered tests run in batches of about 20 seconds each (`batch-target` in the tier, `--batch-target` on the
+command line), sized from the history's seconds per test. A batch ends at a bucket boundary, a driver's group (a
+.NET test class, a Go package) is never split, and a test with no history counts as long. Details are in the
+[scheduling reference](/testwalk/reference/scheduling/#batches).
+
 ## The change
 
 The changed files are the difference between the base and your working tree, committed or not, plus untracked

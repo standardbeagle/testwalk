@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **A driver tier runs in batches sized by time, not one per bucket.** The failure-first order is cut into batches of
+  about `batch-target` (default 20 s; `--batch-target` on the command line) from the history's seconds per test; a
+  bucket boundary still ends a batch, and a test with no history counts as long. A driver may list a `group` per test
+  (driver protocol, backward compatible), the unit its tool runs together; a group is never split. The dotnet driver
+  groups by test class, the go driver by package.
+
 - **A tier's `env "TESTWALK_KW"` names the kw its `kw` nodes run.** Only the caller's environment was read, so a tier
   that builds kw and names it reported `'kw' is not on this host's PATH`.
 

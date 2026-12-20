@@ -69,7 +69,7 @@ public static partial class TestPlanFile
     private static readonly string[] TopLevel = ["budget", "setup-budget", "tolerance", "build", "postgres", "keycloak", "serve", "tier", ModuleMap.NodeName, "fail-fast", "notify", "notify-command"];
     private static readonly string[] TierNodes =
         ["run", "select", "select-join", "reports", "floor", "budget", "needs", "named-only", "route-p95", "per-call", "tolerance", "bundle", "playwright", "query-cost",
-         "driver", "driver-command", "flake-retries", "statewalk", "kw", "tlc", "watch", "fast", "env", "build"];
+         "driver", "driver-command", "flake-retries", "batch-target", "statewalk", "kw", "tlc", "watch", "fast", "env", "build"];
 
     /// <summary>The services the placeholders in <paramref name="arg"/> name.</summary>
     public static IEnumerable<TestService> ServicesNamedBy(string arg) =>
@@ -321,7 +321,7 @@ public static partial class TestPlanFile
         var once = new Once();
         KdlNode? run = null, select = null, selectJoin = null, reports = null, floor = null, budget = null, needs = null,
             namedOnly = null, routeP95 = null, perCall = null, tolerance = null, bundle = null, playwright = null, queryCost = null,
-            driverNode = null, driverCommand = null, flakeRetries = null, watch = null, fast = null;
+            driverNode = null, driverCommand = null, flakeRetries = null, batchTarget = null, watch = null, fast = null;
         var models = ImmutableArray.CreateBuilder<Models.ModelCheck>();
         var tierEnv = ImmutableArray.CreateBuilder<KeyValuePair<string, string>>();
         var tierBuilds = ImmutableArray.CreateBuilder<PlanCommand>();
@@ -401,6 +401,7 @@ public static partial class TestPlanFile
                 case "driver": driverNode = child; break;
                 case "driver-command": driverCommand = child; break;
                 case "flake-retries": flakeRetries = child; break;
+                case "batch-target": batchTarget = child; break;
                 case "watch": watch = child; break;
                 case "fast": fast = child; break;
                 default: throw Unknown(child, $"tier '{name}'", TierNodes);
@@ -424,7 +425,7 @@ public static partial class TestPlanFile
 
         if (models.Count > 0)
         {
-            foreach (var other in new[] { run, select, driverNode, driverCommand, flakeRetries }.OfType<KdlNode>())
+            foreach (var other in new[] { run, select, driverNode, driverCommand, flakeRetries, batchTarget }.OfType<KdlNode>())
                 throw new TestPlanRefusedException(other.Line, $"tier '{name}' runs model checks, which run and judge its models: it takes no `{other.Name}`");
             if (reports is not null && StringOf(reports) != "junit")
                 throw new TestPlanRefusedException(reports.Line, $"tier '{name}' runs model checks, whose results testwalk writes as junit: leave `reports` out or say junit");
@@ -454,6 +455,15 @@ public static partial class TestPlanFile
         }
         else if (flakeRetries is not null)
             throw new TestPlanRefusedException(flakeRetries.Line, "flake-retries retries a driver's failed tests alone; this tier has no driver");
+        else if (batchTarget is not null)
+            throw new TestPlanRefusedException(batchTarget.Line, "batch-target sizes the batches a driver runs; this tier has no driver");
+        TimeSpan? target = null;
+        if (batchTarget is not null)
+        {
+            var span = DurationOf(batchTarget).Value;
+            if (span <= TimeSpan.Zero) throw new TestPlanRefusedException(batchTarget.Line, "batch-target takes a duration above zero (`batch-target \"20s\"`)");
+            target = span;
+        }
         var retries = 1;
         if (flakeRetries is not null)
         {
@@ -537,6 +547,7 @@ public static partial class TestPlanFile
         {
             Driver = tierDriver,
             FlakeRetries = retries,
+            BatchTarget = target,
             Models = models.ToImmutable(),
             Watch = watchGlobs.ToImmutable(),
             Env = tierEnv.ToImmutable(),
