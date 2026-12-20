@@ -157,5 +157,14 @@ public sealed class SlotCapacityTests
         Assert.Equal(4, await capacity.AdjustAsync(queued: 5, running: 4, CancellationToken.None));
         Assert.Empty(tman.Holds);
     }
+
+    [Fact]
+    public void A_models_slot_counts_one_core_where_a_driver_batch_counts_two()
+    {
+        Assert.Equal(1, TmanCapacity.FitSlots(3, 4096));
+        Assert.Equal(3, TmanCapacity.FitSlots(3, 4096, SlotCost.Model));
+        Assert.Equal(2, TmanCapacity.FitSlots(3, 2048, SlotCost.Model));   // memory is the tighter
+        Assert.Equal(new SlotPlan(6, "6 cores, 1 a slot"), SlotCount.Resolve(null, 6, SlotCost.Model));
+    }
 }
 }

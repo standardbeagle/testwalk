@@ -52,7 +52,10 @@ public sealed class SampleGround : IDisposable
     /// <summary>Runs <c>testwalk <paramref name="args"/></c> in the sample, waiting at most <paramref name="minutes"/>.</summary>
     public async Task<SampleRun> RunAsync(string[] args, Dictionary<string, string>? env = null, int minutes = 8)
     {
-        var environment = new Dictionary<string, string>(env ?? []) { ["HOME"] = Home };
+        // Its slots are its own: never a hold on the host's tman, nor the tman run the suite may be in.
+        var environment = new Dictionary<string, string> { ["TESTWALK_TMAN"] = "off" };
+        foreach (var (name, value) in env ?? []) environment[name] = value;
+        environment["HOME"] = Home;
         await using var process = WorktrackProcess.Start("testwalk", args, environment, Repo);
         using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(minutes));
         var exit = await process.Exited(deadline.Token);

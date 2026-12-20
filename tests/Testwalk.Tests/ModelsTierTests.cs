@@ -22,7 +22,25 @@ public sealed class ModelsPlanTests
         Assert.Equal(Testwalk.Config.TestReport.Junit, tier.Reports);
     }
 
+    [Fact]
+    public void A_models_tier_takes_slots_and_names_its_batch_in_its_nodes()
+    {
+        var plan = TestPlanFile.Read("""
+            tier "models" {
+              slots 3
+              env "DB" "lamp-{batch}"
+              statewalk "gen" "lamp.kdl" "--out" "{batch.dir}/features"
+              statewalk "run" "lamp.kdl" "{batch.dir}/features" "--driver" "python3 driver.py"
+            }
+            """);
+
+        var tier = plan.Tiers.Single();
+        Assert.Equal(3, tier.Slots);
+        Assert.Equal("{batch.dir}/features", tier.Models[1].Args[1]);
+    }
+
     [Theory]
+    [InlineData("statewalk \"check\" \"lamp.kdl\"\n  batch-target \"20s\"", "takes no `batch-target`")]
     [InlineData("statewalk \"lint\" \"lamp.kdl\"", "not a command a models tier runs")]
     [InlineData("statewalk \"run\" \"lamp.kdl\" \"features\"", "--driver")]
     [InlineData("statewalk \"check\" \"lamp.kdl\"\n  run \"x\"", "takes no `run`")]
@@ -110,5 +128,33 @@ public sealed class ModelsTierTests
 
         Assert.True(run.Exit == 1, run.ToString());
         Assert.Contains("statewalk refused the input", run.Of("fail").Single().GetProperty("message").GetString());
+    }
+
+    [Fact]
+    public async Task Each_model_runs_as_a_batch_of_its_own_side_by_side_with_its_own_directory_and_name()
+    {
+        using var sample = new SampleGround("models");
+        sample.Write("lamp2.kdl", File.ReadAllText(Path.Combine(sample.Repo, "lamp.kdl")));
+        // The driver as statewalk starts it: what batch it ran in, then the sample's own driver.
+        sample.Write("wrap.sh", "echo \"$TESTWALK_BATCH $TMPDIR $1\" >> batches.txt\nexec python3 driver.py\n");
+        sample.Write("testwalk.kdl", """
+            tier "models" {
+              slots 2
+              statewalk "run" "lamp.kdl" "features" "--driver" "sh wrap.sh {batch}"
+              statewalk "run" "lamp2.kdl" "features" "--driver" "sh wrap.sh {batch}"
+            }
+            """);
+
+        var run = await sample.RunAsync([]);
+
+        Assert.True(run.Exit == 0, run.ToString());
+        Assert.Contains(run.Lines, l => l.Contains("models  2 models, 2 slots (2 configured)"));
+        Assert.Contains(run.Lines, l => l.Contains("statewalk run lamp.kdl: 6 passed, 0 failed"));
+        Assert.Contains(run.Lines, l => l.Contains("statewalk run lamp2.kdl: 6 passed, 0 failed"));
+        var batches = File.ReadAllLines(Path.Combine(sample.Repo, "batches.txt")).Distinct().Select(l => l.Split(' ')).ToArray();
+        Assert.Equal(2, batches.Length);
+        Assert.Equal(["m0", "m1"], batches.Select(b => b[0][^2..]).Order());
+        Assert.All(batches, b => Assert.Equal(b[0], b[2]));
+        Assert.All(batches, b => Assert.False(Directory.Exists(b[1]), "a batch's directory outlived it"));
     }
 }

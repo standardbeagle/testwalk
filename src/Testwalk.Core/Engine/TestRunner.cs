@@ -355,9 +355,10 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
             else if (!tier.Models.IsEmpty)
             {
                 selection = request.Selection.IsEmpty ? TierSelection.None : TierSelection.Selected;
-                var placeholders = values.Placeholders(reports);
+                var placeholders = WithBatchPlaceholders(values.Placeholders(reports));
                 var resolved = tier with { Models = [.. tier.Models.Select(m => m with { Args = [.. m.Args.Select(a => TierCommand.Replace(a, placeholders))] })] };
-                var modelled = await new Models.ModelsTier(resolved, request.Notifier, lines, run)
+                var modelled = await new Models.ModelsTier(resolved, request.Notifier, lines, run, request.Options.Slots, request.Tman,
+                        request.Environment)
                     .RunAsync(processes, variables, reports, request.Selection, Environment.GetEnvironmentVariable, ct, request.Repo);
                 output = modelled.Output;
                 _seen.AddRange(modelled.Seen);

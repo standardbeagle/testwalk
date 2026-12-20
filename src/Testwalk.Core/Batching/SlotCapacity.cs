@@ -37,7 +37,7 @@ public sealed class FixedCapacity(SlotPlan plan) : ISlotCapacity
 /// The slots of a run nested in a tman run: what that run holds, read again between waves, because a capped run's grant
 /// can grow after admission (it never shrinks). The slots widen when it has grown, and never narrow below what it held.
 /// </summary>
-public sealed class NestedCapacity(ITman tman, string runId, TimeProvider time, SlotPlan plan) : ISlotCapacity
+public sealed class NestedCapacity(ITman tman, string runId, TimeProvider time, SlotPlan plan, SlotCost cost) : ISlotCapacity
 {
     private DateTimeOffset _read = time.GetUtcNow();
 
@@ -48,8 +48,8 @@ public sealed class NestedCapacity(ITman tman, string runId, TimeProvider time, 
         if (queued > 0 && time.GetUtcNow() - _read >= TmanCapacity.AdjustEvery)
         {
             _read = time.GetUtcNow();
-            if (TmanCapacity.Held(await tman.ListAsync(ct), runId) is { } h && TmanCapacity.FitSlots(h.Cores, h.MemMb) > Plan.Slots)
-                Plan = Plan with { Slots = TmanCapacity.FitSlots(h.Cores, h.MemMb) };
+            if (TmanCapacity.Held(await tman.ListAsync(ct), runId) is { } h && TmanCapacity.FitSlots(h.Cores, h.MemMb, cost) > Plan.Slots)
+                Plan = Plan with { Slots = TmanCapacity.FitSlots(h.Cores, h.MemMb, cost) };
         }
         return Plan.Slots;
     }
@@ -81,9 +81,6 @@ public interface ITman
 /// </summary>
 public sealed class TmanCapacity : ISlotCapacity
 {
-    /// <summary>The memory one slot is booked as (a test tool and what its tests start).</summary>
-    public const int SlotMemMb = 1024;
-
     /// <summary>How often between waves the capacity is looked at again.</summary>
     public static readonly TimeSpan AdjustEvery = TimeSpan.FromSeconds(30);
 
@@ -96,6 +93,7 @@ public sealed class TmanCapacity : ISlotCapacity
     private string? _base;
     private int _baseSlots;
     private DateTimeOffset _adjusted;
+    private SlotCost _cost = SlotCost.Driver;
 
     private TmanCapacity(ITman tman, TimeProvider time, string queue, IReadOnlyDictionary<string, string> labels, int most, SlotPlan plan)
     {
@@ -116,31 +114,33 @@ public sealed class TmanCapacity : ISlotCapacity
     /// free room; else, with no tman, half the cores. <paramref name="say"/> prints a line on the tier's output.
     /// </summary>
     public static async Task<ISlotCapacity> OpenAsync(int? configured, Func<string, string?> environment, ITman? tman, int cores,
-        IReadOnlyDictionary<string, string> labels, Func<string, Task> say, TimeProvider? time, CancellationToken ct)
+        IReadOnlyDictionary<string, string> labels, Func<string, Task> say, TimeProvider? time, CancellationToken ct, SlotCost? cost = null)
     {
         time ??= TimeProvider.System;
-        var standalone = SlotCount.Resolve(configured, cores);
+        var c = cost ?? SlotCost.Driver;
+        var standalone = SlotCount.Resolve(configured, cores, c);
         if (tman is null) return new FixedCapacity(standalone);
         if (environment("TMAN_RUN_ID") is { Length: > 0 } runId)
         {
             if (configured is not null) return new FixedCapacity(standalone);
             var held = Held(await tman.ListAsync(ct), runId);
             if (held is not { } h) return new FixedCapacity(standalone with { Why = standalone.Why + "; the tman run it is in shows no booking" });
-            var slots = FitSlots(h.Cores, h.MemMb);
+            var slots = FitSlots(h.Cores, h.MemMb, c);
             return new NestedCapacity(tman, runId, time, new SlotPlan(slots, $"the tman run it is in holds {h.Cores:0.#} cores, {h.MemMb} MB; "
-                + $"{SlotCount.CoresPerSlot} cores and {SlotMemMb} MB a slot"));
+                + $"{c.Cores} cores and {c.MemMb} MB a slot"), c);
         }
         // On its own: one hold for the suite, sized to the room the machine has now.
         const string queue = "default";
-        var most = configured ?? Math.Max(1, cores / SlotCount.CoresPerSlot);
-        var want = configured ?? Math.Clamp(FreeSlots(await tman.QueueAsync(queue, SlotCount.CoresPerSlot, SlotMemMb, ct), queue) ?? 1, 1, most);
-        await say($"waiting for tman to admit a hold of {want * SlotCount.CoresPerSlot} cores, {want * SlotMemMb} MB for {want} slots");
-        var id = await tman.HoldAsync(queue, want * SlotCount.CoresPerSlot, want * SlotMemMb, Environment.ProcessId, labels, TimeSpan.FromHours(8), ct);
+        var most = configured ?? Math.Max(1, cores / c.Cores);
+        var want = configured ?? Math.Clamp(FreeSlots(await tman.QueueAsync(queue, c.Cores, c.MemMb, ct), queue, c) ?? 1, 1, most);
+        await say($"waiting for tman to admit a hold of {want * c.Cores} cores, {want * c.MemMb} MB for {want} slots");
+        var id = await tman.HoldAsync(queue, want * c.Cores, want * c.MemMb, Environment.ProcessId, labels, TimeSpan.FromHours(8), ct);
         if (id is null) return new FixedCapacity(standalone with { Why = standalone.Why + "; tman admitted no hold" });
-        return new TmanCapacity(tman, time, queue, labels, most, new SlotPlan(want, $"a tman hold of {want * SlotCount.CoresPerSlot} cores, {want * SlotMemMb} MB"))
+        return new TmanCapacity(tman, time, queue, labels, most, new SlotPlan(want, $"a tman hold of {want * c.Cores} cores, {want * c.MemMb} MB"))
         {
             _base = id,
             _baseSlots = want,
+            _cost = c,
         };
     }
 
@@ -158,9 +158,9 @@ public sealed class TmanCapacity : ISlotCapacity
         if (queued > 0 && slots < _most && _time.GetUtcNow() - _adjusted >= AdjustEvery)
         {
             _adjusted = _time.GetUtcNow();
-            var queue = await _tman.QueueAsync(_queue, SlotCount.CoresPerSlot, SlotMemMb, ct);
+            var queue = await _tman.QueueAsync(_queue, _cost.Cores, _cost.MemMb, ct);
             if (AdmitsNow(queue, _queue)
-                && await _tman.HoldAsync(_queue, SlotCount.CoresPerSlot, SlotMemMb, Environment.ProcessId, _labels, TimeSpan.FromSeconds(10), ct) is { } id)
+                && await _tman.HoldAsync(_queue, _cost.Cores, _cost.MemMb, Environment.ProcessId, _labels, TimeSpan.FromSeconds(10), ct) is { } id)
             {
                 _extra.Add(id);
                 slots++;
@@ -179,8 +179,11 @@ public sealed class TmanCapacity : ISlotCapacity
     }
 
     /// <summary>The slots <paramref name="cores"/> and <paramref name="memMb"/> fit, at least one.</summary>
-    public static int FitSlots(double cores, int memMb) =>
-        Math.Clamp(Math.Min((int)Math.Floor(cores / SlotCount.CoresPerSlot), memMb / SlotMemMb), 1, SlotCount.Max);
+    public static int FitSlots(double cores, int memMb, SlotCost? cost = null)
+    {
+        var c = cost ?? SlotCost.Driver;
+        return Math.Clamp(Math.Min((int)Math.Floor(cores / c.Cores), memMb / c.MemMb), 1, SlotCount.Max);
+    }
 
     /// <summary>
     /// What the tman run <paramref name="runId"/> holds, from <c>tman list --json</c>: its admitted cores and memory, or
@@ -194,17 +197,18 @@ public sealed class TmanCapacity : ISlotCapacity
         for (var id = runId; id is not null && seen.Add(id) && byId.TryGetValue(id, out var run); id = Str(run, "parentId"))
         {
             if (Num(run, "admittedCores") is { } cores && cores > 0)
-                return (cores, (int)(Num(run, "admittedMemMb") ?? cores / SlotCount.CoresPerSlot * SlotMemMb));
+                return (cores, (int)(Num(run, "admittedMemMb") ?? cores / SlotCost.Driver.Cores * SlotCost.Driver.MemMb));
         }
         return null;
     }
 
     /// <summary>The slots the queue's free room fits now (<c>tman queue --json</c>), or null when it does not say.</summary>
-    public static int? FreeSlots(JsonElement? queues, string name)
+    public static int? FreeSlots(JsonElement? queues, string name, SlotCost? cost = null)
     {
+        var c = cost ?? SlotCost.Driver;
         if (Queue(queues, name) is not { } q || !q.TryGetProperty("free", out var free)) return null;
         if (Num(free, "cores") is not { } cores || Num(free, "memMb") is not { } mem) return null;
-        return Math.Max(0, Math.Min((int)Math.Floor(cores / SlotCount.CoresPerSlot), (int)(mem / SlotMemMb)));
+        return Math.Max(0, Math.Min((int)Math.Floor(cores / c.Cores), (int)(mem / c.MemMb)));
     }
 
     /// <summary>Whether the queue would admit a run of one slot's cost now (its <c>probe.admitsNow</c>).</summary>

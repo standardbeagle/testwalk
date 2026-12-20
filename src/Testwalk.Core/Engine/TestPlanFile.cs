@@ -427,12 +427,12 @@ public static partial class TestPlanFile
 
         if (models.Count > 0)
         {
-            foreach (var other in new[] { run, select, driverNode, driverCommand, flakeRetries, batchTarget, batchStall, slotsNode }.OfType<KdlNode>())
+            foreach (var other in new[] { run, select, driverNode, driverCommand, flakeRetries, batchTarget, batchStall }.OfType<KdlNode>())
                 throw new TestPlanRefusedException(other.Line, $"tier '{name}' runs model checks, which run and judge its models: it takes no `{other.Name}`");
             if (reports is not null && StringOf(reports) != "junit")
                 throw new TestPlanRefusedException(reports.Line, $"tier '{name}' runs model checks, whose results testwalk writes as junit: leave `reports` out or say junit");
             foreach (var check in models)
-                foreach (var arg in check.Args) CheckPlaceholders(arg, check.Line, declared, tierNeeds, name, inSelect: false);
+                foreach (var arg in check.Args) CheckPlaceholders(arg, check.Line, declared, tierNeeds, name, inSelect: false, batch: true);
         }
         Drivers.TierDriver? tierDriver = null;
         if (driverNode is not null && driverCommand is not null)
@@ -457,7 +457,7 @@ public static partial class TestPlanFile
         }
         else if (flakeRetries is not null)
             throw new TestPlanRefusedException(flakeRetries.Line, "flake-retries retries a driver's failed tests alone; this tier has no driver");
-        else if (new[] { batchTarget, batchStall, slotsNode }.OfType<KdlNode>().FirstOrDefault() is { } batching)
+        else if (new[] { batchTarget, batchStall, models.Count > 0 ? null : slotsNode }.OfType<KdlNode>().FirstOrDefault() is { } batching)
             throw new TestPlanRefusedException(batching.Line, $"{batching.Name} shapes the batches a driver runs; this tier has no driver");
         TimeSpan? stallAfter = null;
         if (batchStall is not null)
@@ -542,7 +542,7 @@ public static partial class TestPlanFile
         }
         var playwrightDirectory = playwright is null ? null : InsideRepository(StringOf(playwright), "playwright", playwright.Line);
 
-        foreach (var (_, value) in tierEnv) CheckPlaceholders(value, node.Line, declared, tierNeeds, name, inSelect: false, inEnv: true, batch: tierDriver is not null);
+        foreach (var (_, value) in tierEnv) CheckPlaceholders(value, node.Line, declared, tierNeeds, name, inSelect: false, inEnv: true, batch: tierDriver is not null || models.Count > 0);
         foreach (var build in tierBuilds)
             foreach (var arg in build.Argv) CheckPlaceholders(arg, build.Line, declared, tierNeeds, name, inSelect: false);
         var watchGlobs = ImmutableArray.CreateBuilder<PathGlob>();
@@ -595,7 +595,7 @@ public static partial class TestPlanFile
             if (Batching.BatchPlace.Placeholders.Contains(name))
             {
                 if (!batch)
-                    throw new TestPlanRefusedException(line, $"'{{{name}}}' names a batch, which only a driver tier's driver arguments and env values have");
+                    throw new TestPlanRefusedException(line, $"'{{{name}}}' names a batch, which only a driver tier's driver arguments, a models tier's checks and those tiers' env values have");
                 continue;
             }
             if (!Placeholders.TryGetValue(name, out var service))
