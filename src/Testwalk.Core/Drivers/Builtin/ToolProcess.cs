@@ -120,6 +120,12 @@ public static partial class ToolProcess
     [System.Text.RegularExpressions.GeneratedRegex(@"[\u0000-\u0008\u000b\u000c\u000e-\u001f]")]
     private static partial System.Text.RegularExpressions.Regex Controls();
 
+    /// <summary>
+    /// Whether a tool's exit says it was killed from outside with SIGKILL (128 + 9), as the OOM killer and a memory
+    /// limit kill: nothing about its tests, which it never got to run.
+    /// </summary>
+    public static bool KilledFromOutside(int exitCode) => exitCode == 137;
+
     public static string Tail(string text, int max = 2000) => text.Length <= max ? text : "…" + text[^max..];
 
     public static ImmutableArray<string> Lines(string text) => [.. text.Split('\n').Select(l => l.TrimEnd('\r')).Where(l => l.Length > 0)];

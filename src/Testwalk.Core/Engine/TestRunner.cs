@@ -299,7 +299,7 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
         var tierDirectory = Path.Combine(runDirectory, tier.Name);
         var reports = Path.Combine(tierDirectory, "reports");
         Directory.CreateDirectory(reports);
-        var (argv, selection) = TierCommand.Expand(tier, values.Placeholders(reports), request.Selection);
+        var (argv, selection) = TierCommand.Expand(tier, WithBatchPlaceholders(values.Placeholders(reports)), request.Selection);
         var variables = new Dictionary<string, string>(values.Variables(tier.Needs), StringComparer.Ordinal)
         {
             [RunLedger.RunVariable] = run,
@@ -308,7 +308,8 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
             [RoutesVariable] = Path.Combine(tierDirectory, RouteRecords.FileName),
         };
         if (request.BrowsersPath is { } store) variables[BrowserStore.PathVariable] = store;
-        foreach (var (name, value) in tier.Env) variables[name] = TierCommand.Replace(value, values.Placeholders(reports));
+        // A batch's own placeholders stay as written here; each batch fills them for its processes (Batching.BatchPlace).
+        foreach (var (name, value) in tier.Env) variables[name] = TierCommand.Replace(value, WithBatchPlaceholders(values.Placeholders(reports)));
         var stalled = pressure.SomeTotal();
         var started = time.GetTimestamp();
         try
@@ -331,7 +332,7 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
             if (tier.Driver is { } driver)
             {
                 selection = request.Selection.IsEmpty ? TierSelection.None : TierSelection.Selected;
-                var placeholders = values.Placeholders(reports);
+                var placeholders = WithBatchPlaceholders(values.Placeholders(reports));
                 var resolved = driver with { Args = [.. driver.Args.Select(a => TierCommand.Replace(a, placeholders))] };
                 var driverArgv = DriverArgv(resolved, request.Options);
                 var driven = await new Drivers.DriverTier(tier, resolved, request.Options, request.Notifier, lines, run)
@@ -339,6 +340,9 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
                 output = driven.Output;
                 flakes = driven.Flakes;
                 _seen.AddRange(driven.Seen);
+                // The infrastructure ended it and no test failed: no verdict on the change, never a pass.
+                if (driven.Infrastructure is { } why && output.ExitCode == 0)
+                    return Unmeasured(tier, selection, time.GetElapsedTime(started), new CheckResult.Unreadable($"tier '{tier.Name}': {why}"));
             }
             else if (!tier.Models.IsEmpty)
             {
@@ -500,6 +504,14 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
             await request.Notifier.PublishAsync(new Notify.TestEvent("fail", _runId, tier.Name, c.Name, c.CaseName, null, c.Duration?.TotalSeconds,
                 $"failed (from {c.File})", Drivers.Shell.Join(repro), repro), ct);
         }
+    }
+
+    // The placeholders with a batch's own standing for themselves, for the batch to fill.
+    private static Dictionary<string, string> WithBatchPlaceholders(IReadOnlyDictionary<string, string> placeholders)
+    {
+        var values = new Dictionary<string, string>(placeholders, StringComparer.Ordinal);
+        foreach (var name in Batching.BatchPlace.Placeholders) values[name] = "{" + name + "}";
+        return values;
     }
 
     /// <summary>The argv a driver tier starts: a built-in through testwalk itself, any other as the file names it; placeholders replaced.</summary>

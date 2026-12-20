@@ -7,6 +7,14 @@
   bucket boundary still ends a batch, and a test with no history counts as long. A driver may list a `group` per test
   (driver protocol, backward compatible), the unit its tool runs together; a group is never split. The dotnet driver
   groups by test class, the go driver by package.
+- **Parallel slots for drivers that announce `parallel`** (the dotnet driver does). Each batch runs in a driver
+  process of its own, several at once (`--slots`, `slots`, default half the cores), with its own `TMPDIR`,
+  `TESTWALK_BATCH` and `TESTWALK_BATCH_DIR` (`{batch}`, `{batch.dir}` in driver arguments and `env`), made and removed
+  by testwalk. A failed test's flake retry runs in another slot's process.
+- **A batch whose driver dies, is killed, stalls (`batch-stall`, default 10 min) or cannot start is void, not
+  failed**: its unreported tests run again in another slot. Three voids within ten minutes stop the tier with an
+  infrastructure outcome (`unreadable`), never a test failure. A driver may say `void` on `done` when its tool was
+  killed from outside; the dotnet driver does on exit 137.
 
 - **A tier's `env "TESTWALK_KW"` names the kw its `kw` nodes run.** Only the caller's environment was read, so a tier
   that builds kw and names it reported `'kw' is not on this host's PATH`.

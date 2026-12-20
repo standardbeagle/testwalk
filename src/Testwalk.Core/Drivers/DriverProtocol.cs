@@ -13,7 +13,7 @@ namespace Testwalk.Drivers;
 /// <list type="bullet">
 /// <item><c>hello {protocol, root, args}</c> → <c>hello {driver, version, protocol, capabilities}</c></item>
 /// <item><c>list</c> → <c>list {tests: [{id, name, file, suite, group}]}</c></item>
-/// <item><c>run {ids, reports}</c> → any number of <c>event {test, outcome, seconds, message, output, repro}</c>, then <c>done {exitCode, output}</c></item>
+/// <item><c>run {ids, reports}</c> → any number of <c>event {test, outcome, seconds, message, output, repro}</c>, then <c>done {exitCode, output, void}</c></item>
 /// <item><c>graph {changed}</c> → <c>graph {related}</c>: the tests the changed files reach</item>
 /// <item><c>bye</c> → no reply; the driver exits</item>
 /// </list>
@@ -32,7 +32,7 @@ public static class DriverProtocol
     };
 
     /// <summary>The capabilities a driver may announce; <c>list</c> and <c>run</c> are required.</summary>
-    public static readonly ImmutableArray<string> Capabilities = ["list", "run", "graph"];
+    public static readonly ImmutableArray<string> Capabilities = ["list", "run", "graph", "parallel"];
 
     public static string Line(object message) => JsonSerializer.Serialize(message, message.GetType(), Json);
 }

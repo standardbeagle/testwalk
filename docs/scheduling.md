@@ -43,6 +43,41 @@ point:
   milliseconds, so a batch of single tests from many classes would be mostly start-up.
 - **A unit longer than the target is a batch of its own**; batches are never cut inside one.
 
+## Slots
+
+A driver that announces `parallel` ([driver-protocol.md](driver-protocol.md#hello)) runs each batch in a driver
+process of its own, and several batches at once: the slots. Batches are taken in order, so the first ones to start
+are still the likeliest failures, and each failure is told the moment its event arrives, whichever slot it came from.
+The slot count is `--slots N` on the command line, else the tier's `slots N`, else half the cores this process may
+use (its affinity, its cgroup's CPU limit, `DOTNET_PROCESSOR_COUNT`), at least one: a test tool is itself parallel, so
+a slot is counted as two cores. The tier's line says how many and why (`12 batches of about 20 s, 4 slots (8 cores,
+2 a slot)`). A driver that does not announce `parallel` runs its batches in turn, in the process that listed them.
+
+**Each batch is isolated.** testwalk makes a directory per batch under the tier's run directory and removes it when
+the batch ends. Its processes get, in their environment:
+
+- `TMPDIR` (and `TMP`, `TEMP`): a temporary directory of the batch's own, so two batches never write the same file;
+- `TESTWALK_BATCH`: the batch's name, unique in the run (`k3j9x2-unit-b4`), for instance names, database names, ports;
+- `TESTWALK_BATCH_DIR`: the batch's directory.
+
+The same name and directory stand in a driver tier's driver arguments and `env` values as `{batch}` and `{batch.dir}`.
+A project whose tests use a fixed path or name outside `TMPDIR` must take it from these, or two batches will meet.
+
+## Void and drain
+
+A batch is **void** when its driver exits mid-run (it crashed, or the OOM killer took it), faults, answers `error`,
+says `void` (its tool was killed from outside, exit 137), cannot start, or sends no test's result for `batch-stall`
+(10 minutes unless the tier says otherwise). A void is the infrastructure's, never a test's: the tests the batch had
+reported keep their results, and the rest go back to the front of the queue, to run in another slot when there is
+one. Nothing is recorded as failed for it. A test voided three times is given up.
+
+**Drain.** Three voids within ten minutes mean the box, not the batch, is broken: it takes no more batches, what is
+running finishes, and the tier ends with an infrastructure outcome, `unreadable` with the voids named, never a test
+failure. A test that failed before it is still a failure: a product failure is a verdict whatever else broke.
+
+So a run has two vocabularies: per test `pass`, `fail`, `skip` and `flake`; per run, an infrastructure outcome when
+the box could not finish it. Failing tests are never infrastructure.
+
 ## The change
 
 The changed files are what differs between the base and the working tree, committed or not, plus untracked
@@ -70,12 +105,13 @@ reading or writing it; `--no-schedule` runs a driver tier in its driver's listed
 
 ## Flakes and fail-fast
 
-A failed test runs again alone, `flake-retries` times (default 1; 0 turns it off). One that passes is a flake:
+A failed test runs again alone, `flake-retries` times (default 1; 0 turns it off), in another slot's process when
+the driver is `parallel` and there is more than one slot. One that passes is a flake:
 told as a `flake` event, disclosed in the result, marked in the history, and it does not fail the tier.
 
 `--fail-fast` (or `fail-fast` at the top of the file) ends a driver tier after the batch that held its first
-failure that is not a flake: the batches after it do not run, and the tier's line says how many tests were
-left. Tiers already end the run at the first that does not pass.
+failure that is not a flake: the batches after it do not start (those already running in other slots finish), and
+the tier's line says how many tests were left. Tiers already end the run at the first that does not pass.
 
 ## Live notification
 

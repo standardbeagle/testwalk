@@ -10,13 +10,26 @@ public interface IBuiltinDriver
 
     bool HasGraph { get; }
 
+    /// <summary>
+    /// Whether a fresh driver may be sent <c>run</c> after <c>hello</c> alone (no <c>list</c>), several of them at once in
+    /// one tree: testwalk then runs each batch in its own driver process, in parallel slots.
+    /// </summary>
+    bool Parallel => false;
+
     /// <summary>Takes the driver's arguments (the tier's <c>driver</c> node after its name) and the repository root.</summary>
     Task StartAsync(string root, ImmutableArray<string> args, CancellationToken ct);
 
     Task<ImmutableArray<DriverTest>> ListAsync(CancellationToken ct);
 
-    /// <summary>Runs <paramref name="ids"/>, in order as far as the tool allows; returns the tool's exit and a short note.</summary>
+    /// <summary>
+    /// Runs <paramref name="ids"/>, in order as far as the tool allows; returns the tool's exit, a short note, and, when
+    /// the tool was killed from outside (SIGKILL: the OOM killer, a memory limit), why: the tests it did not report then
+    /// never ran, and testwalk runs them again rather than failing them.
+    /// </summary>
     Task<(int ExitCode, string? Output)> RunAsync(ImmutableArray<string> ids, string reports, Func<DriverEvent, Task> emit, CancellationToken ct);
+
+    /// <summary>Set by <see cref="RunAsync"/> when its tool was killed from outside; read once after it returns, then cleared.</summary>
+    string? TakeVoid() => null;
 
     Task<ImmutableArray<string>> GraphAsync(ImmutableArray<string> changed, CancellationToken ct);
 }
@@ -82,7 +95,7 @@ public static class DriverHost
                         {
                             ["id"] = id, ["op"] = "hello", ["driver"] = driver.Name, ["version"] = Engine.TestAdapters.Version,
                             ["protocol"] = DriverProtocol.Version,
-                            ["capabilities"] = new JsonArray(driver.HasGraph ? ["list", "run", "graph"] : ["list", "run"]),
+                            ["capabilities"] = new JsonArray([.. Capabilities(driver).Select(c => (JsonNode)c)]),
                         });
                         break;
                     case "list":
@@ -100,7 +113,7 @@ public static class DriverHost
                         ImmutableArray<string> ids = request["ids"] is JsonArray i ? [.. i.Select(x => x!.GetValue<string>())] : [];
                         var reports = request["reports"]?.GetValue<string>() ?? Path.GetTempPath();
                         var (exit, said) = await driver.RunAsync(ids, reports, e => Send(EventReply(id, e)), ct);
-                        await Send(new JsonObject { ["id"] = id, ["op"] = "done", ["exitCode"] = exit, ["output"] = said });
+                        await Send(new JsonObject { ["id"] = id, ["op"] = "done", ["exitCode"] = exit, ["output"] = said, ["void"] = driver.TakeVoid() });
                         break;
                     case "graph":
                         ImmutableArray<string> changed = request["changed"] is JsonArray c ? [.. c.Select(x => x!.GetValue<string>())] : [];
@@ -120,6 +133,15 @@ public static class DriverHost
             }
         }
         return 0;
+    }
+
+    /// <summary>What a built-in driver announces: list and run, graph when it has one, parallel when a fresh driver may run a batch alone.</summary>
+    public static IEnumerable<string> Capabilities(IBuiltinDriver driver)
+    {
+        yield return "list";
+        yield return "run";
+        if (driver.HasGraph) yield return "graph";
+        if (driver.Parallel) yield return "parallel";
     }
 
     public static JsonObject EventReply(int id, DriverEvent e) => new()

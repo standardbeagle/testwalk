@@ -20,6 +20,9 @@ public sealed record RunOptions(bool Schedule, bool FailFast, ImmutableArray<str
     /// <summary>The duration a driver tier's batches aim at (<c>--batch-target</c>), over every tier's own; null for each tier's.</summary>
     public TimeSpan? BatchTarget { get; init; }
 
+    /// <summary>How many batches run at once (<c>--slots</c>), over every tier's own; null for each tier's, else half the cores.</summary>
+    public int? Slots { get; init; }
+
     /// <summary>The command that runs one test of a tier alone.</summary>
     public ImmutableArray<string> ReproFor(string tier, string test) => ["testwalk", "--tier", tier, "--select", test];
 

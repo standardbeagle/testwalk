@@ -1,0 +1,191 @@
+using System.Text.Json;
+using Testwalk.Config;
+using Testwalk.Engine;
+using Testwalk.Reports;
+
+namespace Testwalk.Tests;
+
+/// <summary>
+/// A driver that announces <c>parallel</c>: each batch in a driver process of its own, in slots, each with its own
+/// temporary directory and name; a batch whose driver dies, is killed or goes silent is voided and its tests requeued,
+/// never failed; voids close together end the run as the infrastructure's.
+/// </summary>
+[Trait("Tier", "Integration")]
+public sealed class ParallelDriverTierTests
+{
+    // tests.json names each test's outcome: pass, fail, flaky (fails in the first process that runs it, passes in any other),
+    // crash-once (the first driver to reach it exits mid-run), crash (every driver that reaches it exits), killed (the
+    // driver says its tool was SIGKILLed before it got there), hang (it never answers). Every run request appends a line to
+    // runs.jsonl: its pid, its batch name, its TMPDIR, and the ids.
+    private const string Driver = """
+        import json, os, sys, time
+        spec = json.load(open("tests.json"))
+        def send(o):
+            sys.stdout.write(json.dumps(o) + "\n"); sys.stdout.flush()
+        def once(mark):
+            if os.path.exists(mark): return False
+            open(mark, "w").close(); return True
+        for line in sys.stdin:
+            req = json.loads(line)
+            op, rid = req["op"], req["id"]
+            if op == "hello":
+                send({"id": rid, "op": "hello", "driver": "fake", "version": "1", "protocol": 1, "capabilities": ["list", "run", "parallel"]})
+            elif op == "list":
+                send({"id": rid, "op": "list", "tests": [{"id": t["id"], "group": t.get("group")} for t in spec["tests"]]})
+            elif op == "run":
+                tmp = os.environ.get("TMPDIR", "")
+                open(os.path.join(tmp, "scratch"), "w").close()
+                with open("runs.jsonl", "a") as f:
+                    f.write(json.dumps({"pid": os.getpid(), "batch": os.environ.get("TESTWALK_BATCH"), "tmp": tmp, "ids": req["ids"]}) + "\n")
+                void = None
+                for i in req["ids"]:
+                    t = next(t for t in spec["tests"] if t["id"] == i)
+                    out = t["outcome"]
+                    if out == "flaky":
+                        out = "fail" if once("flaky-" + i) else "pass"
+                    if out == "crash-once":
+                        if once("crashed-" + i): sys.exit(9)
+                        out = "pass"
+                    if out == "crash": sys.exit(9)
+                    if out == "hang": time.sleep(3600)
+                    if out == "killed":
+                        void = "its tool was killed (exit 137)"; break
+                    ev = {"id": rid, "op": "event", "test": i, "outcome": out, "seconds": t.get("seconds", 0.01)}
+                    if out == "fail": ev["message"] = i + " broke"
+                    send(ev)
+                done = {"id": rid, "op": "done", "exitCode": 0}
+                if void: done["void"] = void
+                send(done)
+            elif op == "bye":
+                break
+        """;
+
+    private static RunnerGround Ground(string tests, string tierBody = "")
+    {
+        var ground = RunnerGround.Create($"tier \"unit\" {{\n  driver-command \"python3\" \"driver.py\"\n{tierBody}}}\n");
+        ground.Write("driver.py", Driver);
+        ground.Write("tests.json", tests);
+        return ground;
+    }
+
+    private static JsonElement[] Runs(RunnerGround ground) =>
+        [.. ground.Read("runs.jsonl").Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => JsonDocument.Parse(l).RootElement)];
+
+    private static string Tests(params string[] outcomes) =>
+        JsonSerializer.Serialize(new { tests = outcomes.Select((o, i) => new { id = $"t{i}", outcome = o }) });
+
+    [Fact]
+    public async Task Each_batch_runs_in_its_own_driver_with_its_own_temporary_directory_and_name_removed_after()
+    {
+        using var ground = Ground(Tests("pass", "pass", "pass", "pass"));
+
+        var output = await ground.Run("--slots", "2");
+
+        Assert.True(output.Exit == 0, output.ToString());
+        Assert.Contains("4 batches of about 20 s, 2 slots (2 configured)", output.Stderr);
+        var runs = Runs(ground);
+        Assert.Equal(4, runs.Length);
+        Assert.Equal(4, runs.Select(r => r.GetProperty("pid").GetInt32()).Distinct().Count());
+        Assert.Equal(4, runs.Select(r => r.GetProperty("batch").GetString()).Distinct().Count());
+        Assert.All(runs, r => Assert.False(Directory.Exists(r.GetProperty("tmp").GetString()), "a batch's directory outlived it"));
+        Assert.Equal(4, TestRun.TestsRun(TestReport.Junit, ground.Caller));
+    }
+
+    [Fact]
+    public async Task A_flake_retry_runs_in_another_process_and_the_test_is_labelled_a_flake()
+    {
+        using var ground = Ground(Tests("pass", "flaky"));
+
+        var output = await ground.Run("--slots", "2");
+
+        Assert.True(output.Exit == 0, output.ToString());
+        Assert.Equal(["fail", "flake"], output.Events.Select(e => e.GetProperty("event").GetString()));
+        var t1 = Runs(ground).Where(r => r.GetProperty("ids").EnumerateArray().Any(i => i.GetString() == "t1")).ToArray();
+        Assert.Equal(2, t1.Length);
+        Assert.NotEqual(t1[0].GetProperty("pid").GetInt32(), t1[1].GetProperty("pid").GetInt32());
+    }
+
+    [Fact]
+    public async Task A_driver_that_dies_mid_batch_voids_it_and_its_unreported_tests_run_again_never_failed()
+    {
+        using var ground = Ground("""{"tests":[{"id":"a","outcome":"pass","group":"g"},{"id":"b","outcome":"crash-once","group":"g"},{"id":"c","outcome":"pass","group":"g"}]}""");
+
+        var output = await ground.Run("--slots", "2");
+
+        Assert.True(output.Exit == 0, output.ToString());
+        Assert.Empty(output.Events);
+        Assert.Contains("VOID ", output.Stderr);
+        Assert.Contains("2 tests requeued", output.Stderr);
+        var runs = Runs(ground);
+        Assert.Equal(["a b c", "b c"], runs.Select(r => string.Join(' ', r.GetProperty("ids").EnumerateArray().Select(i => i.GetString()))));
+        Assert.Equal(3, TestRun.TestsRun(TestReport.Junit, ground.Caller));
+    }
+
+    [Fact]
+    public async Task A_tool_killed_from_outside_voids_the_batch_rather_than_failing_its_tests()
+    {
+        using var ground = Ground(Tests("killed"));
+
+        var output = await ground.Run("--slots", "1");
+
+        Assert.Equal(CheckExitCodes.Unreadable, output.Exit);
+        Assert.Empty(output.Events);
+        Assert.Contains("its tool was killed (exit 137)", output.Stderr);
+        Assert.Contains("given up", output.Json.GetProperty("reason").GetString());
+    }
+
+    [Fact]
+    public async Task Batches_that_keep_dying_drain_the_box_and_end_the_run_as_the_infrastructure_s()
+    {
+        using var ground = Ground(Tests("crash", "crash", "crash", "pass", "pass", "pass"));
+
+        var output = await ground.Run("--slots", "1");
+
+        Assert.Equal(CheckExitCodes.Unreadable, output.Exit);
+        Assert.Empty(output.Events);
+        var reason = output.Json.GetProperty("reason").GetString()!;
+        Assert.Contains("the infrastructure ended the run, not a test", reason);
+        Assert.Contains("the box stopped taking batches", reason);
+        Assert.Contains("the box takes no more batches", output.Stderr);
+    }
+
+    [Fact]
+    public async Task A_real_failure_still_fails_the_run_when_the_infrastructure_also_broke()
+    {
+        using var ground = Ground(Tests("fail", "crash"), "  flake-retries 0\n");
+
+        var output = await ground.Run("--slots", "1");
+
+        Assert.Equal(CheckExitCodes.Fail, output.Exit);
+        Assert.Equal("t0", Assert.Single(output.Events).GetProperty("test").GetString());
+    }
+
+    [Fact]
+    public async Task A_batch_that_goes_silent_past_its_bound_is_voided()
+    {
+        using var ground = Ground(Tests("hang"), "  batch-stall \"3s\"\n");
+
+        var output = await ground.Run("--slots", "1");
+
+        Assert.Equal(CheckExitCodes.Unreadable, output.Exit);
+        Assert.Contains("no test reported for 3 s (batch-stall)", output.Stderr);
+        Assert.Empty(output.Events);
+    }
+
+    [Fact]
+    public async Task The_batch_placeholders_reach_the_driver_s_arguments_and_env()
+    {
+        using var ground = RunnerGround.Create("tier \"unit\" {\n  driver-command \"python3\" \"driver.py\" \"{batch}\"\n  env \"WHERE\" \"{batch.dir}/x\"\n}\n");
+        ground.Write("driver.py", Driver.Replace("for line in sys.stdin:", "open('args.txt', 'a').write(sys.argv[1] + ' ' + os.environ['WHERE'] + ' ' + os.environ['TESTWALK_BATCH_DIR'] + '\\n')\nfor line in sys.stdin:"));
+        ground.Write("tests.json", Tests("pass"));
+
+        var output = await ground.Run("--slots", "1");
+
+        Assert.True(output.Exit == 0, output.ToString());
+        var lines = ground.Read("args.txt").Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        Assert.Equal(2, lines.Length);   // the lister, then the batch
+        var batch = lines[1].Split(' ');
+        Assert.EndsWith("-unit-b0", batch[0]);
+        Assert.Equal(batch[2] + "/x", batch[1]);
+    }
+}

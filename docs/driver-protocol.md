@@ -43,7 +43,13 @@ the run: in its own process group, named in the ledger before it starts, with th
 ```
 
 `args` are the built-in driver's arguments from the tier (empty for `driver-command`, whose arguments are its
-command line). `capabilities` must include `list` and `run`; `graph` is optional.
+command line). `capabilities` must include `list` and `run`; `graph` and `parallel` are optional.
+
+`parallel` says a fresh driver may be sent `run` after `hello` alone, with no `list` first, and that several such
+drivers may run at once in one tree. testwalk then lists through one driver and runs each batch in a driver process
+of its own, several at once ([scheduling.md](scheduling.md#slots)), each batch with its own `TMPDIR`, `TESTWALK_BATCH`
+and `TESTWALK_BATCH_DIR`. A driver that keeps state between `list` and `run` (a map from id to binary, say) must not
+announce it; it then runs every batch in turn in the one process that listed them, as before.
 
 ### list
 
@@ -81,7 +87,10 @@ announced `graph`, and only when the change touched something.
 Run the ids, in the given order as far as the tool allows, and send each test's `event` the moment the tool
 reports it: testwalk tells a failure as soon as its event arrives. `outcome` is `pass`, `fail` or `skip`;
 `seconds`, `message`, `output` and `repro` (the argv that runs the test alone) are optional. A test that was
-asked for and never reported must be reported `fail` (a package that did not build, a binary that crashed).
+asked for and never reported must be reported `fail` (a package that did not build, a binary that crashed), unless
+the tool was killed from outside before it got there: then `done` carries `"void":"<why>"` (the built-in .NET
+driver says so when `dotnet test` exits 137, SIGKILL, as the OOM killer and a memory limit kill), and testwalk runs
+the unreported tests again rather than failing them.
 testwalk records a test with no event as failed, with the message `driver <name> never reported this test`,
 and tells it as a `fail` event. `done` ends the request; its `exitCode` is the tool's, for the
 record (the verdict comes from the events). `reports` is a directory the driver may write to (the built-in
@@ -89,7 +98,13 @@ JavaScript drivers put their reporter there).
 
 testwalk sends one `run` per batch: the failure-first order cut into batches of about the tier's `batch-target`
 (20 s unless it says otherwise) from the history's seconds per test, a bucket boundary ending a batch, a group
-never split ([scheduling.md](scheduling.md#batches)). Then one `run` per failed test, alone, for each flake retry.
+never split ([scheduling.md](scheduling.md#batches)). Then one `run` per failed test, alone, for each flake retry:
+to a `parallel` driver in another slot's process when there is one.
+
+A batch whose driver exits mid-request, faults, answers `error`, says `void`, or sends no event for the tier's
+`batch-stall` (10 minutes unless it says otherwise) is **void**, not failed: its unreported tests are queued again,
+for another slot ([scheduling.md](scheduling.md#void-and-drain)). Before a single batch has run (`hello`, `list`,
+`graph`), a driver fault still ends the tier `unreadable`.
 
 ### bye
 
@@ -114,7 +129,7 @@ No reply. The driver exits. testwalk then closes its stdin and, past that, the r
 
 | driver | arguments | lists with | runs with | graph |
 |---|---|---|---|---|
-| `dotnet` | the test project or solution, then `dotnet test` flags | `dotnet test --list-tests` (group: the test class) | `dotnet test --no-build --filter-method ...` (Microsoft.Testing.Platform, per `global.json`) or `--filter FullyQualifiedName=...` (VSTest), live from its per-test lines | namespace graph of the repository's C# |
+| `dotnet` (parallel) | the test project or solution, then `dotnet test` flags | `dotnet test --list-tests` (group: the test class) | `dotnet test --no-build --filter-method ...` (Microsoft.Testing.Platform, per `global.json`) or `--filter FullyQualifiedName=...` (VSTest), live from its per-test lines | namespace graph of the repository's C# |
 | `go` | package patterns (default `./...`), then `--` and `go test` flags | `go test -list . -json` (group: the package) | `go test -json -run '^(A\|B)$' <pkg>` | `go list -deps` and test imports |
 | `gtest` | test binaries, `--compile-commands <file>` | `--gtest_list_tests` (+ JSON for files) | `--gtest_filter=A.B:C.D`, live from `[ OK ]`/`[ FAILED ]` lines | includes, resolved with `compile_commands.json` |
 | `ctest` | build directory (default `build`), then ctest flags | `ctest --show-only=json-v1` | `ctest -R '^(a\|b)$' --output-on-failure`, live from its progress lines | none |

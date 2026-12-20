@@ -11,6 +11,9 @@ public sealed class RunFlags
 
     public string? Base { get; private set; }
 
+    /// <summary>How many batches run at once (<c>--slots 4</c>), over each tier's own.</summary>
+    public int? Slots { get; private set; }
+
     /// <summary>The duration every driver tier's batches aim at (<c>--batch-target 20s</c>), over each tier's own.</summary>
     public TimeSpan? BatchTarget { get; private set; }
 
@@ -44,6 +47,12 @@ public sealed class RunFlags
             case "--base":
                 Base = Value(ref i);
                 return Base is null ? "--base needs a git ref" : null;
+            case "--slots":
+                var slots = Value(ref i);
+                if (!int.TryParse(slots, out var n) || n < 1 || n > Batching.SlotCount.Max)
+                    return $"--slots takes a whole number from 1 to {Batching.SlotCount.Max}";
+                Slots = n;
+                return null;
             case "--batch-target":
                 var target = Value(ref i);
                 if (target is null || !Config.Duration.TryParse(target, out var span) || span.Value <= TimeSpan.Zero)
