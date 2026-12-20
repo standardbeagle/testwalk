@@ -43,7 +43,7 @@ public sealed record DriverTierRun(ProcessOutput Output, ImmutableArray<string> 
 /// counted and handed to the caller as any JUnit tier is.
 /// </summary>
 public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions options, Notifier notifier, TextWriter lines, string run,
-    TimeProvider? time = null)
+    TimeProvider? time = null, ITman? tman = null, Func<string, string?>? environment = null)
 {
     public const string ReportFile = "testwalk-driver.xml";
 
@@ -103,9 +103,12 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
             }
 
             var parallel = hello.Can("parallel");
-            var slots = parallel
-                ? SlotCount.Resolve(options.Slots ?? tier.Slots, Environment.ProcessorCount)
-                : new SlotPlan(1, "the driver runs one batch at a time");
+            await using var capacity = parallel
+                ? await TmanCapacity.OpenAsync(options.Slots ?? tier.Slots, environment ?? Environment.GetEnvironmentVariable, tman,
+                    Environment.ProcessorCount, new Dictionary<string, string> { ["testwalk.run"] = run, ["testwalk.tier"] = tier.Name },
+                    line => _lines.WriteLineAsync($"{tier.Name}  {line}"), _time, ct)
+                : new FixedCapacity(new SlotPlan(1, "the driver runs one batch at a time"));
+            var slots = capacity.Plan;
             IBatchRunner runner;
             if (parallel)
             {
@@ -157,6 +160,8 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
                         continue;
                     }
                     queue.Finish(at);
+                    // Between waves: tman may give the run more room, and the work left may need less.
+                    queue.Slots = await capacity.AdjustAsync(queue.QueuedCount, queue.RunningCount, ct);
                     // A test asked for and never reported did not pass: the protocol has the driver report it failed.
                     foreach (var id in work.Ids.Where(i => !end.Reported.Contains(i)))
                     {

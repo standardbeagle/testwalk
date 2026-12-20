@@ -927,7 +927,7 @@ under the original runner.
 | `driver "<name>" <args>...` | tier | the tier's tests are listed, ordered and run by a built-in driver: `dotnet`, `go`, `gtest`, `ctest`, `vitest`, `playwright`, `cargo` ([driver-protocol.md](driver-protocol.md)) |
 | `driver-command <argv>...` | tier | the same, by any program that speaks the driver protocol |
 | `flake-retries N` | driver tier | a failed test runs again alone up to N times (0 to 5, default 1); passing then labels it a flake |
-| `slots N` | driver tier | how many batches of a `parallel` driver run at once (1 to 64; default half the cores; `--slots` overrides it; [scheduling.md](scheduling.md#slots)) |
+| `slots N` | driver tier | how many batches of a `parallel` driver run at once (1 to 64; default what tman allows when it is on `PATH`, else half the cores; `--slots` overrides it; [scheduling.md](scheduling.md#slots)) |
 | `batch-stall "<duration>"` | driver tier | a batch with no test's result for this long is void and its tests run again (default `"10m"`; [scheduling.md](scheduling.md#void-and-drain)) |
 | `batch-target "<duration>"` | driver tier | the duration each of the driver's batches aims at, from the history's seconds per test (default `"20s"`; `--batch-target` overrides it for every tier; [scheduling.md](scheduling.md#batches)) |
 | `fail-fast` | top level | a driver tier stops after the batch holding its first failure that is not a flake (also `--fail-fast`) |

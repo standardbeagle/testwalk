@@ -290,6 +290,8 @@ public sealed class RunnerGround : IDisposable
     {
         "HOME" => Home,
         TestRun.ReportsVariable => Caller,
+        // A test's slots are its own: never the tman run the suite may be running in, never a hold on the host.
+        "TESTWALK_TMAN" => "off",
         _ => System.Environment.GetEnvironmentVariable(name),
     };
 

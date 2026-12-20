@@ -53,6 +53,22 @@ use (its affinity, its cgroup's CPU limit, `DOTNET_PROCESSOR_COUNT`), at least o
 a slot is counted as two cores. The tier's line says how many and why (`12 batches of about 20 s, 4 slots (8 cores,
 2 a slot)`). A driver that does not announce `parallel` runs its batches in turn, in the process that listed them.
 
+**With tman.** testwalk does not need [tman](https://github.com/standardbeagle/tman), but when `tman` is on `PATH`
+it asks it for room instead of guessing, and never stops or changes anything tman runs:
+
+- **Inside a tman run** (`TMAN_RUN_ID` set), the slots fit what that run was admitted with (`tman list --json`: its
+  admitted cores and memory, or those of the run it is nested in), two cores and 1 GB a slot, read again between
+  waves: a capped run's grant can grow after it is admitted, and the slots widen with it. A run nested in a tman run
+  books nothing of its own, so the batches live inside that booking.
+- **On its own**, testwalk takes one hold for the tier (`tman hold --wait --pid <testwalk>`), sized to the default
+  queue's free room now (`tman queue --json`), or to `--slots` when it is named, and runs every batch under it: the
+  batches are testwalk's children, so the hold books them all, once. Between waves it takes one more slot's hold when
+  work waits and the queue admits it now, and gives the extra back when the work left no longer needs it. The holds
+  are released when the tier ends, and tman releases them itself if testwalk dies. The whole suite is never one
+  booking of a guessed size, and no batch waits in tman's queue on its own.
+
+`TESTWALK_TMAN=off` runs without tman even when it is on `PATH`.
+
 **Each batch is isolated.** testwalk makes a directory per batch under the tier's run directory and removes it when
 the batch ends. Its processes get, in their environment:
 

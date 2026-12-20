@@ -233,6 +233,8 @@ public static class TestCommand
             {
                 Options = options,
                 Notifier = notifier,
+                Tman = Batching.TmanCli.Find(environment, workingDirectory),
+                Environment = environment,
             }, ct);
         await stdout.WriteLineAsync(CheckCli.Render(Noun, result));
         return CheckExitCodes.For(result);

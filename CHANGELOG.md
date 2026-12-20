@@ -15,6 +15,9 @@
   failed**: its unreported tests run again in another slot. Three voids within ten minutes stop the tier with an
   infrastructure outcome (`unreadable`), never a test failure. A driver may say `void` on `done` when its tool was
   killed from outside; the dotnet driver does on exit 137.
+- **Slots from tman when it is there.** Inside a tman run the slots fit what that run holds; on its own beside tman,
+  testwalk takes one hold sized to the free room (`tman hold --wait --pid`), runs its batches under it, widens or
+  narrows it between waves and releases it at the end. Without tman (or with `TESTWALK_TMAN=off`), nothing changes.
 
 - **A tier's `env "TESTWALK_KW"` names the kw its `kw` nodes run.** Only the caller's environment was read, so a tier
   that builds kw and names it reported `'kw' is not on this host's PATH`.

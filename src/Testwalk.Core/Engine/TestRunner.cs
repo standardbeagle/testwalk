@@ -30,6 +30,12 @@ public sealed record TestRunRequest(
 
     /// <summary>Where each failure is told the moment it is known (<see cref="Notify.Notifier"/>).</summary>
     public Notify.Notifier Notifier { get; init; } = Notify.Notifier.None;
+
+    /// <summary>tman on this host, when testwalk may ask it for room (<see cref="Batching.TmanCapacity"/>); null runs without it.</summary>
+    public Batching.ITman? Tman { get; init; }
+
+    /// <summary>The run's environment (<c>TMAN_RUN_ID</c> says it runs inside a tman run).</summary>
+    public Func<string, string?> Environment { get; init; } = System.Environment.GetEnvironmentVariable;
 }
 
 /// <summary>One build: its command, its wall clock (both runs, when it ran twice) and last exit, and what it means for the run.</summary>
@@ -335,7 +341,9 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
                 var placeholders = WithBatchPlaceholders(values.Placeholders(reports));
                 var resolved = driver with { Args = [.. driver.Args.Select(a => TierCommand.Replace(a, placeholders))] };
                 var driverArgv = DriverArgv(resolved, request.Options);
-                var driven = await new Drivers.DriverTier(tier, resolved, request.Options, request.Notifier, lines, run)
+                // A batch's silence and the drain's window are real time, never the runner's (a test's fake clock).
+                var driven = await new Drivers.DriverTier(tier, resolved, request.Options, request.Notifier, lines, run, null,
+                        request.Tman, request.Environment)
                     .RunAsync(processes, driverArgv, variables, request.Repo, reports, request.Selection, _history, ct);
                 output = driven.Output;
                 flakes = driven.Flakes;
