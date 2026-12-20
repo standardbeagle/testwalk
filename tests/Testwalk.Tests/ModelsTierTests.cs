@@ -59,6 +59,26 @@ public sealed class ModelsTierTests
     }
 
     [Fact]
+    public async Task A_tiers_own_env_names_the_kw_it_runs()
+    {
+        using var sample = new SampleGround("models");
+        sample.Write("app.kw", "");
+        sample.Write("built-kw", "#!/bin/sh\nexit 0\n");
+        sample.Write("testwalk.kdl", """
+            tier "models" {
+              build "chmod" "+x" "built-kw"
+              env "TESTWALK_KW" "{repo}/built-kw"
+              kw "check" "app.kw"
+            }
+            """);
+
+        var run = await sample.RunAsync([]);
+
+        Assert.True(run.Exit == 0, run.ToString());
+        Assert.Contains(run.Lines, l => l.Contains("kw check app.kw: 1 passed"));
+    }
+
+    [Fact]
     public async Task A_product_that_disagrees_with_its_model_fails_each_scenario_as_it_is_found()
     {
         using var sample = new SampleGround("models");
