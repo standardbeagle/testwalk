@@ -18,6 +18,8 @@
 - **A models tier runs each model as a batch, the models side by side** (in slots, as a driver tier does), each with
   its own directory and name (`{batch.dir}`, `{batch}`, `TMPDIR`, `TESTWALK_BATCH`). A model's nodes still run in
   order in one slot. A tier that `needs` a service runs its models in turn unless it names `slots`.
+- **The batch lifecycle is a statewalk model** (`models/batches.kdl`), driven through the real queue by
+  `models/BatchesDriver` in the test suite.
 - **Slots from tman when it is there.** Inside a tman run the slots fit what that run holds; on its own beside tman,
   testwalk takes one hold sized to the free room (`tman hold --wait --pid`), runs its batches under it, widens or
   narrows it between waves and releases it at the end. Without tman (or with `TESTWALK_TMAN=off`), nothing changes.

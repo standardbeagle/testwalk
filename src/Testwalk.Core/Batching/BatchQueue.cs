@@ -79,6 +79,9 @@ public sealed class BatchQueue
     /// <summary>The tests still queued: the ones a drain or a stop left unrun.</summary>
     public ImmutableArray<string> QueuedTests => [.. _queued.SelectMany(w => w.Ids)];
 
+    /// <summary>The slot <paramref name="id"/>'s queued work avoids, or null when it is not queued or avoids none.</summary>
+    public int? AvoidedSlot(string id) => _queued.FirstOrDefault(w => w.Ids.Contains(id))?.AvoidSlot;
+
     /// <summary>Nothing runs, and nothing queued will be taken: the run is over.</summary>
     public bool Finished => _running.Count == 0 && (Drained || _queued.Count == 0);
 
@@ -88,15 +91,23 @@ public sealed class BatchQueue
     /// </summary>
     public WorkItem? Take(int slot)
     {
+        if (NextFor(slot) is not { } node) return null;
+        _queued.Remove(node);
+        _running[slot] = node.Value;
+        return node.Value;
+    }
+
+    /// <summary>What <see cref="Take"/> would hand <paramref name="slot"/> now, taking nothing.</summary>
+    public WorkItem? Peek(int slot) => NextFor(slot)?.Value;
+
+    private LinkedListNode<WorkItem>? NextFor(int slot)
+    {
         if (Drained || slot < 0 || slot >= Slots || _running.ContainsKey(slot)) return null;
         for (var node = _queued.First; node is not null; node = node.Next)
         {
-            var item = node.Value;
             // Only one slot, or the avoided one is the only slot: a fresh process in the same slot is the best there is.
-            if (item.AvoidSlot == slot && Slots > 1) continue;
-            _queued.Remove(node);
-            _running[slot] = item;
-            return item;
+            if (node.Value.AvoidSlot == slot && Slots > 1) continue;
+            return node;
         }
         return null;
     }

@@ -91,6 +91,10 @@ one. Nothing is recorded as failed for it. A test voided three times is given up
 running finishes, and the tier ends with an infrastructure outcome, `unreadable` with the voids named, never a test
 failure. A test that failed before it is still a failure: a product failure is a verdict whatever else broke.
 
+The lifecycle (queued, running, done or voided and requeued, given up, drained) is a statewalk model,
+[`models/batches.kdl`](../models/batches.kdl); its driver (`models/BatchesDriver`) drives testwalk's own queue, and
+the test suite runs every scenario statewalk generates from it.
+
 So a run has two vocabularies: per test `pass`, `fail`, `skip` and `flake`; per run, an infrastructure outcome when
 the box could not finish it. Failing tests are never infrastructure.
 
