@@ -92,7 +92,7 @@ public sealed class ModelsTier(TestTier tier, Notifier notifier, TextWriter line
                         throw new CheckUnreadableException($"tlc {check.Model}: tla2tools.jar is not cached and could not be fetched: {e.Message}");
                     }
                 }
-                var (argv, repro) = Command(check, reports, environment, repo);
+                var (argv, repro) = Command(check, reports, name => variables.TryGetValue(name, out var set) ? set : environment(name), repo);
                 var output = await processes.RunAsync($"tier '{tier.Name}' {check.Tool} {check.Command}", argv, variables, ct);
                 log.AppendLine(output.Stderr.TrimEnd());
                 // tman stopped it: no answer, and the exit goes to the judge, which reads it as tman's.

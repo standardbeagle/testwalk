@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **A tier's `env "TESTWALK_KW"` names the kw its `kw` nodes run.** Only the caller's environment was read, so a tier
+  that builds kw and names it reported `'kw' is not on this host's PATH`.
+
 ## 0.2.5 (2026-12-18)
 
 - **A reap survives a directory it cannot remove.** A dead run's directory holding files a container wrote as root
