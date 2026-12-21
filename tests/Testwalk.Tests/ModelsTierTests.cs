@@ -68,8 +68,8 @@ public sealed class ModelGlobPlanTests : IDisposable
             ["check models/a-mailbox.kdl", "check models/b-lease.kdl", "gen models/a-mailbox.kdl", "gen models/b-lease.kdl",
              "run models/a-mailbox.kdl", "run models/b-lease.kdl"],
             tier.Models.Select(m => m.Id));
-        Assert.Equal(["models/a-mailbox.kdl", "--out", "{reports}/features/a-mailbox"], tier.Models[2].Args);
-        Assert.Equal(["models/b-lease.kdl", "{reports}/features/b-lease", "--driver", "dotnet Driver.dll"], tier.Models[5].Args);
+        Assert.Equal(["models/a-mailbox.kdl", "--out", "{reports}/features/a-mailbox"], tier.Models[2].Args.AsEnumerable());
+        Assert.Equal(["models/b-lease.kdl", "{reports}/features/b-lease", "--driver", "dotnet Driver.dll"], tier.Models[5].Args.AsEnumerable());
     }
 
     [Fact]
@@ -122,7 +122,7 @@ public sealed class ModelGlobPlanTests : IDisposable
               statewalk "gen" "models/lamp.kdl" "--out" "features/{model}"
             """).Tiers.Single().Models.Single();
 
-        Assert.Equal(["models/lamp.kdl", "--out", "features/lamp"], check.Args);
+        Assert.Equal(["models/lamp.kdl", "--out", "features/lamp"], check.Args.AsEnumerable());
         Assert.Equal("2", check.Slot);
     }
 
@@ -219,6 +219,8 @@ public sealed class ModelsTierTests
         Assert.True(run.Exit == 0, run.ToString());
         Assert.Contains(run.Lines, l => l.Contains("statewalk check lamp.kdl: 1 passed"));
         Assert.Contains(run.Lines, l => l.Contains("statewalk run lamp.kdl: 6 passed, 0 failed"));
+        // The test file beside the models matches *.kdl, and is never taken for one.
+        Assert.DoesNotContain(run.Lines, l => l.Contains("testwalk.kdl"));
     }
 
     [Fact]

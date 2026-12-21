@@ -974,7 +974,7 @@ A glob's `*` and `?` stand in the file name only, matched in the directory the t
 reaches `models/order.kdl`, never `models/old/order.kdl`). The node stands for one node per file it matches, in
 ordinal order, each exactly the node that names that file: its test id is `check models/order.kdl`, so history
 carries over from written-out nodes. `{model}` in the node's other words is the model's file name without its
-extension (`order`), in a node that names one model too. A glob that matches nothing is refused, as is a wildcard in
+extension (`order`), in a node that names one model too. The test file itself is never one of the models a glob matches. A glob that matches nothing is refused, as is a wildcard in
 a directory name or `{model}` in the model itself.
 
 Each node runs `statewalk <command> <args> --json` through the run's ledger, with the tier's env contract and

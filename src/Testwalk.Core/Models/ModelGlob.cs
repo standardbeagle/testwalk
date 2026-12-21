@@ -7,7 +7,7 @@ namespace Testwalk.Models;
 /// <summary>
 /// A <c>statewalk</c> node's model may be a glob over one directory (<c>statewalk "check" "models/*.kdl"</c>): the node
 /// stands for one node per matching file, in ordinal order, each with the id a node naming that file would have
-/// (<c>check models/order.kdl</c>), so history carries over. <c>{model}</c> in the node's other words is the model's file
+/// (<c>check models/order.kdl</c>), so history carries over; the test file itself is never one of them. <c>{model}</c> in the node's other words is the model's file
 /// name without its extension (<c>"--out" "{reports}/features/{model}"</c>), in a node with one model as well.
 /// A project whose models live in one directory then names each kind of node once, and a branch that adds a model
 /// touches no line another such branch touches.
@@ -44,7 +44,10 @@ public static class ModelGlob
             RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
         var root = Path.Combine(directory, dir.Length == 0 ? "." : dir);
         var names = Directory.Exists(root)
-            ? Directory.EnumerateFiles(root).Select(Path.GetFileName).OfType<string>().Where(n => matcher.IsMatch(n)).Order(StringComparer.Ordinal).ToArray()
+            ? Directory.EnumerateFiles(root).Select(Path.GetFileName).OfType<string>()
+                // The test file is never a model, though "*.kdl" beside it matches it.
+                .Where(n => matcher.IsMatch(n) && !(dir.Length == 0 && n is Reports.ModuleMap.TestwalkFileName or Reports.ModuleMap.FileName))
+                .Order(StringComparer.Ordinal).ToArray()
             : [];
         if (names.Length == 0)
             throw new TestPlanRefusedException(line, $"statewalk {command} '{model}' matches no file in {(dir.Length == 0 ? "the test file's directory" : dir)}");
