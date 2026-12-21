@@ -136,7 +136,7 @@ public static class TestCommand
         TestPlan plan;
         try
         {
-            plan = TestPlanFile.Read(await File.ReadAllTextAsync(file, ct));
+            plan = TestPlanFile.Read(await File.ReadAllTextAsync(file, ct), Path.GetDirectoryName(Path.GetFullPath(file)));
         }
         catch (TestPlanRefusedException e)
         {

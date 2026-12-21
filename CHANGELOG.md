@@ -1,6 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.2.6 (2026-12-21)
+
+- **A `statewalk` node's model may be a glob** (`statewalk "check" "models/*.kdl"`), and `{model}` in its other words
+  is each model's name (`"--out" "{reports}/features/{model}"`). The node stands for one per matching file, with the
+  test ids written-out nodes have, so a project whose models share a directory names each kind of node once and a
+  branch that adds a model no longer edits the test file. Files a node writes beside the reports are named by its
+  slot (`<line>`, or `<line>-<model>` for a glob's), so the models of one glob never share one.
 
 - **A tier's `env "TESTWALK_KW"` names the kw its `kw` nodes run.** Only the caller's environment was read, so a tier
   that builds kw and names it reported `'kw' is not on this host's PATH`.
