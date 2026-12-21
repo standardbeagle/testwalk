@@ -33,6 +33,110 @@ public sealed class ModelsPlanTests
     }
 }
 
+/// <summary>A statewalk node whose model is a glob over one directory: one node per model, as if each were written out.</summary>
+[Trait("Tier", "Unit")]
+public sealed class ModelGlobPlanTests : IDisposable
+{
+    private readonly DirectoryInfo _dir = Directory.CreateTempSubdirectory("testwalk-glob-");
+
+    public void Dispose() => _dir.Delete(recursive: true);
+
+    private void Model(string relative)
+    {
+        var path = Path.Combine(_dir.FullName, relative);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, "");
+    }
+
+    private TestPlan Read(string body) => TestPlanFile.Read($"tier \"models\" {{\n{body}\n}}\n", _dir.FullName);
+
+    [Fact]
+    public void A_glob_stands_for_each_model_it_matches_in_ordinal_order_with_the_ids_of_written_out_nodes()
+    {
+        Model("models/b-lease.kdl");
+        Model("models/a-mailbox.kdl");
+        Model("models/README.md");
+        Model("models/unprotected/a-mailbox.kdl");
+
+        var tier = Read("""
+              statewalk "check" "models/*.kdl"
+              statewalk "gen" "models/*.kdl" "--out" "{reports}/features/{model}"
+              statewalk "run" "models/*.kdl" "{reports}/features/{model}" "--driver" "dotnet Driver.dll"
+            """).Tiers.Single();
+
+        Assert.Equal(
+            ["check models/a-mailbox.kdl", "check models/b-lease.kdl", "gen models/a-mailbox.kdl", "gen models/b-lease.kdl",
+             "run models/a-mailbox.kdl", "run models/b-lease.kdl"],
+            tier.Models.Select(m => m.Id));
+        Assert.Equal(["models/a-mailbox.kdl", "--out", "{reports}/features/a-mailbox"], tier.Models[2].Args);
+        Assert.Equal(["models/b-lease.kdl", "{reports}/features/b-lease", "--driver", "dotnet Driver.dll"], tier.Models[5].Args);
+    }
+
+    [Fact]
+    public void Each_model_a_glob_matched_has_its_own_slot_for_its_files_beside_the_reports()
+    {
+        Model("models/a.kdl");
+        Model("models/b.kdl");
+
+        var tier = Read("""
+              statewalk "check" "models/a.kdl"
+              statewalk "check" "models/*.kdl"
+            """).Tiers.Single();
+
+        // Line 2 is the written-out node, line 3 the glob.
+        Assert.Equal(["2", "3-a", "3-b"], tier.Models.Select(m => m.Slot));
+    }
+
+    [Fact]
+    public void A_model_added_to_the_directory_is_run_without_an_edit_to_the_file()
+    {
+        Model("models/a.kdl");
+        const string Body = """
+              statewalk "check" "models/*.kdl"
+            """;
+        Assert.Single(Read(Body).Tiers.Single().Models);
+
+        Model("models/b.kdl");
+        Assert.Equal(["check models/a.kdl", "check models/b.kdl"], Read(Body).Tiers.Single().Models.Select(m => m.Id));
+    }
+
+    [Fact]
+    public void A_selected_run_from_a_glob_brings_the_gen_that_writes_its_scenarios()
+    {
+        Model("models/a.kdl");
+        Model("models/b.kdl");
+        var tier = Read("""
+              statewalk "gen" "models/*.kdl" "--out" "features/{model}"
+              statewalk "run" "models/*.kdl" "features/{model}" "--driver" "d"
+            """).Tiers.Single();
+
+        var picked = Testwalk.Models.ModelsTier.Picked(tier.Models, ["run models/b.kdl"]);
+
+        Assert.Equal(["gen models/b.kdl", "run models/b.kdl"], picked.Select(m => m.Id).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public void The_model_placeholder_also_stands_in_a_node_with_one_model()
+    {
+        var check = Read("""
+              statewalk "gen" "models/lamp.kdl" "--out" "features/{model}"
+            """).Tiers.Single().Models.Single();
+
+        Assert.Equal(["models/lamp.kdl", "--out", "features/lamp"], check.Args);
+        Assert.Equal("2", check.Slot);
+    }
+
+    [Theory]
+    [InlineData("statewalk \"check\" \"models/*.kdl\"", "matches no file in models")]
+    [InlineData("statewalk \"check\" \"*/a.kdl\"", "in the file name only")]
+    [InlineData("statewalk \"check\" \"models/{model}.kdl\"", "not in the model")]
+    public void A_glob_that_cannot_stand_for_models_is_refused(string body, string why)
+    {
+        var refused = Assert.Throws<TestPlanRefusedException>(() => Read(body));
+        Assert.Contains(why, refused.Message);
+    }
+}
+
 /// <summary>A models tier end to end against samples/models (a lamp model and a Python statewalk driver), through the built tool.</summary>
 [Trait("Tier", "Integration")]
 public sealed class ModelsTierTests
@@ -97,6 +201,24 @@ public sealed class ModelsTierTests
         Assert.All(failed, e => Assert.Contains("l1 expected Off, observed On", e.GetProperty("message").GetString()));
         Assert.All(failed, e => Assert.Contains("; path: ", e.GetProperty("message").GetString()));
         Assert.Contains(run.Lines, l => l.StartsWith("FAIL models ", StringComparison.Ordinal) && l.Contains("l1 expected Off, observed On"));
+    }
+
+    [Fact]
+    public async Task A_glob_runs_every_model_in_the_directory_as_written_out_nodes_would()
+    {
+        using var sample = new SampleGround("models");
+        sample.Write("testwalk.kdl", """
+            tier "models" {
+              statewalk "check" "*.kdl"
+              statewalk "run" "*.kdl" "features" "--driver" "python3 driver.py"
+            }
+            """);
+
+        var run = await sample.RunAsync([]);
+
+        Assert.True(run.Exit == 0, run.ToString());
+        Assert.Contains(run.Lines, l => l.Contains("statewalk check lamp.kdl: 1 passed"));
+        Assert.Contains(run.Lines, l => l.Contains("statewalk run lamp.kdl: 6 passed, 0 failed"));
     }
 
     [Fact]

@@ -236,7 +236,7 @@ public static partial class ServicesCommand
             TestPlan read;
             try
             {
-                read = TestPlanFile.Read(await File.ReadAllTextAsync(plan, ct));
+                read = TestPlanFile.Read(await File.ReadAllTextAsync(plan, ct), Path.GetDirectoryName(Path.GetFullPath(plan)));
             }
             catch (TestPlanRefusedException e)
             {

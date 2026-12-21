@@ -29,6 +29,13 @@ public sealed record ModelCheck(string Command, ImmutableArray<string> Args, int
 
     public string Model => Args[0];
 
+    /// <summary>
+    /// What names the node's own files beside the tier's reports (<c>statewalk-&lt;slot&gt;</c>, <c>tlc-&lt;slot&gt;</c>):
+    /// its line, and for a node a model glob expanded, the line and the model's name, since every model it matched shares
+    /// the line.
+    /// </summary>
+    public string Slot { get; init; } = Line.ToString(CultureInfo.InvariantCulture);
+
     /// <summary>The node's test id. statewalk's keep their first spelling (<c>check order.kdl</c>) so history carries over.</summary>
     public string Id => Tool switch
     {
@@ -134,7 +141,7 @@ public sealed class ModelsTier(TestTier tier, Notifier notifier, TextWriter line
             {
                 await lines.WriteLineAsync($"{tier.Name}  coverage: {coverage}");
                 // And beside the tier's reports, which a caller's reports receive.
-                File.Copy(Path.Combine(repo, coverage), Path.Combine(reports, $"statewalk-coverage-{check.Line}.json"), overwrite: true);
+                File.Copy(Path.Combine(repo, coverage), Path.Combine(reports, $"statewalk-coverage-{check.Slot}.json"), overwrite: true);
             }
         }
         WriteJunit(Path.Combine(reports, ReportFile), cases);
@@ -155,7 +162,7 @@ public sealed class ModelsTier(TestTier tier, Notifier notifier, TextWriter line
         if (check.Command != "run" || check.Tool != ModelCheck.Statewalk) return null;
         var stem = Path.GetFileNameWithoutExtension(check.Model);
         var shared = tier.Models.Count(m => m.Tool == ModelCheck.Statewalk && m.Command == "run" && Path.GetFileNameWithoutExtension(m.Model) == stem) > 1;
-        return $"{CoverageRoot}/coverage/{tier.Name}/{stem}{(shared ? $"-{check.Line}" : "")}.json";
+        return $"{CoverageRoot}/coverage/{tier.Name}/{stem}{(shared ? $"-{check.Slot}" : "")}.json";
     }
 
     /// <summary>
@@ -210,7 +217,7 @@ public sealed class ModelsTier(TestTier tier, Notifier notifier, TextWriter line
                 ImmutableArray<string> argv = ["statewalk", check.Command, .. check.Args, "--json"];
                 // check and tlc write their exports; they go beside the tier's reports, never into the repository.
                 if (check.Command is "check" or "tlc" && !check.Args.Contains("--out"))
-                    argv = [.. argv, "--out", Path.Combine(reports, $"statewalk-{check.Line}")];
+                    argv = [.. argv, "--out", Path.Combine(reports, $"statewalk-{check.Slot}")];
                 // run keeps statewalk's coverage where the run says: .testwalk/coverage/<tier>/<model>.json in the repository.
                 if (check.Command == "run" && !check.Args.Contains("--coverage") && CoverageFile(check) is { } coverage)
                 {
@@ -258,7 +265,7 @@ public sealed class ModelsTier(TestTier tier, Notifier notifier, TextWriter line
                     return output.ExitCode == 0
                         ? new Case(id, 'P', null, null, null, repro)
                         : new Case(id, 'F', null, $"kw verify refused the app: {KwMessage(diagnostic, output)}", output.Printed, repro);
-                File.WriteAllText(Path.Combine(reports, $"kw-verify-{check.Line}.json"), report.GetRawText());
+                File.WriteAllText(Path.Combine(reports, $"kw-verify-{check.Slot}.json"), report.GetRawText());
                 return output.ExitCode == 0 && (!report.TryGetProperty("holds", out var h) || h.ValueKind != JsonValueKind.False)
                     ? new Case(id, 'P', null, KwVerify.Summary(report), null, repro)
                     : new Case(id, 'F', null, KwVerify.Failure(report), report.GetRawText(), repro);
@@ -267,7 +274,7 @@ public sealed class ModelsTier(TestTier tier, Notifier notifier, TextWriter line
             {
                 if (output.ExitCode != 0 || LastJson(output.Stdout) is not { } report)
                     return new Case(id, 'F', null, $"kw diff refused the app: {KwMessage(diagnostic, output)}", output.Printed, repro);
-                File.WriteAllText(Path.Combine(reports, $"kw-diff-{check.Line}.json"), report.GetRawText());
+                File.WriteAllText(Path.Combine(reports, $"kw-diff-{check.Slot}.json"), report.GetRawText());
                 var summary = KwDiff.Summary(report);
                 return KwDiff.Breach(report, check.Args) is { } breach
                     ? new Case(id, 'F', null, $"{breach}; {summary}", report.GetRawText(), repro)
@@ -291,7 +298,7 @@ public sealed class ModelsTier(TestTier tier, Notifier notifier, TextWriter line
 
     private static Case TlcCase(ModelCheck check, ProcessOutput output, string reports, ImmutableArray<string> repro)
     {
-        var dir = Path.Combine(reports, $"tlc-{check.Line}");
+        var dir = Path.Combine(reports, $"tlc-{check.Slot}");
         Directory.CreateDirectory(dir);
         File.WriteAllText(Path.Combine(dir, "tlc.out"), output.Printed);
         if (TlcContainer.Reported(output.Printed) is not var (exitCode, printed))

@@ -92,3 +92,21 @@ tier "models" {
 
 The `gen` node regenerates the scenarios on every run, so they never drift from the model. `serve` starts the
 app on a free port; the driver finds it in `TESTWALK_TEST_APP_URL`.
+
+## Many models, one node each
+
+When the models share a directory, name each kind of node once with a glob. A model added to the directory is
+checked with no edit to `testwalk.kdl`, so two branches that each add a model never touch the same line.
+`{model}` in the node's other words is each model's file name without `.kdl`:
+
+```kdl
+tier "models" {
+  statewalk "check" "models/*.kdl"
+  statewalk "gen" "models/*.kdl" "--out" "out/features/{model}"
+  statewalk "run" "models/*.kdl" "out/features/{model}" "--driver" "python3 driver.py"
+}
+```
+
+The glob's `*` and `?` match file names in one directory, next to `testwalk.kdl`. Each model it matches gets the
+test ids a written-out node would (`check models/members.kdl`), so a switch to a glob keeps the history. A glob
+that matches nothing is refused.

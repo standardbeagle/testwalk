@@ -78,7 +78,11 @@ public static partial class TestPlanFile
     /// <summary>The name a placeholder's service is written with in the file (<c>postgres</c>).</summary>
     public static string NameOf(TestService service) => ServiceNames.First(p => p.Value == service).Key;
 
-    public static TestPlan Read(string text)
+    /// <summary>
+    /// Reads a test file. <paramref name="directory"/> is the directory the file is in, which a model glob
+    /// (<c>statewalk "check" "models/*.kdl"</c>) is matched in; the current directory when not given.
+    /// </summary>
+    public static TestPlan Read(string text, string? directory = null)
     {
         IReadOnlyList<KdlNode> nodes;
         try
@@ -182,7 +186,7 @@ public static partial class TestPlanFile
         var tierLines = new Dictionary<string, int>(StringComparer.Ordinal);
         foreach (var node in tierNodes)
         {
-            var tier = TierOf(node, declared, tolerance ?? TierJudge.DefaultTolerance);
+            var tier = TierOf(node, declared, tolerance ?? TierJudge.DefaultTolerance, directory ?? Environment.CurrentDirectory);
             if (!tierLines.TryAdd(tier.Name, node.Line))
                 throw new TestPlanRefusedException(node.Line, $"tier '{tier.Name}' is declared twice (first on line {tierLines[tier.Name]})");
             tiers.Add(tier);
@@ -311,7 +315,7 @@ public static partial class TestPlanFile
             environment.ToImmutable(), node.Line);
     }
 
-    private static TestTier TierOf(KdlNode node, IReadOnlySet<TestService> declared, long fileTolerance)
+    private static TestTier TierOf(KdlNode node, IReadOnlySet<TestService> declared, long fileTolerance, string directory)
     {
         if (node.Args is not [string { Length: > 0 } name] || !TierName().IsMatch(name))
             throw new TestPlanRefusedException(node.Line,
@@ -350,7 +354,7 @@ public static partial class TestPlanFile
                     throw new TestPlanRefusedException(child.Line, "statewalk gen writes the scenarios a later run node reads: `statewalk \"gen\" \"model.kdl\" \"--out\" \"<dir>\"`");
                 if (words[0] == "run" && !words.Contains("--driver"))
                     throw new TestPlanRefusedException(child.Line, "statewalk run needs its scenarios and `--driver \"<command>\"`");
-                models.Add(new Models.ModelCheck(words[0], words[1..], child.Line));
+                models.AddRange(Models.ModelGlob.Expand(words[0], words[1..], child.Line, directory));
                 continue;
             }
             if (child.Name == "kw")
