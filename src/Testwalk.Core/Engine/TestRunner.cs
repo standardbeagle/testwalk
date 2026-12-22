@@ -30,6 +30,9 @@ public sealed record TestRunRequest(
 
     /// <summary>Where each failure is told the moment it is known (<see cref="Notify.Notifier"/>).</summary>
     public Notify.Notifier Notifier { get; init; } = Notify.Notifier.None;
+
+    /// <summary>Where the run is shown as checks (<see cref="Notify.CheckReporter"/>): BeagleTerm's Checks panel, or nowhere.</summary>
+    public Notify.CheckReporter Checks { get; init; } = Notify.CheckReporter.None;
 }
 
 /// <summary>One build: its command, its wall clock (both runs, when it ran twice) and last exit, and what it means for the run.</summary>
@@ -74,9 +77,12 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
     private Scheduling.TestHistory _history = Scheduling.TestHistory.Empty;
     private readonly List<Scheduling.TestObservation> _seen = [];
     private string _runId = "";
+    private RunChecks _checks = null!;
 
     public async Task<CheckResult> RunAsync(TestRunRequest request, CancellationToken ct)
     {
+        // On every way out, a throw's included: a check left open would show as running for good.
+        await using var reporter = request.Checks;
         var setsid = ProgramPath.Resolve("setsid", request.Repo, Environment.GetEnvironmentVariable("PATH"));
         if (setsid is null)
             return new CheckResult.Missing("setsid (util-linux) is not on this host's PATH; the runner starts each process in its own session with it");
@@ -97,6 +103,7 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
         _history = request.Options.HistoryPath is { } historyPath ? Scheduling.TestHistory.Load(historyPath) : Scheduling.TestHistory.Empty;
         _runId = run;
         var scan = new CredentialScan(values);
+        _checks = new RunChecks(reporter, ledger, scan, values.Repo, request.Selection);
         CheckResult? interrupted = null;
         ImmutableArray<LedgerSurvivor> survivors;
         try
@@ -107,7 +114,7 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
             try
             {
                 if (await RunBuildsAsync(request, run, processes, builds, ct)
-                    && await ProvisionAsync(request, run, ledger, processes, values, setup, ct))
+                    && await ProvisionFirstAsync(request, run, ledger, processes, values, setup, ct))
                     await RunTiersAsync(request, run, runDirectory, processes, values, setup, tiers, ct);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -159,6 +166,7 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
         await lines.WriteLineAsync(Line([$"run {run}", $"{tiers.Count} tiers", $"wall {TierJudge.Seconds(wall)}",
             request.Plan.Budget is { } budget ? $"budget {budget}" : null, Word(result)]));
         if (request.CallerReports is { } reports) WriteSummary(reports, run, request, builds, setup, tiers, wall, result, warnings);
+        _checks.RunEnded(result, interrupted is not null);
         return result;
     }
 
@@ -190,17 +198,19 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
             // The store is every project's: an install for one project's revision must not collect another's.
             variables[BrowserStore.SkipCollectionVariable] = "1";
         }
+        if (!request.Plan.Builds.IsEmpty) _checks.BuildsStarted();
+        var all = new System.Text.StringBuilder();
         foreach (var build in request.Plan.Builds)
         {
             var started = time.GetTimestamp();
-            var (result, exit, printed) = await RunBuildAsync(build, processes, variables, ct);
+            var (result, exit, printed, output) = await RunBuildAsync(build, processes, variables, ct);
             string? firstFailure = null;
             // Only a failure the output names as the host's runs again: one on the code repeats, and costs a whole build.
             if (result is CheckResult.Fail && BuildFault.HostFault(printed) is { } hostFault)
             {
                 firstFailure = $"build '{Command(build)}' (line {build.Line}) failed, {printed}; it passed when run again on the same tree, so the failure was the host's ({hostFault}), not the change's";
                 await lines.WriteLineAsync(Line(["build", Command(build), TierJudge.Seconds(time.GetElapsedTime(started)), "failed, running it again"]));
-                (result, exit, _) = await RunBuildAsync(build, processes, variables, ct);
+                (result, exit, _, output) = await RunBuildAsync(build, processes, variables, ct);
             }
             var verdict = new BuildVerdict(build, time.GetElapsedTime(started), exit, result)
             {
@@ -209,12 +219,16 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
             builds.Add(verdict);
             await lines.WriteLineAsync(Line(["build", Command(build), TierJudge.Seconds(verdict.Wall), Word(result),
                 verdict.FirstFailure is null ? null : "on the second run"]));
-            if (result is not CheckResult.Pass) return false;
+            all.Append(output).Append('\n');
+            if (result is CheckResult.Pass) continue;
+            _checks.BuildsEnded(result, output);
+            return false;
         }
+        _checks.BuildsEnded(CheckResult.Pass.Clean, all.ToString());
         return true;
     }
 
-    private async Task<(CheckResult Result, int Exit, string Printed)> RunBuildAsync(PlanCommand build, LedgeredProcesses processes,
+    private async Task<(CheckResult Result, int Exit, string Cited, string Printed)> RunBuildAsync(PlanCommand build, LedgeredProcesses processes,
         Dictionary<string, string> variables, CancellationToken ct)
     {
         try
@@ -225,11 +239,11 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
                 : output.ExitCode == 0 ? CheckResult.Pass.Clean
                 : new CheckResult.Fail([new Finding("build", $"'{Command(build)}' (line {build.Line}) failed, {cited}",
                     "fix the build; no tier runs on a tree that does not build")]);
-            return (result, output.ExitCode, cited);
+            return (result, output.ExitCode, cited, output.Printed);
         }
         catch (CheckToolMissingException e)
         {
-            return (new CheckResult.Missing($"build '{Command(build)}': {e.Message}"), -1, e.Message);
+            return (new CheckResult.Missing($"build '{Command(build)}': {e.Message}"), -1, e.Message, "");
         }
     }
 
@@ -243,13 +257,21 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
             for (var i = 0; i < request.Tiers.Length; i++)
             {
                 var tier = request.Tiers[i];
+                _checks.TierStarted(tier);
                 if (tier.Playwright is { } project && browsers.Add(project)
                     && !await PrepareBrowserAsync(request, project, run, processes, setup, ct))
+                {
+                    _checks.SetupFailed(setup[^1].Result);
                     return;
+                }
                 if (tier.Needs.Contains(TestService.Serve) && server is null)
                 {
                     server = await StartServerAsync(request.Plan, run, processes, values, setup, ct);
-                    if (server is null) return;
+                    if (server is null)
+                    {
+                        _checks.SetupFailed(setup[^1].Result);
+                        return;
+                    }
                 }
 
                 var verdict = await RunTierAsync(tier, request, run, runDirectory, processes, values, ct);
@@ -262,6 +284,7 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
                     verdict = TierJudge.AfterRemeasure(verdict, await RunTierAsync(tier, request, run, runDirectory, processes, values, ct));
                 }
                 tiers.Add(verdict);
+                _checks.TierEnded(verdict);
                 await lines.WriteLineAsync(TierLine(verdict));
                 foreach (var warning in verdict.Warnings) await lines.WriteLineAsync(Line([tier.Name, "warning", warning]));
                 foreach (var line in QueryCostLines(verdict)) await lines.WriteLineAsync(line);
@@ -275,6 +298,7 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
                     var exited = new CheckResult.Fail([new Finding("serve", $"the server exited during tier '{tier.Name}', {server.Process.Cited()}",
                         "the server must stay up for every tier that needs it; its output says why it stopped")]);
                     setup.Add(new SetupVerdict("serve", "exited", TimeSpan.Zero, exited));
+                    _checks.TierEnded(verdict, exited);
                     await lines.WriteLineAsync(Line(["serve", $"exited during tier {tier.Name}", Word(exited)]));
                     return;
                 }
@@ -468,6 +492,16 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
         return start.Server;
     }
 
+    /// <summary><see cref="ProvisionAsync"/> as the first tier's setup, which its check in BeagleTerm covers.</summary>
+    private async Task<bool> ProvisionFirstAsync(TestRunRequest request, string run, RunLedger ledger, LedgeredProcesses processes, RunValues values,
+        List<SetupVerdict> setup, CancellationToken ct)
+    {
+        if (!request.Tiers.IsEmpty) _checks.TierStarted(request.Tiers[0]);
+        if (await ProvisionAsync(request, run, ledger, processes, values, setup, ct)) return true;
+        _checks.SetupFailed(setup[^1].Result);
+        return false;
+    }
+
     /// <summary>The run's database and realm (<see cref="ServiceSetup"/>), as one setup step; false when they could not be made.</summary>
     private async Task<bool> ProvisionAsync(TestRunRequest request, string run, RunLedger ledger, LedgeredProcesses processes, RunValues values,
         List<SetupVerdict> setup, CancellationToken ct)
@@ -529,7 +563,7 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
                 "make the failing tests pass; the output says which"),
             .. named.Select(name => new Finding(tier.Name, $"{name} failed (by its output)",
                 tier.DeclaresSelect ? $"testwalk --tier {tier.Name} --select {name}" : $"run tier '{tier.Name}'")),
-        ]));
+        ])) with { Failures = [.. named.Select(name => new TestCaseResult(name, name, TestOutcome.Failed, null, ""))] };
     }
 
     /// <summary>

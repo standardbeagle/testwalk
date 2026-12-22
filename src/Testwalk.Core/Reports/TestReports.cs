@@ -23,6 +23,15 @@ public sealed record TestCaseResult(string Name, string CaseName, TestOutcome Ou
 {
     /// <summary>What the report says of a failure (JUnit's failure message, TRX's error message); null when it says nothing.</summary>
     public string? Message { get; init; }
+
+    /// <summary>What a failure's report says past its message: TRX's stack trace, the body of JUnit's failure; null for none.</summary>
+    public string? Trace { get; init; }
+
+    /// <summary>The source file the report itself puts the test in (JUnit's <c>file</c>, on the testcase or its failure), as written; null when it names none.</summary>
+    public string? SourceFile { get; init; }
+
+    /// <summary>The line in <see cref="SourceFile"/> the report itself gives, null when it gives none.</summary>
+    public int? SourceLine { get; init; }
 }
 
 /// <summary>
@@ -94,8 +103,8 @@ public static class TestReports
                 duration = TimeSpan.TryParse(text, CultureInfo.InvariantCulture, out var span) && span >= TimeSpan.Zero
                     ? span
                     : throw new TestReportUnreadableException($"the TRX report {file} gives {name} the duration '{text}', not a time span");
-            var message = result.Descendants().FirstOrDefault(e => e.Name.LocalName == "Message" && e.Parent?.Name.LocalName == "ErrorInfo")?.Value;
-            yield return new TestCaseResult(name, name, outcome, duration, file) { Message = string.IsNullOrWhiteSpace(message) ? null : message.Trim() };
+            string? ErrorInfo(string part) => Text(result.Descendants().FirstOrDefault(e => e.Name.LocalName == part && e.Parent?.Name.LocalName == "ErrorInfo")?.Value);
+            yield return new TestCaseResult(name, name, outcome, duration, file) { Message = ErrorInfo("Message"), Trace = ErrorInfo("StackTrace") };
         }
     }
 
@@ -131,10 +140,19 @@ public static class TestReports
                     ? TimeSpan.FromTicks((long)(seconds * TimeSpan.TicksPerSecond))
                     : throw new TestReportUnreadableException($"the JUnit report {file} gives {fullName} the time '{text}', not a number of seconds");
             var failure = testcase.Elements().FirstOrDefault(c => c.Name.LocalName is "failure" or "error");
-            var message = failure?.Attribute("message")?.Value;
-            yield return new TestCaseResult(fullName, name, outcome, duration, file) { Message = string.IsNullOrWhiteSpace(message) ? null : message.Trim() };
+            // The failure's own place when it gives one (pytest's, node --test's), else its test's.
+            var placed = failure?.Attribute("file") is not null ? failure : testcase;
+            yield return new TestCaseResult(fullName, name, outcome, duration, file)
+            {
+                Message = Text(failure?.Attribute("message")?.Value),
+                Trace = Text(failure?.Value),
+                SourceFile = Text(placed.Attribute("file")?.Value),
+                SourceLine = int.TryParse(placed.Attribute("line")?.Value, NumberStyles.None, CultureInfo.InvariantCulture, out var line) && line > 0 ? line : null,
+            };
         }
     }
+
+    private static string? Text(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
     /// <summary>
     /// Whether a testcase stands for a test file that ran no test rather than for a test: it
