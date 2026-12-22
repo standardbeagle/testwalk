@@ -161,7 +161,8 @@ caller (a CI job, a pre-merge check, another tool) reads the verdict from stdout
 When the caller sets `TESTWALK_TEST_REPORTS`, every tier's reports reach that directory as JUnit,
 each file prefixed with its tier's name: a JUnit tier's files copied, a TRX tier's tests written as
 `<tier>-trx.xml`, each named as its TRX names it. The caller reads one format, so a selection that
-ran only .NET tests is counted, not judged vacuous, and the tests keep their names. A project's `./test` runs testwalk through a tman alias: `alias "test" { command "testwalk"; }` in `.tman.kdl`,
+ran only .NET tests is counted, not judged vacuous, and the tests keep their names. On a host with BeagleTerm the same verdicts, per
+tier, are in its Checks panel (`TESTWALK_CHECKS=off` turns that off; docs/scheduling.md, "BeagleTerm's Checks panel"). A project's `./test` runs testwalk through a tman alias: `alias "test" { command "testwalk"; }` in `.tman.kdl`,
 then `tman init --shims` writes `./test`, which runs `tman run --alias test` with its arguments appended. Not
 `tman run --alias test -- testwalk "$@"`: with `--alias`, tman runs the alias's own command and appends what follows.
 

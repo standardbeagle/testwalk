@@ -40,6 +40,8 @@ Options come before `--select`, which takes the rest of the line.
 - **stdout**: a `testwalk.event/1` JSON line per failure or flake as it happens, then the result, which is always
   the last line.
 - **exit code**: the verdict. See [Tiers and verdicts](/testwalk/concepts/tiers/).
+- **BeagleTerm**: on a host that has it, each tier is also a check in its Checks panel. `TESTWALK_CHECKS=off` turns
+  that off. See [Live notification](/testwalk/concepts/notification/#beagleterms-checks-panel).
 
 ## Other commands
 

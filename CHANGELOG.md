@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.7 (2026-12-22)
+
+- **Every run shows up in BeagleTerm's Checks panel**, however it was started, on a host that has BeagleTerm: a check per
+  tier (`testwalk <tier>`) with its state, counts, failed tests by name and `file:line` for each failure that names a file
+  in the repository, and one for the builds with the compiler's errors. The run's output, verdict and exit do not change.
+  `TESTWALK_CHECKS=off` turns it off (docs/scheduling.md, "BeagleTerm's Checks panel").
+
 ## 0.2.6 (2026-12-21)
 
 - **A `statewalk` node's model may be a glob** (`statewalk "check" "models/*.kdl"`), and `{model}` in its other words

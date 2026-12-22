@@ -35,6 +35,15 @@ as `notify-command "<shell>"` to make it the default.
 
 A hook that fails is named once on stderr and switched off for the rest of the run. It never fails the run.
 
+## BeagleTerm's Checks panel
+
+On a host with BeagleTerm, every run shows up in its Checks panel without being asked for: a check per tier, running
+while the tier runs, then its counts, its failed tests by name and `file:line` for each failure that names a file in the
+repository. It does not matter who started the run, or whether it had a terminal. The run's output, verdict and exit
+are the same either way, and a host without BeagleTerm reports nothing.
+
+`TESTWALK_CHECKS=off` turns it off; `TESTWALK_CHECKS=verbose` says on stderr why BeagleTerm could not be told.
+
 ## The repro command
 
 The repro is the driver's own when it has one (`go test -run ^TestSub$ ./calc`, `--gtest_filter=...`), else
