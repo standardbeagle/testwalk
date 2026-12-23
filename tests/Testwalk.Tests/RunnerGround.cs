@@ -112,7 +112,11 @@ public sealed class RunnerGround : IDisposable
             if (!owner.Contains('.', StringComparison.Ordinal) || OwnerAlive(owner)) continue;
             var ledgers = RunLedger.DirectoryUnder(Path.Combine(root, "home"));
             foreach (var reaped in await LedgerReaper.ReapDeadAsync(ledgers, services))
+            {
+                // Its checks were a fake BeagleTerm's.
+                LedgerReaper.ChecksEnded(reaped);
                 lines.Add($"{root}: reaped run {reaped.Run}{(reaped.Survivors.IsEmpty ? "" : $", {reaped.Survivors.Length} left")}");
+            }
             if (!Directory.Exists(ledgers) || Directory.GetFiles(ledgers).Length == 0)
             {
                 Directory.Delete(root, recursive: true);

@@ -81,7 +81,7 @@ public sealed class RunLedger
     // write is the whole record, so two at once must not interleave.
     private readonly Lock _gate = new();
     private LedgerRecord _record;
-    private bool _deleted;
+    private bool _tornDown;
 
     private RunLedger(string path, LedgerRecord record)
     {
@@ -137,19 +137,34 @@ public sealed class RunLedger
         }
     }
 
-    /// <summary>The run is torn down and nothing survived: no reap need ever read this ledger, and a check that ends later does not write it again.</summary>
+    /// <summary>
+    /// The run is torn down and nothing survived: the ledger is deleted, at once or, while BeagleTerm still shows a check
+    /// of the run, when the last of them ends. Until then it names only those.
+    /// </summary>
     public void Delete()
     {
         lock (_gate)
         {
-            _deleted = true;
-            File.Delete(_path);
+            _tornDown = true;
+            _record = _record with { Resources = [] };
+            try
+            {
+                Write();
+            }
+            catch (IOException)
+            {
+                // A full disk never fails a run that is over: the ledger stays as it was, for the next run to reap.
+            }
         }
     }
 
     private void Write()
     {
-        if (_deleted) return;
+        if (_tornDown && _record.Checks is null)
+        {
+            File.Delete(_path);
+            return;
+        }
         var temporary = _path + ".tmp";
         File.WriteAllText(temporary, JsonSerializer.Serialize(_record, LedgerJson.Default.LedgerRecord));
         File.Move(temporary, _path, overwrite: true);
@@ -390,14 +405,18 @@ public static class LedgerTeardown
 /// <summary>What one reap did with one dead run's ledger.</summary>
 public sealed record ReapedRun(string Run, string Ledger, ImmutableArray<LedgerSurvivor> Survivors, string? Unreadable)
 {
-    /// <summary>The checks the dead run left open in BeagleTerm, for the caller to end.</summary>
+    /// <summary>The checks the dead run left open in BeagleTerm, for the caller to end. The ledger is kept, naming them, until <see cref="LedgerReaper.ChecksEnded"/>.</summary>
     public ImmutableArray<string> Checks { get; init; } = [];
+
+    /// <summary>The run itself was reaped before (or tore itself down): its ledger names only <see cref="Checks"/>.</summary>
+    public bool OnlyChecks { get; init; }
 }
 
 /// <summary>
 /// Reaps every ledger in the directory whose runner is not alive (no such pid, or one with another
 /// start time): tears down what it names and deletes it. A ledger whose teardown left survivors is
-/// kept, so the next reap tries again; one that cannot be read is kept and reported.
+/// kept, so the next reap tries again; one naming checks still open in BeagleTerm is kept, naming nothing
+/// else, until they are ended; one that cannot be read is kept and reported.
 /// </summary>
 public static class LedgerReaper
 {
@@ -430,13 +449,37 @@ public static class LedgerReaper
             }
             if (LedgerTeardown.RunnerAlive(record)) continue;
             var survivors = await LedgerTeardown.TearDownAsync(record, services);
+            var checks = record.Checks ?? [];
             if (survivors.IsEmpty)
             {
-                File.Delete(file);
+                if (checks.IsEmpty) File.Delete(file);
+                else if (!record.Resources.IsEmpty) Rewrite(file, record with { Resources = [] });
                 File.Delete(file + ".tmp");
             }
-            reaped.Add(new ReapedRun(record.Run, file, survivors, null) { Checks = record.Checks ?? [] });
+            reaped.Add(new ReapedRun(record.Run, file, survivors, null) { Checks = checks, OnlyChecks = record.Resources.IsEmpty && !checks.IsEmpty });
         }
         return reaped.ToImmutable();
+    }
+
+    /// <summary>BeagleTerm shows none of <paramref name="reaped"/>'s checks any longer: its ledger is deleted, unless it is kept for what survived.</summary>
+    public static void ChecksEnded(ReapedRun reaped)
+    {
+        if (reaped.Survivors.IsEmpty && reaped.Unreadable is null) File.Delete(reaped.Ledger);
+    }
+
+    // Under a name of this process's own: another runner may be reaping the same ledger, and each renames what it wrote.
+    private static void Rewrite(string file, LedgerRecord record)
+    {
+        var temporary = $"{file}.{Environment.ProcessId}.tmp";
+        try
+        {
+            File.WriteAllText(temporary, JsonSerializer.Serialize(record, LedgerJson.Default.LedgerRecord));
+            File.Move(temporary, file, overwrite: true);
+        }
+        catch (IOException)
+        {
+            // A full disk is not the reap's failure: the ledger stays as it was, and the next reap finds nothing left of what it names.
+            File.Delete(temporary);
+        }
     }
 }

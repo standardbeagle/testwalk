@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.8 (unreleased)
+
+- **One slow answer from BeagleTerm no longer stops a run's reporting.** After a single call over 5 s, the run told it
+  nothing more, and the check then open showed as running for good. The end is now told again, and reporting stops only
+  at the second failure.
+- **A killed run's check is ended even when BeagleTerm could not be told at once.** The reap deleted the only record of it,
+  so it showed as running for good. The run's ledger now keeps it until BeagleTerm has ended it.
+- **A build that passed shows no errors in the Checks panel.** A line it printed in the shape of a go error
+  (`gen.go:1: wrote 3 types`) was listed as one.
+
 ## 0.2.7 (2026-12-22)
 
 - **Every run shows up in BeagleTerm's Checks panel**, however it was started, on a host that has BeagleTerm: a check per

@@ -37,7 +37,8 @@ public sealed class OpenCheck(CheckStart start)
 /// (<c>bctl check report</c>), which finds the host's daemon by itself.
 ///
 /// <para>The run never depends on it. Calls are made one after another beside the run, each bounded by
-/// <see cref="CallTimeout"/>; the first that BeagleTerm does not answer turns the reporter off for the run; and nothing is
+/// <see cref="CallTimeout"/>; a BeagleTerm that does not answer the first is not asked again, and one that did answer is
+/// given up at the second failure, so a slow moment costs one call and a dead daemon a bounded wait; and nothing is
 /// printed, since a host with the command and no daemon running is an ordinary one. <c>TESTWALK_CHECKS=verbose</c>
 /// says on stderr what went wrong, and <c>TESTWALK_CHECKS=off</c> reports nothing.</para>
 /// </summary>
@@ -47,6 +48,9 @@ public sealed class CheckReporter : IAsyncDisposable
 
     /// <summary>The longest one call may take: a local socket's answer takes milliseconds.</summary>
     public static readonly TimeSpan CallTimeout = TimeSpan.FromSeconds(5);
+
+    // The failures a BeagleTerm that has answered is given before the run stops asking it.
+    private const int MaxFailures = 2;
 
     // What BeagleTerm keeps of a check is 200 diagnostics, 100 failed tests and 500 characters of a message. One more of
     // each is sent, so it marks the check cut short rather than showing a part as the whole.
@@ -67,6 +71,9 @@ public sealed class CheckReporter : IAsyncDisposable
     private readonly List<OpenCheck> _open = [];
     private Task _calls = Task.CompletedTask;
     private volatile bool _off;
+    // Read and written by one call at a time.
+    private bool _answered;
+    private int _failures;
 
     private CheckReporter(string? bctl, string? setsid, string workingDirectory, TextWriter? verbose, TimeProvider? time = null)
     {
@@ -137,8 +144,12 @@ public sealed class CheckReporter : IAsyncDisposable
         Close(check, record, closed);
     }
 
-    /// <summary>Ends the check <paramref name="id"/>, which a run that was killed left open.</summary>
-    public void Abandoned(string id) => Queue(() => CallAsync(new JsonObject { ["id"] = id, ["state"] = "cancelled" }), required: false);
+    /// <summary>Ends the check <paramref name="id"/>, which a run that was killed left open; <paramref name="closed"/> is told once BeagleTerm shows it no longer.</summary>
+    public void Abandoned(string id, Action closed) => Queue(async () =>
+    {
+        await EndKnownAsync(new JsonObject { ["id"] = id, ["state"] = "cancelled" });
+        closed();
+    });
 
     /// <summary>Every check still open is ended as cancelled, and every call made has been answered or given up.</summary>
     public async ValueTask DisposeAsync()
@@ -167,8 +178,30 @@ public sealed class CheckReporter : IAsyncDisposable
                 record.Remove("id");
                 await CallAsync(record);
             }
+            catch (TimeoutException) when (!_off)
+            {
+                // Told again, since a check left open shows as running for good. It may have been kept the first time, and
+                // its id is then a finished check's: never told as a check of its own, which would show the result twice.
+                await EndKnownAsync(record);
+            }
             closed?.Invoke(id);
         });
+    }
+
+    /// <summary>
+    /// Tells <paramref name="record"/> of a check that may have ended already. BeagleTerm refuses the id then, and its
+    /// command line exits the same when no daemon answers it, so a refusal counts only from one that answers.
+    /// </summary>
+    private async Task EndKnownAsync(JsonObject record)
+    {
+        try
+        {
+            await CallAsync(record);
+        }
+        catch (BctlRefusedException)
+        {
+            await CallAsync(null, "check", "list");
+        }
     }
 
     private JsonObject Record(OpenCheck check, string state) => new()
@@ -193,8 +226,8 @@ public sealed class CheckReporter : IAsyncDisposable
     private static string Clip(string text, int max) =>
         text.Length <= max ? text : text[..(char.IsHighSurrogate(text[max - 1]) ? max - 1 : max)];
 
-    /// <summary>Makes <paramref name="call"/> after the ones before it, off the caller's thread; the first that times out, or is <paramref name="required"/> and fails, is the last.</summary>
-    private void Queue(Func<Task> call, bool required = true)
+    /// <summary>Makes <paramref name="call"/> after the ones before it, off the caller's thread, unless BeagleTerm has been given up (<see cref="Failed"/>).</summary>
+    private void Queue(Func<Task> call)
     {
         lock (_gate)
         {
@@ -209,19 +242,29 @@ public sealed class CheckReporter : IAsyncDisposable
             try
             {
                 await call().ConfigureAwait(false);
+                _answered = true;
             }
             // Whatever went wrong, it is not the run's: the run goes on and its verdict stands.
             catch (Exception e)
             {
-                if (required || e is TimeoutException) _off = true;
+                // One that timed out was counted as it did.
+                if (e is not TimeoutException) Failed();
                 if (_verbose is not null)
                     await _verbose.WriteLineAsync($"testwalk: BeagleTerm was not told{(_off ? ", and is not for the rest of this run" : "")}: {e.Message}").ConfigureAwait(false);
             }
         }
     }
 
+    private void Failed()
+    {
+        if (++_failures >= MaxFailures || !_answered) _off = true;
+    }
+
     /// <summary>One <c>bctl check report</c> of <paramref name="record"/>: what it printed.</summary>
-    private async Task<string> CallAsync(JsonObject record)
+    private Task<string> CallAsync(JsonObject record) => CallAsync(record, "check", "report", "--format", "beagle-json", "--file", "-");
+
+    /// <summary>One <c>bctl</c> with <paramref name="args"/>, given <paramref name="record"/> on its stdin: what it printed.</summary>
+    private async Task<string> CallAsync(JsonObject? record, params string[] args)
     {
         // In a session of its own where the host has setsid: a Ctrl-C at the terminal reaches this process, which then ends its checks.
         var start = new ProcessStartInfo(_setsid ?? _bctl!)
@@ -229,7 +272,7 @@ public sealed class CheckReporter : IAsyncDisposable
             WorkingDirectory = _workingDirectory, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
         };
         if (_setsid is not null) start.ArgumentList.Add(_bctl!);
-        foreach (var arg in (string[])["check", "report", "--format", "beagle-json", "--file", "-"]) start.ArgumentList.Add(arg);
+        foreach (var arg in args) start.ArgumentList.Add(arg);
         // BeagleTerm's socket is in the user's runtime directory, which a cron job or a scrubbed environment does not name.
         if (OperatingSystem.IsLinux() && !start.Environment.ContainsKey(RuntimeDirectory) && $"/run/user/{EffectiveUser()}" is var runtime && Directory.Exists(runtime))
             start.Environment[RuntimeDirectory] = runtime;
@@ -241,7 +284,7 @@ public sealed class CheckReporter : IAsyncDisposable
             var error = process.StandardError.ReadToEndAsync(deadline.Token);
             try
             {
-                await process.StandardInput.WriteAsync(record.ToJsonString(Json).AsMemory(), deadline.Token);
+                if (record is not null) await process.StandardInput.WriteAsync(record.ToJsonString(Json).AsMemory(), deadline.Token);
                 process.StandardInput.Close();
             }
             catch (IOException)
@@ -255,6 +298,7 @@ public sealed class CheckReporter : IAsyncDisposable
         catch (OperationCanceledException)
         {
             process.Kill(entireProcessTree: true);
+            Failed();
             throw new TimeoutException($"{_bctl} did not answer within {CallTimeout.TotalSeconds:0} s");
         }
     }
