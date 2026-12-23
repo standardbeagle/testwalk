@@ -62,14 +62,16 @@ public sealed class CheckReporter : IAsyncDisposable
     private readonly string? _setsid;
     private readonly string _workingDirectory;
     private readonly TextWriter? _verbose;
+    private readonly TimeProvider _time;
     private readonly Lock _gate = new();
     private readonly List<OpenCheck> _open = [];
     private Task _calls = Task.CompletedTask;
     private volatile bool _off;
 
-    private CheckReporter(string? bctl, string? setsid, string workingDirectory, TextWriter? verbose)
+    private CheckReporter(string? bctl, string? setsid, string workingDirectory, TextWriter? verbose, TimeProvider? time = null)
     {
         (_bctl, _setsid, _workingDirectory, _verbose) = (bctl, setsid, workingDirectory, verbose);
+        _time = time ?? TimeProvider.System;
         _off = bctl is null;
     }
 
@@ -82,7 +84,7 @@ public sealed class CheckReporter : IAsyncDisposable
     /// <see cref="Variable"/> is <c>off</c>, and inside another run (a test that itself runs testwalk is that run's
     /// test, not a run anybody asked for).
     /// </summary>
-    public static CheckReporter For(Func<string, string?> environment, string workingDirectory, TextWriter stderr)
+    public static CheckReporter For(Func<string, string?> environment, string workingDirectory, TextWriter stderr, TimeProvider? time = null)
     {
         var mode = environment(Variable);
         if (mode == "off" || environment(Engine.RunLedger.RunVariable) is { Length: > 0 }) return None;
@@ -90,7 +92,7 @@ public sealed class CheckReporter : IAsyncDisposable
         var bctl = (environment("HOME") is { Length: > 0 } home ? ProgramPath.Resolve(Path.Combine(home, ".beagle-term", "bctl"), workingDirectory, path) : null)
             ?? ProgramPath.Resolve("beaglectl", workingDirectory, path)
             ?? ProgramPath.Resolve("bctl", workingDirectory, path);
-        return bctl is null ? None : new(bctl, ProgramPath.Resolve("setsid", workingDirectory, path), Path.GetFullPath(workingDirectory), mode == "verbose" ? stderr : null);
+        return bctl is null ? None : new(bctl, ProgramPath.Resolve("setsid", workingDirectory, path), Path.GetFullPath(workingDirectory), mode == "verbose" ? stderr : null, time);
     }
 
     /// <summary>Begins a check, shown as running; <paramref name="opened"/> is told its id once BeagleTerm gave one.</summary>
@@ -231,8 +233,8 @@ public sealed class CheckReporter : IAsyncDisposable
         // BeagleTerm's socket is in the user's runtime directory, which a cron job or a scrubbed environment does not name.
         if (OperatingSystem.IsLinux() && !start.Environment.ContainsKey(RuntimeDirectory) && $"/run/user/{EffectiveUser()}" is var runtime && Directory.Exists(runtime))
             start.Environment[RuntimeDirectory] = runtime;
+        using var deadline = new CancellationTokenSource(CallTimeout, _time);
         using var process = OrphanReaper.Start(start) ?? throw new InvalidOperationException($"{_bctl} did not start");
-        using var deadline = new CancellationTokenSource(CallTimeout);
         try
         {
             var output = process.StandardOutput.ReadToEndAsync(deadline.Token);
