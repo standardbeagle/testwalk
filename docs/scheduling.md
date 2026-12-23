@@ -80,3 +80,26 @@ A hook that fails is named once on stderr and turned off for the run; it never f
 
 The reproduction command is the driver's own when it gives one (`go test -run ^TestSub$ ./calc`), else
 `testwalk --tier <tier> --select <test>`.
+
+## BeagleTerm's Checks panel
+
+On a host with [BeagleTerm](https://github.com/standardbeagle/beagle-term), every run shows up in its Checks panel, with
+nothing to configure and whoever started it: a person in a terminal, an agent, or a daemon's step with no terminal at
+all. Each tier is a check named `testwalk <tier>`, running while the tier runs, then its counts, its failed tests by name,
+and `file:line` for each failure whose report or stack trace names a file in the repository. The builds are one more
+check, `testwalk build`, with the compiler's errors. `bctl check list --repo .` reads the same results.
+
+- testwalk calls BeagleTerm's own command line: `~/.beagle-term/bctl`, else `beaglectl` or `bctl` on PATH. A host with none
+  of them reports nothing.
+- The result is kept by the BeagleTerm of the host the run is on. A window shows it when it is connected to that host.
+- A run is listed under the checkout it ran in, so a git worktree's runs are under the worktree and not the main checkout.
+- A setup step that fails (a service, a browser, the server) fails the check of the tier it was for. What only the run as a
+  whole finds, such as its budget, is told on the last tier.
+- The reporting never changes the run: not its output, its verdict or its exit. A call is given 5 s; after the first
+  one that fails, the run makes no more.
+- A run that is stopped ends its check as cancelled. One that is killed (`SIGKILL`) cannot; the next run on the host, or
+  `testwalk reap`, does it.
+- `TESTWALK_CHECKS=off` turns it off, and `TESTWALK_CHECKS=verbose` says on stderr why BeagleTerm could not be told. A testwalk
+  started by a test of another run reports nothing.
+- What is sent has the run's secrets taken out, as its own answer has. BeagleTerm keeps 200 diagnostics and 100
+  failed tests of a check; the counts are whole.
