@@ -36,6 +36,8 @@
   tiers and selection) runs only the rest, says so in its result and names each such test in its report. Failed, skipped
   and flaky tests run again; a run that came to its end leaves nothing; tiers judged by their requests (`route-p95`,
   `per-call`, `query-cost`) run whole; the time already spent counts in the tier's budget. `--no-history` notes nothing.
+- **A driver may name a test's `inputs`** (driver protocol, backward compatible): a digest of what its result depends on that
+  testwalk cannot see. `--resume` runs a proved test again when they differ from what they were.
 - **The kept results are a statewalk model** (`models/kept.kdl`), driven through the real notes by `models/KeptDriver`.
 - **A failed VSTest assertion keeps its Expected and Actual lines.** The `dotnet` driver ended a failure at the first
   line that was not indented, and VSTest indents only the first line of a message, so the event and the report held
