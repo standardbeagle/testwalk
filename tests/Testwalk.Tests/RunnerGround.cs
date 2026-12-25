@@ -292,6 +292,9 @@ public sealed class RunnerGround : IDisposable
         return new RunnerOutput(exit, stdout.ToString(), stderr.ToString());
     }
 
+    /// <summary>The file a scheduler would say this ground's runs' room in; null, no scheduler.</summary>
+    public string? Room { get; set; }
+
     /// <summary>Set to report this ground's runs as checks to the fake BeagleTerm <see cref="FakeBeagleTerm"/> puts in its HOME.</summary>
     public bool Checks { get; set; }
 
@@ -303,6 +306,7 @@ public sealed class RunnerGround : IDisposable
         TestRun.ReportsVariable => Caller,
         // A test's slots are its own: never the tman run the suite may be running in, never a hold on the host.
         "TESTWALK_TMAN" => "off",
+        Batching.RoomFile.Variable => Room,
         _ => System.Environment.GetEnvironmentVariable(name),
     };
 
