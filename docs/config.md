@@ -982,7 +982,7 @@ Each node runs `statewalk <command> <args> --json` through the run's ledger, wit
 placeholders. `check` and `tlc` are one test each (`check <model>`, `tlc <model>`), failed by a violation, a deadlock, a
 truncated exploration or a TLC finding, each named in the failure; their exports go beside the tier's reports
 unless the node gives `--out`. `run` is one test per scenario (`run <model> > <scenario>`), a `not_checked`
-scenario a skip; a failed one carries statewalk's expected/observed table and the shortest path that reproduces
+scenario a skip; a failed one carries statewalk's expected/observed table and the model's shortest path to
 it into its finding, its live event and its JUnit failure, with a repro that runs it alone through testwalk
 (`testwalk --tier models --select 'run order.kdl > <scenario>'`). Selecting a run node, or one of its scenarios,
 also runs the `gen` node whose `--out` it reads. Unless the node gives `--coverage`, statewalk's coverage goes to
