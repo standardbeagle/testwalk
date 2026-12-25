@@ -7,15 +7,19 @@ public sealed record Room(double? Cores, double? MemMb, bool AtOnce)
 {
     public static Room Unlimited { get; } = new(null, null, false);
 
-    /// <summary>How many of <paramref name="slots"/> fit; 0 is a run that waits, holding next to nothing, until it is given room again.</summary>
-    public int Fit(int slots, SlotCost cost) => (int)Math.Clamp(
-        Math.Floor(Math.Min((Cores ?? double.PositiveInfinity) / cost.Cores, (MemMb ?? double.PositiveInfinity) / cost.MemMb)), 0, slots);
+    /// <summary>
+    /// How many of <paramref name="slots"/> fit. None, a run that waits holding next to nothing, is only for a room of 0 cores or 0 MB:
+    /// any other room is at least one slot, as a small booking is (<see cref="TmanCapacity.FitSlots"/>), or it would wait for ever.
+    /// </summary>
+    public int Fit(int slots, SlotCost cost) => Cores <= 0 || MemMb <= 0 ? 0 : (int)Math.Clamp(
+        Math.Floor(Math.Min((Cores ?? double.PositiveInfinity) / cost.Cores, (MemMb ?? double.PositiveInfinity) / cost.MemMb)), Math.Min(1, slots), slots);
 }
 
 /// <summary>
 /// How a scheduler takes room back from a run that is under way, and gives it again: a file it names in
 /// <see cref="Variable"/> and replaces whole (by rename) whenever its mind changes:
-/// <c>{"cores": 4, "memMb": 2048, "now": false}</c>, each field optional. No file is no limit. A file that cannot be read
+/// <c>{"cores": 4, "memMb": 2048, "now": false}</c>, each field optional. 0 cores or 0 MB is no room at all;
+/// anything above is at least one slot. No file is no limit. A file that cannot be read
 /// changes nothing: neither more room nor less is guessed.
 /// </summary>
 public sealed class RoomFile(string? path, TimeSpan? look = null)

@@ -298,7 +298,7 @@ public sealed class TmanCli(string tman, string directory) : ITman
         bounded.CancelAfter(bound);
         try
         {
-            using var process = Process.Start(start);
+            using var process = Runs.OrphanReaper.Start(start);
             if (process is null) return null;
             var stdout = process.StandardOutput.ReadToEndAsync(bounded.Token);
             var stderr = process.StandardError.ReadToEndAsync(bounded.Token);

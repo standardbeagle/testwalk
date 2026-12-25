@@ -38,7 +38,7 @@ public sealed class BatchesModelTests
         var (exit, stdout, stderr) = await ModelRun.Statewalk(["check", broken, "--out", System.IO.Path.Combine(temp.Path, "out"), "--json"]);
 
         Assert.True(exit != 0, stdout);
-        Assert.Contains(invariant, stdout + stderr);
+        Assert.True(ModelRun.Violated(stdout).Contains(invariant), $"{stdout}\n{stderr}");
     }
 
     [Fact]

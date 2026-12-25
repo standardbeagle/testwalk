@@ -52,7 +52,11 @@ public sealed record ModelCheck(string Command, ImmutableArray<string> Args, int
 }
 
 /// <summary>What a models tier's run produced: the output a judge reads, and the results to remember.</summary>
-public sealed record ModelsTierRun(ProcessOutput Output, ImmutableArray<TestObservation> Seen);
+public sealed record ModelsTierRun(ProcessOutput Output, ImmutableArray<TestObservation> Seen)
+{
+    /// <summary>How long it waited for tman to admit it: not the tier's own time.</summary>
+    public TimeSpan Waited { get; init; }
+}
 
 /// <summary>
 /// A <c>models</c> tier: each <c>statewalk</c> node runs <c>statewalk &lt;command&gt; ... --json</c> through the run's
@@ -105,6 +109,7 @@ public sealed class ModelsTier(TestTier tier, Notifier notifier, TextWriter line
         // Models that share a service (one served app, one database) would drive it at once, and a driver's reset in one
         // would land in another's scenario: they run in turn unless the tier says they are independent (`slots N`).
         var shared = configured is null && !tier.Needs.IsDefaultOrEmpty;
+        var asked = TimeProvider.System.GetTimestamp();
         await using var capacity = groups.Count > 1 && !shared
             ? await Batching.TmanCapacity.OpenAsync(configured, runEnvironment ?? environment, tman, Environment.ProcessorCount,
                 new Dictionary<string, string> { ["testwalk.run"] = run, ["testwalk.tier"] = tier.Name },
@@ -112,6 +117,7 @@ public sealed class ModelsTier(TestTier tier, Notifier notifier, TextWriter line
             : new Batching.FixedCapacity(new Batching.SlotPlan(1, shared
                 ? $"they share {string.Join(", ", tier.Needs.Select(n => n.ToString().ToLowerInvariant()))}; `slots N` runs them side by side"
                 : "one model"));
+        var waited = TimeProvider.System.GetElapsedTime(asked);
         var slotCount = Math.Min(capacity.Plan.Slots, Math.Max(1, groups.Count));
         if (groups.Count > 1) await lines.WriteLineAsync($"{tier.Name}  {groups.Count} models, {slotCount} slots ({capacity.Plan.Why})");
         var root = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(reports)) ?? reports, "batches");
@@ -119,29 +125,43 @@ public sealed class ModelsTier(TestTier tier, Notifier notifier, TextWriter line
         var running = new Dictionary<Task<GroupRun>, Group>();
         var next = 0;
         ProcessOutput? stopped = null;
-        while (next < groups.Count || running.Count > 0)
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        try
         {
-            while (stopped is null && next < groups.Count && running.Count < slotCount)
+            while (next < groups.Count || running.Count > 0)
             {
-                var group = groups[next++];
-                running[RunGroupAsync(group, processes, variables, reports, environment, root, repo, ct)] = group;
+                while (stopped is null && next < groups.Count && running.Count < slotCount)
+                {
+                    var group = groups[next++];
+                    running[RunGroupAsync(group, processes, variables, reports, environment, root, repo, stop.Token)] = group;
+                }
+                if (running.Count == 0) break;
+                var done = await Task.WhenAny(running.Keys);
+                var finished = running[done];
+                running.Remove(done);
+                var result = await done;
+                results[finished.Index] = result;
+                await lines.WriteAsync(result.Lines.ToString());
+                // tman stopped a node: no answer, and the exit goes to the judge, which reads it as tman's. What runs finishes.
+                stopped ??= result.StoppedByTman;
+                if (groups.Count > 1)
+                    slotCount = Math.Max(1, await capacity.AdjustAsync(groups.Count - next, running.Count, ct));
             }
-            if (running.Count == 0) break;
-            var done = await Task.WhenAny(running.Keys);
-            var finished = running[done];
-            running.Remove(done);
-            var result = await done;
-            results[finished.Index] = result;
-            await lines.WriteAsync(result.Lines.ToString());
-            // tman stopped a node: no answer, and the exit goes to the judge, which reads it as tman's. What runs finishes.
-            stopped ??= result.StoppedByTman;
-            if (groups.Count > 1)
-                slotCount = Math.Max(1, await capacity.AdjustAsync(groups.Count - next, running.Count, ct));
+        }
+        finally
+        {
+            // One group's fault ends the tier: none of the others outlives it, or starts its next node after the teardown.
+            if (running.Count > 0)
+            {
+                await stop.CancelAsync();
+                try { await Task.WhenAll(running.Keys); }
+                catch (Exception) { }
+            }
         }
         var ran = results.OfType<GroupRun>().ToList();
         var cases = ran.SelectMany(r => r.Cases).ToList();
         ImmutableArray<TestObservation> seen = [.. cases.Select(c => new TestObservation(tier.Name, c.Id, null, c.Outcome == 'N' ? 'S' : c.Outcome, c.Seconds))];
-        if (stopped is not null) return new ModelsTierRun(stopped, seen);
+        if (stopped is not null) return new ModelsTierRun(stopped, seen) { Waited = waited };
         WriteJunit(Path.Combine(reports, ReportFile), cases);
         var faults = ran.SelectMany(r => r.Faults).ToList();
         var exit = ran.Any(r => r.Failed) ? 1 : 0;
@@ -149,7 +169,7 @@ public sealed class ModelsTier(TestTier tier, Notifier notifier, TextWriter line
         if (exit == 0 && faults.Count > 0)
             throw new CheckUnreadableException($"{faults.Count} model check{(faults.Count == 1 ? "" : "s")} did not run, for a driver or tool fault "
                 + $"(never the product's): {string.Join("; ", faults.Take(5))}{(faults.Count > 5 ? $"; and {faults.Count - 5} more" : "")}");
-        return new ModelsTierRun(new ProcessOutput(exit, "", string.Concat(ran.Select(r => r.Log.ToString()))), seen);
+        return new ModelsTierRun(new ProcessOutput(exit, "", string.Concat(ran.Select(r => r.Log.ToString()))), seen) { Waited = waited };
     }
 
     /// <summary>

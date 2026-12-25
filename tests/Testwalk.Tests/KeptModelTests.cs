@@ -40,10 +40,10 @@ public sealed class KeptModelTests
         var broken = Path.Combine(temp.Path, "kept.kdl");
         await File.WriteAllTextAsync(broken, text.Replace(rule, without, StringComparison.Ordinal));
 
-        var (exit, stdout, stderr) = await ModelRun.Statewalk(["check", broken, "--out", Path.Combine(temp.Path, "out"), "--json"]);
+        var (exit, stdout, _) = await ModelRun.Statewalk(["check", broken, "--out", Path.Combine(temp.Path, "out"), "--json"]);
 
         Assert.True(exit != 0, stdout);
-        Assert.Contains(invariant, stdout + stderr);
+        Assert.Contains(invariant, ModelRun.Violated(stdout));
     }
 
     [Fact]

@@ -15,7 +15,8 @@ public sealed class ParallelDriverTierTests
 {
     // tests.json names each test's outcome: pass, fail, flaky (fails in the first process that runs it, passes in any other),
     // crash-once (the first driver to reach it exits mid-run), crash (every driver that reaches it exits), killed (the
-    // driver says its tool was SIGKILLed before it got there), hang (it never answers). Every run request appends a line to
+    // driver says its tool was SIGKILLed before it got there), hang (it never answers); or, in `says`, everything it reports
+    // of the test in its first run, its second and so on (`dies`: the driver exits there). Every run request appends a line to
     // runs.jsonl: its pid, its batch name, its TMPDIR, and the ids.
     private const string Driver = """
         import json, os, sys, time
@@ -31,7 +32,7 @@ public sealed class ParallelDriverTierTests
             if op == "hello":
                 send({"id": rid, "op": "hello", "driver": "fake", "version": "1", "protocol": 1, "capabilities": ["list", "run", "parallel"]})
             elif op == "list":
-                send({"id": rid, "op": "list", "tests": [{"id": t["id"], "group": t.get("group")} for t in spec["tests"]]})
+                send({"id": rid, "op": "list", "tests": [{"id": t["id"], "group": t.get("group"), "repeats": t.get("repeats")} for t in spec["tests"]]})
             elif op == "run":
                 tmp = os.environ.get("TMPDIR", "")
                 open(os.path.join(tmp, "scratch"), "w").close()
@@ -40,6 +41,13 @@ public sealed class ParallelDriverTierTests
                 void = None
                 for i in req["ids"]:
                     t = next(t for t in spec["tests"] if t["id"] == i)
+                    if "says" in t:
+                        n = 0
+                        while not once(f"said-{i}-{n}"): n += 1
+                        for out in t["says"][min(n, len(t["says"]) - 1)]:
+                            if out == "dies": sys.exit(9)
+                            send({"id": rid, "op": "event", "test": i, "outcome": out, "seconds": 0.01, "message": out})
+                        continue
                     out = t["outcome"]
                     if out == "flaky":
                         out = "fail" if once("flaky-" + i) else "pass"
@@ -170,6 +178,38 @@ public sealed class ParallelDriverTierTests
         Assert.Equal(CheckExitCodes.Unreadable, output.Exit);
         Assert.Contains("no test reported for 3 s (batch-stall)", output.Stderr);
         Assert.Empty(output.Events);
+    }
+
+    // One id reported more than once in a run, as a test built for two frameworks is: any failure wins, in any order.
+    [Theory]
+    [InlineData("""[["pass","fail"],["pass","fail"]]""", 1, CheckExitCodes.Fail, 2)]
+    [InlineData("""[["fail","pass"],["fail","pass"]]""", 1, CheckExitCodes.Fail, 2)]
+    [InlineData("""[["fail","pass"]]""", 0, CheckExitCodes.Fail, 1)]
+    [InlineData("""[["pass","fail"],["pass","pass"]]""", 1, 0, 2)]
+    // Its driver dies between the two: the first pass proves nothing, so it runs again, and what it says then counts.
+    [InlineData("""[["pass","dies"],["pass","fail"]]""", 0, CheckExitCodes.Fail, 2)]
+    [InlineData("""[["pass","dies"],["pass","pass"]]""", 0, 0, 2)]
+    // A retry that dies half way is no retry yet.
+    [InlineData("""[["fail"],["pass","dies"],["pass","fail"]]""", 1, CheckExitCodes.Fail, 3)]
+    public async Task A_test_reported_twice_passes_only_when_every_report_does(string says, int retries, int exit, int runs)
+    {
+        using var ground = Ground($$"""{"tests":[{"id":"a","repeats":true,"says":{{says}}},{"id":"b","outcome":"pass"}]}""", $"  flake-retries {retries}\n");
+
+        var output = await ground.Run("--slots", "2");
+
+        Assert.True(output.Exit == exit, output.ToString());
+        Assert.Equal(runs, Runs(ground).Count(r => r.GetProperty("ids").EnumerateArray().Any(i => i.GetString() == "a")));
+    }
+
+    [Fact]
+    public async Task A_failure_before_its_driver_died_still_has_its_retry()
+    {
+        using var ground = Ground("""{"tests":[{"id":"a","says":[["fail"],["pass"]],"group":"g"},{"id":"b","outcome":"crash-once","group":"g"}]}""");
+
+        var output = await ground.Run("--slots", "2");
+
+        Assert.True(output.Exit == 0, output.ToString());
+        Assert.Equal(["fail", "flake"], output.Events.Select(e => e.GetProperty("event").GetString()));
     }
 
     [Fact]

@@ -72,7 +72,7 @@ public sealed partial class DotnetDriver : IBuiltinDriver
             if (name.Length > 0 && !name.StartsWith("Discover", StringComparison.Ordinal)) names.Add(name);
         }
         var files = await ClassFilesAsync(ct);
-        _listed = [.. names.Distinct(StringComparer.Ordinal).Select(n => new DriverTest(n, n, FileOf(n, files), SuiteOf(n), SuiteOf(n)))];
+        _listed = [.. names.GroupBy(n => n, StringComparer.Ordinal).Select(n => new DriverTest(n.Key, n.Key, FileOf(n.Key, files), SuiteOf(n.Key), SuiteOf(n.Key), n.Count() > 1))];
         return _listed;
     }
 

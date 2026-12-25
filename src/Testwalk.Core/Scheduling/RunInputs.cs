@@ -33,7 +33,7 @@ public static class RunInputs
         {
             var root = (await GitRunner.RunAsync(repo, ["rev-parse", "--show-toplevel"], ct)).TrimEnd('\n');
             var head = (await GitRunner.RunAsync(root, ["rev-parse", "HEAD"], ct)).Trim();
-            var status = await GitRunner.RunAsync(root, ["--no-optional-locks", "status", "--porcelain=v2", "-z", "--untracked-files=all", "--no-renames"], ct);
+            var status = await GitRunner.RunAsync(root, ["--no-optional-locks", "status", "--porcelain=v2", "-z", "--untracked-files=all", "--ignore-submodules=none", "--no-renames"], ct);
             using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
             Add(hash, head);
             Add(hash, status);
