@@ -34,6 +34,15 @@ jobs:
       - name: build (fails on a broken link)
         run: npm run build
         working-directory: site
+      # The edge cache serves pages for hours after a deploy; they still ask for the script files of their own deploy.
+      - name: Keep the script and style files of the last 14 days (20 MB at most)
+        if: github.event_name != 'pull_request'
+        uses: standardbeagle/standardbeagle.github.io/.github/actions/keep-old-assets@297b241f016d6a4b35c924ff02ba4e4dd4606d6f
+        with:
+          site-dir: site/dist
+          site-url: https://dev.standardbeagle.com/testwalk/
+          assets-dir: _astro
+
       - uses: actions/upload-pages-artifact@v3
         if: github.event_name != 'pull_request'
         with:
