@@ -38,10 +38,22 @@
   `per-call`, `query-cost`) run whole; the time already spent counts in the tier's budget. `--no-history` notes nothing.
 - **A driver may name a test's `inputs`** (driver protocol, backward compatible): a digest of what its result depends on that
   testwalk cannot see. `--resume` runs a proved test again when they differ from what they were.
+- **A running suite gives room back when it is asked.** A scheduler names a file in `TMAN_ROOM_FILE` and writes there what the
+  run may use now (`{"cores": 4, "memMb": 2048, "now": false}`). Between two pieces, or at once with `now`, the run goes on
+  in fewer slots, or waits in none; when it is given room again it goes on. What had reported stands, only the rest of a
+  piece stopped in the middle runs again, and none of it counts as a void. For driver tiers.
+  0 cores or 0 MB is no room; anything above is at least one slot. The time without room, or frozen, is not the tier's; a tier
+  that had less room than it could use is only warned about its budget, and not measured again.
+- **`batch-stall` counts only time the run really had**: a run that was frozen, or whose machine slept, is not taken for
+  silent when it goes on.
 - **The kept results are a statewalk model** (`models/kept.kdl`), driven through the real notes by `models/KeptDriver`.
 - **A failed VSTest assertion keeps its Expected and Actual lines.** The `dotnet` driver ended a failure at the first
   line that was not indented, and VSTest indents only the first line of a message, so the event and the report held
   `Assert.Equal() Failure` and nothing of what differed. (#3)
+
+- **`testwalk init models go --seams` writes Go pause points** into the project's `internal/seams`: the guarded
+  `seams.At` call, `Arm`, `Settle` and `Release` for a driver built with `-tags statewalk`, and a test that builds the
+  module's programs and fails when a normal build holds a point's name or a symbol of the package. (#20)
 
 ## 0.2.7 (2026-12-22)
 

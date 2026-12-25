@@ -59,6 +59,8 @@ public sealed class BatchPlace
         variables["TEMP"] = Temp;
         variables[NameVariable] = Name;
         variables[DirectoryVariable] = Directory;
+        // The room is this run's to share out; a testwalk that a test starts must not wait for it as well.
+        variables[RoomFile.Variable] = "";
         return variables;
     }
 

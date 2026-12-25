@@ -36,6 +36,7 @@ public sealed record VoidResult(WorkItem? Requeued, ImmutableArray<string> Given
 /// takes no more work, what is running finishes, and the run ends with an infrastructure outcome, not a test failure.
 /// A failed test's flake retry is queued at the front and avoids the slot whose process failed it. Fail-fast
 /// (<see cref="Stop"/>) drops the queued batches but not the retries, which decide whether the failure is real.
+/// Work given back because the room was asked for (<see cref="Yield"/>) is no void: it counts towards nothing.
 /// Model: models/batches.kdl.
 /// </summary>
 public sealed class BatchQueue
@@ -54,7 +55,7 @@ public sealed class BatchQueue
         foreach (var batch in batches) _queued.AddLast(new WorkItem(_nextId++, batch.Index, WorkKind.Batch, batch.Ids, 0, null));
     }
 
-    /// <summary>How many slots take work now; a slot past it finishes what it holds and takes nothing more.</summary>
+    /// <summary>How many slots take work now, 0 for none; a slot past it finishes what it holds and takes nothing more.</summary>
     public int Slots { get; set; } = 1;
 
     /// <summary>The box voided too many batches too quickly: it takes no more work.</summary>
@@ -146,6 +147,32 @@ public sealed class BatchQueue
         }
         if (_voids.Count(v => now - v <= _limits.DrainWindow) >= _limits.DrainVoids) Drained = true;
         return new VoidResult(requeued, [.. gaveUp], Drained);
+    }
+
+    /// <summary>
+    /// The work in <paramref name="slot"/> was stopped because its room was asked for: the tests it did not report go back
+    /// to their place in the order, ahead of every batch planned after them, as they were (the slot they avoid, the attempt
+    /// they are). Nobody failed, so nothing counts towards giving a test up or draining the box. Returns what was requeued.
+    /// </summary>
+    public WorkItem? Yield(int slot, IReadOnlySet<string> reported)
+    {
+        if (!_running.Remove(slot, out var item)) throw new InvalidOperationException($"slot {slot} is running nothing");
+        ImmutableArray<string> rest = [.. item.Ids.Where(i => !reported.Contains(i))];
+        if (rest.IsEmpty) return null;
+        if (Stopped && item.Kind == WorkKind.Batch)
+        {
+            NotRunByStop += rest.Length;
+            return null;
+        }
+        var again = item with { Id = _nextId++, Ids = rest };
+        // What a void returned, and a retry, came before the plan's order and goes back to the front.
+        var node = _queued.First;
+        while (node is not null && again.Kind == WorkKind.Batch && again.AvoidSlot is null
+            && (node.Value.Kind == WorkKind.Retry || node.Value.AvoidSlot is not null || node.Value.Batch < again.Batch))
+            node = node.Next;
+        if (node is null) _queued.AddLast(again);
+        else _queued.AddBefore(node, again);
+        return again;
     }
 
     /// <summary>Queues <paramref name="id"/>'s flake retry (attempt <paramref name="attempt"/>) at the front, away from <paramref name="failedInSlot"/>.</summary>
