@@ -105,7 +105,7 @@ public static class DriverHost
                             ["id"] = id, ["op"] = "list",
                             ["tests"] = new JsonArray([.. tests.Select(t => (JsonNode)new JsonObject
                             {
-                                ["id"] = t.Id, ["name"] = t.Name, ["file"] = t.File, ["suite"] = t.Suite, ["group"] = t.Group, ["repeats"] = t.Repeats ? true : null,
+                                ["id"] = t.Id, ["name"] = t.Name, ["file"] = t.File, ["suite"] = t.Suite, ["group"] = t.Group, ["repeats"] = t.Repeats ? true : null, ["inputs"] = t.Inputs,
                             })]),
                         });
                         break;
