@@ -281,7 +281,7 @@ public sealed class RunnerGround : IDisposable
     public Task<RunnerOutput> Run(TimeProvider time, ICpuPressure pressure, params string[] args) => Run(time, pressure, CancellationToken.None, args);
 
     /// <summary>Runs <c>testwalk</c> until <paramref name="stop"/>, as SIGINT stops it.</summary>
-    public Task<RunnerOutput> RunUntil(CancellationToken stop) => Run(new FakeTimeProvider(), ScriptedPressure.Idle, stop);
+    public Task<RunnerOutput> RunUntil(CancellationToken stop, params string[] args) => Run(new FakeTimeProvider(), ScriptedPressure.Idle, stop, args);
 
     private async Task<RunnerOutput> Run(TimeProvider time, ICpuPressure pressure, CancellationToken stop, params string[] args)
     {

@@ -26,7 +26,14 @@ public sealed record TierDriver(string? Builtin, ImmutableArray<string> Args, in
 /// verdict on the change.
 /// </summary>
 public sealed record DriverTierRun(ProcessOutput Output, ImmutableArray<string> Flakes, ImmutableArray<TestObservation> Seen, int NotRun,
-    string? Infrastructure = null);
+    string? Infrastructure = null)
+{
+    /// <summary>How many of its tests a run of the same inputs had proved before it was cut short; they were not run again.</summary>
+    public int Kept { get; init; }
+
+    /// <summary>How long that run's tier had taken: what its budget counts beside this run's own time.</summary>
+    public TimeSpan KeptWall { get; init; }
+}
 
 /// <summary>
 /// Runs one tier through its driver, failure-first: lists its tests, asks the driver's graph (and the module
@@ -55,6 +62,12 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
     private readonly object _gate = new();
     private readonly StringBuilder _stderr = new();
 
+    /// <summary>Where each test that passes is noted, and what the tier goes on from; null keeps nothing.</summary>
+    public KeptResults? Kept { get; init; }
+
+    private long _started;
+    private TimeSpan _keptWall;
+
     private string RunId => run;
 
     private string TierName => tier.Name;
@@ -71,6 +84,8 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
         DriverClient? lister = null;
         string? infrastructure = null;
         var notRun = 0;
+        var kept = new Dictionary<string, KeptResult>(StringComparer.Ordinal);
+        _started = _time.GetTimestamp();
         try
         {
             lister = Start(processes, argv, variables, listing, "list");
@@ -93,6 +108,18 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
                     ? Scheduler.Order(tier.Name, chosen, history, new ScheduleContext(options.ChangedFiles.ToHashSet(StringComparer.Ordinal), related))
                     : [.. chosen.Select(t => new ScheduledTest(t, Bucket.Rest, 0, 0))];
                 byId = order.ToDictionary(o => o.Test.Id, o => o.Test, StringComparer.Ordinal);
+                foreach (var k in Kept?.Kept ?? [])
+                {
+                    if (k.Tier != tier.Name || !byId.TryGetValue(k.Test, out var proved)) continue;
+                    kept[k.Test] = k;
+                    results[k.Test] = new Result(proved, new DriverEvent(k.Test, DriverOutcome.Pass, k.Seconds, null, null, []));
+                }
+                if (kept.Count > 0)
+                {
+                    _keptWall = TimeSpan.FromSeconds(kept.Values.Max(k => k.Wall));
+                    order = [.. order.Where(o => !kept.ContainsKey(o.Test.Id))];
+                    await _lines.WriteLineAsync($"{tier.Name}  {kept.Count} tests passed in a run that was cut short and are not run again; {order.Length} to go");
+                }
                 batches = BatchPlan.Cut(order, BatchTarget(tier, options));
                 await _lines.WriteLineAsync($"{tier.Name}  driver {hello.Driver} {hello.Version}: {listed.Length} tests listed, {order.Length} to run"
                     + (options.Schedule ? "  " + string.Join(", ", order.GroupBy(o => o.Bucket).Select(g => $"{g.Key.ToString().ToLowerInvariant()} {g.Count()}")) : ""));
@@ -233,7 +260,7 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
             seen.Add(new TestObservation(tier.Name, r.Event.Test, r.Test.File, outcome, r.Event.Seconds));
             if (outcome == 'F') exit = 1;
         }
-        WriteJunit(Path.Combine(reports, ReportFile), tier.Name, results.Values, flakes);
+        WriteJunit(Path.Combine(reports, ReportFile), tier.Name, results.Values, flakes, kept);
         var stdout = log.ToString();
         if (notRun > 0 && infrastructure is null)
         {
@@ -243,7 +270,11 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
         if (infrastructure is not null) stdout += infrastructure + "\n";
         string stderr;
         lock (_stderr) stderr = _stderr.ToString();
-        return new DriverTierRun(new ProcessOutput(exit, stdout, stderr), [.. flakes], [.. seen], notRun, infrastructure);
+        return new DriverTierRun(new ProcessOutput(exit, stdout, stderr), [.. flakes], [.. seen], notRun, infrastructure)
+        {
+            Kept = kept.Count,
+            KeptWall = _keptWall,
+        };
     }
 
     // The built-in driver's arguments for a batch's hello (a driver-command's are its command line).
@@ -296,6 +327,11 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
                 reported.Add(e.Test);
                 results[e.Test] = new Result(test, e);
                 if (e.Outcome == DriverOutcome.Fail && wanted.Contains(e.Test)) failed.Add(e.Test);
+            }
+            if (Kept is not null && wanted.Contains(e.Test))
+            {
+                if (e.Outcome == DriverOutcome.Pass) await Kept.PassedAsync(tier.Name, e.Test, e.Seconds, _keptWall + _time.GetElapsedTime(_started), ct);
+                else await Kept.NotPassedAsync(tier.Name, e.Test);
             }
             // A failure that a retry may yet label a flake is told now: the point is to know at once.
             if (e.Outcome == DriverOutcome.Fail) await notifier.PublishAsync(Event("fail", test, e), ct);
@@ -460,7 +496,8 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
     }
 
     // The results as JUnit, a testcase per test named by its id; a flake passes, its first failure kept in its output.
-    private static void WriteJunit(string path, string tier, IEnumerable<Result> results, List<string> flakes)
+    private static void WriteJunit(string path, string tier, IEnumerable<Result> results, List<string> flakes,
+        Dictionary<string, KeptResult> kept)
     {
         static string X(string? text) => Builtin.ToolProcess.Plain(text ?? "");
         var cases = results.OrderBy(r => r.Event.Test, StringComparer.Ordinal).Select(r =>
@@ -473,6 +510,8 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
             else if (r.Event.Outcome == DriverOutcome.Skip)
                 element.Add(new XElement("skipped"));
             if (flakes.Contains(r.Event.Test)) element.Add(new XElement("system-out", X($"flaky: failed, then passed alone ({r.Event.Message})")));
+            if (kept.TryGetValue(r.Event.Test, out var k))
+                element.Add(new XElement("system-out", X($"kept: passed in run {k.Run}, which was cut short; not run again")));
             return element;
         }).ToArray();
         new XDocument(new XElement("testsuites", new XElement("testsuite", new XAttribute("name", tier), new XAttribute("tests", cases.Length), cases)))

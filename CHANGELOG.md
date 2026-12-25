@@ -23,6 +23,13 @@
 - **Slots from tman when it is there.** Inside a tman run the slots fit what that run holds; on its own beside tman,
   testwalk takes one hold sized to the free room (`tman hold --wait --pid`), runs its batches under it, widens or
   narrows it between waves and releases it at the end. Without tman (or with `TESTWALK_TMAN=off`), nothing changes.
+- **A run that was cut short is gone on from with `--resume`** (or `TESTWALK_RESUME=1`). Each test of a driver tier that
+  passes is noted on disk within seconds, so a run that is stopped or killed, or whose host goes down, leaves what it had
+  proved. A next run of the same inputs (the tree with its uncommitted changes, the checkout, the host, the tools, the
+  tiers and selection) runs only the rest, says so in its result and names each such test in its report. Failed, skipped
+  and flaky tests run again; a run that came to its end leaves nothing; tiers judged by their requests (`route-p95`,
+  `per-call`, `query-cost`) run whole; the time already spent counts in the tier's budget. `--no-history` notes nothing.
+- **The kept results are a statewalk model** (`models/kept.kdl`), driven through the real notes by `models/KeptDriver`.
 - **A failed VSTest assertion keeps its Expected and Actual lines.** The `dotnet` driver ended a failure at the first
   line that was not indented, and VSTest indents only the first line of a message, so the event and the report held
   `Assert.Equal() Failure` and nothing of what differed. (#3)

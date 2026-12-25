@@ -9,6 +9,9 @@ public sealed class RunFlags
 
     public bool History { get; private set; } = true;
 
+    /// <summary>Go on from a run of the same inputs that was cut short (<c>--resume</c>, or <c>TESTWALK_RESUME=1</c>).</summary>
+    public bool Resume { get; private set; }
+
     public string? Base { get; private set; }
 
     /// <summary>How many batches run at once (<c>--slots 4</c>), over each tier's own.</summary>
@@ -44,6 +47,7 @@ public sealed class RunFlags
             case "--fail-fast": FailFast = true; return null;
             case "--no-schedule": Schedule = false; return null;
             case "--no-history": History = false; return null;
+            case "--resume": Resume = true; return null;
             case "--base":
                 Base = Value(ref i);
                 return Base is null ? "--base needs a git ref" : null;

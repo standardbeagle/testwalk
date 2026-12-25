@@ -126,6 +126,8 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
                 interrupted = new CheckResult.Unreadable("the run was stopped (SIGINT or SIGTERM) before it finished; what it started is torn down");
+                // Before the teardown, which whoever stopped the run may not wait for.
+                await SettleKeptAsync(request);
             }
             if (interrupted is null && request.CallerReports is { } caller) CopyReports(tiers, runDirectory, caller);
             // Before the teardown deletes the run's directory, which holds the tiers' reports.
@@ -173,7 +175,27 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
             request.Plan.Budget is { } budget ? $"budget {budget}" : null, Word(result)]));
         if (request.CallerReports is { } reports) WriteSummary(reports, run, request, builds, setup, tiers, wall, result, warnings);
         _checks.RunEnded(result, interrupted is not null);
+        // A verdict on the change is the run's end; a run that was stopped, or that the host kept from one, is gone on from.
+        if (request.Options.Kept is { } kept)
+        {
+            if (interrupted is null && result is CheckResult.Pass or CheckResult.Fail or CheckResult.Vacuous) await kept.EndedAsync();
+            else await SettleKeptAsync(request);
+        }
         return result;
+    }
+
+    private async Task SettleKeptAsync(TestRunRequest request)
+    {
+        if (request.Options.Kept is not { } kept) return;
+        using var bound = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        try
+        {
+            await kept.SettleAsync(bound.Token);
+        }
+        catch (Exception e) when (e is OperationCanceledException or IOException)
+        {
+            await lines.WriteLineAsync($"testwalk: the last tests that passed were not kept: {e.Message}");
+        }
     }
 
     /// <summary>The result line's counts: every tier's tests, and the sum.</summary>
@@ -280,14 +302,14 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
                     }
                 }
 
-                var verdict = await RunTierAsync(tier, request, run, runDirectory, processes, values, ct);
+                var verdict = await RunTierAsync(tier, request, run, runDirectory, processes, values, request.Options.Kept, ct);
                 // A time the host's load can stretch is judged on a second measure before it fails the tier.
                 if (verdict.FailsOnTimeAlone && server?.Process.HasExited != true)
                 {
                     await lines.WriteLineAsync(Line([TierLine(verdict), "re-measuring"]));
                     // Kept apart, not deleted: the credentials scan reads the first measure's reports too.
                     Directory.Move(Path.Combine(runDirectory, tier.Name), Path.Combine(runDirectory, tier.Name + FirstMeasureSuffix));
-                    verdict = TierJudge.AfterRemeasure(verdict, await RunTierAsync(tier, request, run, runDirectory, processes, values, ct));
+                    verdict = TierJudge.AfterRemeasure(verdict, await RunTierAsync(tier, request, run, runDirectory, processes, values, null, ct));
                 }
                 tiers.Add(verdict);
                 _checks.TierEnded(verdict);
@@ -324,7 +346,7 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
     }
 
     private async Task<TierVerdict> RunTierAsync(TestTier tier, TestRunRequest request, string run, string runDirectory,
-        LedgeredProcesses processes, RunValues values, CancellationToken ct)
+        LedgeredProcesses processes, RunValues values, Scheduling.KeptResults? kept, CancellationToken ct)
     {
         var tierDirectory = Path.Combine(runDirectory, tier.Name);
         var reports = Path.Combine(tierDirectory, "reports");
@@ -359,6 +381,8 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
                     "fix the build; the tier does not run on a tree that does not build")]));
             }
             ImmutableArray<string> flakes = [];
+            var keptHere = 0;
+            var keptWall = TimeSpan.Zero;
             if (tier.Driver is { } driver)
             {
                 selection = request.Selection.IsEmpty ? TierSelection.None : TierSelection.Selected;
@@ -368,9 +392,14 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
                 // A batch's silence and the drain's window are real time, never the runner's (a test's fake clock).
                 var driven = await new Drivers.DriverTier(tier, resolved, request.Options, request.Notifier, lines, run, null,
                         request.Tman, request.Environment)
+                    {
+                        // A tier judged by the requests its tests made needs every test's requests, which are not kept.
+                        Kept = tier.RouteP95 is null && tier.PerCall is null && !tier.QueryCost ? kept : null,
+                    }
                     .RunAsync(processes, driverArgv, variables, request.Repo, reports, request.Selection, _history, ct);
                 output = driven.Output;
                 flakes = driven.Flakes;
+                (keptHere, keptWall) = (driven.Kept, driven.KeptWall);
                 _seen.AddRange(driven.Seen);
                 // The infrastructure ended it and no test failed: no verdict on the change, never a pass.
                 if (driven.Infrastructure is { } why && output.ExitCode == 0)
@@ -389,7 +418,7 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
             }
             else
                 output = await processes.RunAsync($"tier '{tier.Name}'", argv, variables, ct);
-            var wall = time.GetElapsedTime(started);
+            var wall = time.GetElapsedTime(started) + keptWall;
             var load = HostLoad.Over(stalled, pressure.SomeTotal(), wall);
             ImmutableArray<TestCaseResult> cases = [];
             try
@@ -405,6 +434,12 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
             var bundle = tier.Bundle is { } limit && output.ExitCode == 0 ? BundleSize.Measure(request.Repo, limit) : null;
             var judged = TierJudge.Judge(tier, selection, output, cases, routes, bundle, wall, load);
             if (tier.Driver is null && tier.Models.IsEmpty) await ObserveAsync(tier, cases, request, ct);
+            if (keptHere > 0)
+                judged = judged with
+                {
+                    Disclosed = [.. judged.Disclosed, new Finding(tier.Name, $"{keptHere} of its tests passed in a run of the same inputs that was cut short, and were not run again",
+                        "run without --resume to run every test")],
+                };
             return flakes.IsEmpty ? judged : judged with
             {
                 Disclosed = [.. judged.Disclosed, .. flakes.Select(f => new Finding(tier.Name, $"{f} is flaky: it failed, then passed run alone",

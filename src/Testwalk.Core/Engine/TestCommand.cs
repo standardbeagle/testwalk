@@ -16,7 +16,7 @@ public static class TestCommand
 
     public const string Usage =
         "usage: testwalk [--tier <name>,...] [options] [--select <item>...]\n" +
-        "         options: --fail-fast  --no-schedule  --no-history  --base <ref>  --batch-target <duration>  --slots <n>  --events stdout|none\n" +
+        "         options: --fail-fast  --no-schedule  --no-history  --resume  --base <ref>  --batch-target <duration>  --slots <n>  --events stdout|none\n" +
         "                  --notify beagleterm[=<to>]  --notify-command <shell command>\n" +
         "       testwalk fast [--staged] [--all] [--base <ref>] [--tier <name>,...] [options]   (the checks a change reaches)\n" +
         "       testwalk hook install|uninstall   (a git pre-commit hook running `testwalk fast --staged`)\n" +
@@ -230,6 +230,11 @@ public static class TestCommand
             HistoryPath = flags.History ? Scheduling.TestHistory.FileFor(Scheduling.TestHistory.DirectoryUnder(home), key) : null,
         };
         var notifier = Notify.Notifiers.For(flags, plan, environment, workingDirectory, stdout, stderr);
+        await using var kept = flags.History && !fast && tiers.Any(t => t.Driver is not null)
+            ? await OpenKeptAsync(home, workingDirectory, tierNames is null ? [] : tiers.Select(t => t.Name), selection,
+                flags.Resume || environment("TESTWALK_RESUME") == "1", environment, stderr, ct)
+            : null;
+        options = options with { Kept = kept };
         var result = await new TestRunner(time, stderr, pressure).RunAsync(
             new TestRunRequest(plan, tiers, selection, workingDirectory, ledgers, reports, held, services, BrowsersPath: BrowserStore.StoreUnder(home))
             {
@@ -241,6 +246,36 @@ public static class TestCommand
             }, ct);
         await stdout.WriteLineAsync(CheckCli.Render(Noun, result));
         return CheckExitCodes.For(result);
+    }
+
+    // The notes of this run's inputs, or null where nothing can be kept, which is a line and never a reason to fail the run.
+    private static async Task<Scheduling.KeptResults?> OpenKeptAsync(string home, string repo, IEnumerable<string> tiers, ImmutableArray<string> selection,
+        bool resume, Func<string, string?> environment, TextWriter stderr, CancellationToken ct)
+    {
+        var tree = await Scheduling.RunInputs.TreeAsync(repo, ct);
+        if (tree is null)
+        {
+            if (resume) await stderr.WriteLineAsync("testwalk: nothing to go on from: what is in this tree cannot be told (no git, a changed submodule, an open merge, or too much changed)");
+            return null;
+        }
+        var directory = Scheduling.KeptResults.DirectoryUnder(home);
+        try
+        {
+            Scheduling.KeptResults.Prune(directory, TimeProvider.System.GetUtcNow());
+            var key = Scheduling.RunInputs.Key(tree, repo, tiers, selection, environment);
+            var kept = Scheduling.KeptResults.Open(Path.Combine(directory, key + ".jsonl"), Ulid.NewUlid().ToString().ToLowerInvariant(), resume, tree,
+                token => Scheduling.RunInputs.TreeAsync(repo, token));
+            if (resume)
+                await stderr.WriteLineAsync(kept is null ? "testwalk: another run of the same inputs is going on; this one runs everything"
+                    : kept.Kept.IsEmpty ? "testwalk: no run of the same inputs was cut short; this one runs everything"
+                    : $"testwalk: going on from a run that was cut short: {kept.Kept.Length} tests had passed");
+            return kept;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            await stderr.WriteLineAsync($"testwalk: passed tests are not kept for a next run: {e.Message}");
+            return null;
+        }
     }
 
     /// <summary>Reaps every dead run's ledger, a line each; false when a ledger could not be read or something survived.</summary>

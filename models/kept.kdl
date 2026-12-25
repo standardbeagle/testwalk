@@ -1,0 +1,149 @@
+// The notes a run keeps of the tests that passed, as src/Testwalk.Core/Scheduling/KeptResults.cs keeps them: one test, a
+// run A that proves it and may be cut short, and a run B that comes later or beside it, with --resume.
+//   statewalk check kept.kdl
+// Each rule is needed: KeptModelTests takes one away at a time, and the check must then fail.
+// Not seen by the product, so not here as a move: a change to the tree that is undone again between a test's pass and its
+// line (changeBack asks for no waiting pass).
+// The driver (KeptDriver/) drives the real KeptResults on a real file.
+model "kept"
+
+actor "runner" role="system"
+actor "host" role="host"
+
+machine "Notes" {
+    state "Empty" initial=#true terminal=#true observe="the file names no proved test"
+    state "Some" terminal=#true observe="the file names the test, not struck out"
+    instance "notes"
+}
+
+machine "Tree" {
+    state "Same" initial=#true terminal=#true observe="as when A began"
+    state "Changed" terminal=#true observe="edited since"
+    instance "tree"
+
+    action "change" environment=#true {
+        move from="Same" to="Changed"
+        requires "(a is RunsA or a is CutA) and b is WaitsB"
+        roles "host"
+    }
+    action "changeBack" environment=#true {
+        move from="Changed" to="Same"
+        requires "b is WaitsB and not (test is Waiting)"
+        roles "host"
+    }
+}
+
+machine "RanOn" {
+    state "Nothing" initial=#true terminal=#true observe="A has not run the test"
+    state "ItsTree" terminal=#true observe="it passed on the tree A began with"
+    state "OtherTree" terminal=#true observe="it passed on another"
+    instance "ranOn"
+}
+
+machine "Test" {
+    state "NotRun" initial=#true terminal=#true observe="no result"
+    state "Waiting" terminal=#true observe="passed; no line yet"
+    state "Written" terminal=#true observe="passed; its line is on disk"
+    state "Dropped" terminal=#true observe="passed; the tree had changed, so it has no line"
+    state "Refuted" terminal=#true observe="reported again, and not as passed"
+    instance "test"
+
+    action "pass" {
+        move from="NotRun" to="Waiting" {
+            effect machine="RanOn" from="Nothing" to="ItsTree"
+        }
+        requires "a is RunsA and tree is Same"
+        roles "system"
+    }
+    action "passOnOther" {
+        move from="NotRun" to="Waiting" {
+            effect machine="RanOn" from="Nothing" to="OtherTree"
+        }
+        requires "a is RunsA and tree is Changed"
+        roles "system"
+    }
+    action "settle" {
+        move from="Waiting" to="Written" {
+            effect machine="Notes" from="Empty" to="Some"
+        }
+        requires "a is RunsA and tree is Same"
+        roles "system"
+    }
+    action "settleOnOther" {
+        move from="Waiting" to="Dropped"
+        requires "a is RunsA and tree is Changed"
+        roles "system"
+    }
+    action "refute" {
+        move from="Waiting" to="Refuted"
+        move from="Written" to="Refuted" {
+            effect machine="Notes" from="Some" to="Empty"
+        }
+        requires "a is RunsA"
+        roles "system"
+    }
+}
+
+machine "RunA" {
+    state "WaitsA" initial=#true observe="not started"
+    state "RunsA" observe="runs, and has the notes"
+    state "CutA" terminal=#true observe="killed: nobody tidied up"
+    state "DoneA" terminal=#true observe="came to its end"
+    instance "a"
+
+    action "startA" {
+        move from="WaitsA" to="RunsA"
+        roles "system"
+    }
+    action "cutA" environment=#true {
+        move from="RunsA" to="CutA"
+        roles "host"
+    }
+    action "endA" {
+        move from="RunsA" to="DoneA" {
+            effect machine="Notes" from="Some" to="Empty"
+        }
+        roles "system"
+    }
+}
+
+machine "RunB" {
+    state "WaitsB" initial=#true terminal=#true observe="not started"
+    state "UsesB" observe="has the notes and does not run the test again"
+    state "FreshB" observe="has the notes, and they name nothing"
+    state "AloneB" terminal=#true observe="runs everything: the notes are another run's, or for another tree"
+    state "DoneB" terminal=#true observe="came to its end with the notes"
+    instance "b"
+
+    action "takeSome" {
+        move from="WaitsB" to="UsesB"
+        requires "(a is CutA or a is DoneA) and tree is Same and notes is Some"
+        roles "system"
+    }
+    action "takeEmpty" {
+        move from="WaitsB" to="FreshB"
+        requires "(a is CutA or a is DoneA) and tree is Same and notes is Empty"
+        roles "system"
+    }
+    action "beside" {
+        move from="WaitsB" to="AloneB"
+        requires "a is RunsA or (tree is Changed and not (a is WaitsA))"
+        roles "system"
+    }
+    action "endB" {
+        move from="UsesB" to="DoneB" {
+            effect machine="Notes" from="Some" to="Empty"
+        }
+        move from="FreshB" to="DoneB"
+        roles "system"
+    }
+}
+
+// A test is left out only when it was run, passed, and passed on this tree.
+invariant "used-only-when-proved" "b is UsesB => (test is Written and ranOn is ItsTree)"
+// Notes are never used for a tree they were not made on (the tree does not change once B began).
+invariant "never-for-another-tree" "b is UsesB => tree is Same"
+// Two runs never have the notes at once.
+invariant "one-has-the-notes" "not (a is RunsA and (b is UsesB or b is FreshB))"
+// A run that is cut short leaves what it had written, until a run that had the notes came to its end.
+invariant "a-cut-run-leaves-its-notes" "(a is CutA and test is Written and not (b is DoneB)) => notes is Some"
