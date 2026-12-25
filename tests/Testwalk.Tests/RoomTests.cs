@@ -112,7 +112,7 @@ public sealed class RoomRunTests
     // Every test notes that it began and that it ended. w0 and w1 wait while the file `hold` is there; r0 is reported twice,
     // passes the first time, waits in between, and fails the second time.
     private const string Driver = """
-        import json, os, sys, time
+        import json, os, subprocess, sys, time
         def send(o):
             sys.stdout.write(json.dumps(o) + "\n"); sys.stdout.flush()
         def note(w):
@@ -130,6 +130,8 @@ public sealed class RoomRunTests
                 assert os.environ["TMAN_ROOM_FILE"] == ""
                 for i in req["ids"]:
                     if i[0] == "r": send({"id": rid, "op": "event", "test": i, "outcome": "pass", "seconds": 1})
+                    if i[0] == "w" and os.path.exists("child"):
+                        note("child " + str(subprocess.Popen(["sleep", "120"], start_new_session=True, env={}, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).pid))
                     note("begin " + i)
                     while i[0] in "wr" and os.path.exists("hold"): time.sleep(0.02)
                     note("end " + i)
@@ -196,6 +198,33 @@ public sealed class RoomRunTests
         // Each test ended once; only the ones stopped in the middle began twice.
         Assert.Equal(["a0", "b0", "c0", "d0", "w0", "w1"], Log(ground, "end").Order(StringComparer.Ordinal));
         Assert.Equal(parallel ? ["w0", "w1"] : ["w0"], Log(ground, "begin").GroupBy(i => i).Where(g => g.Count() == 2).Select(g => g.Key).Order(StringComparer.Ordinal));
+        Assert.Equal(6, TestRun.TestsRun(TestReport.Junit, ground.Caller));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task What_a_stopped_test_started_in_a_session_of_its_own_gives_its_room_back_too(bool parallel)
+    {
+        using var ground = Ground(parallel);
+        ground.Write("child", "");
+        var run = ground.Run("--slots", "2");
+        await Until(run, () => Log(ground, "begin").Contains("w0") && (!parallel || Log(ground, "begin").Contains("w1")));
+        var children = Log(ground, "child").Select(int.Parse).ToArray();
+        Assert.Equal(parallel ? 2 : 1, children.Length);
+        Assert.All(children, pid => Assert.False(Testwalk.Runs.ProcFs.Stat(pid)!.HasEnded));
+
+        Say(ground, new { cores = 0, now = true });
+        await Until(run, () => AllDead(ground));
+        await Task.Delay(300);
+        Assert.All(children, pid => Assert.True(Testwalk.Runs.ProcFs.Stat(pid) is not { HasEnded: false }, $"{pid} still runs"));
+        Assert.False(run.IsCompleted);
+        File.Delete(Path.Combine(ground.Repo, "child"));
+        File.Delete(Path.Combine(ground.Repo, "hold"));
+        File.Delete(ground.Room!);
+        var output = await run;
+
+        Assert.True(output.Exit == 0, output.ToString());
         Assert.Equal(6, TestRun.TestsRun(TestReport.Junit, ground.Caller));
     }
 

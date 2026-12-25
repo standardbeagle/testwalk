@@ -42,6 +42,8 @@
   piece stopped in the middle runs again, and none of it counts as a void. For driver tiers.
   0 cores or 0 MB is no room; anything above is at least one slot. The time without room, or frozen, is not the tier's; a tier
   that had less room than it could use is only warned about its budget, and not measured again.
+- **A piece stopped in the middle takes with it all that its tests started**, a process in a session of its own too (a server a
+  test runs with `setsid`). Before, only its process group ended, and the rest held its memory until the run's end.
 - **`batch-stall` counts only time the run really had**: a run that was frozen, or whose machine slept, is not taken for
   silent when it goes on.
 - **The kept results are a statewalk model** (`models/kept.kdl`), driven through the real notes by `models/KeptDriver`.

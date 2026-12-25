@@ -298,6 +298,35 @@ public static class LedgerTeardown
             ProcFs.Signal(-process.Pid, ProcFs.SigKill);
     }
 
+    /// <summary>
+    /// SIGKILL to <paramref name="process"/>, its group and every process below it, those that made a session of
+    /// their own among them: what a stopped piece of work started holds its memory for as long as it lives, whatever
+    /// group it is in. They are stopped (SIGSTOP) until a listing finds no new one, and only then killed: a child
+    /// forked after a listing would otherwise lose its parent, and with it the only sign of whose it was. One whose
+    /// parent had exited before is not below the process any more: the run's teardown finds that one by its mark.
+    /// </summary>
+    public static void KillTree(LedgerProcess process)
+    {
+        var below = new Dictionary<int, ProcStat>();
+        if (ProcFs.Stat(process.Pid) is { } now && now.StartTime == process.StartTime)
+        {
+            ProcFs.Signal(process.Pid, ProcFs.SigStop);
+            while (true)
+            {
+                var found = ProcFs.Descendants(process.Pid, bornSince: process.Pid).Where(s => !s.HasEnded && !below.ContainsKey(s.Pid)).ToList();
+                if (found.Count == 0) break;
+                foreach (var stat in found)
+                {
+                    ProcFs.Signal(stat.Pid, ProcFs.SigStop);
+                    below[stat.Pid] = stat;
+                }
+            }
+        }
+        foreach (var stat in below.Values)
+            if (ProcFs.Stat(stat.Pid)?.StartTime == stat.StartTime) ProcFs.Signal(stat.Pid, ProcFs.SigKill);
+        KillGroup(process, ownRun: true);
+    }
+
     /// <summary>Whether the runner that wrote <paramref name="record"/> is still the process it names.</summary>
     public static bool RunnerAlive(LedgerRecord record) =>
         ProcFs.Stat(record.Runner.Pid) is { } stat && stat.StartTime == record.Runner.StartTime && !stat.HasEnded;
