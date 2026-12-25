@@ -312,7 +312,7 @@ public sealed class GoSeamsTests : IDisposable
         }
         var tagged = await Go("test", "-race", "-count=1", "-v", "-tags", "statewalk", "./internal/seams");
         Assert.True(tagged.Exit == 0, tagged.Output);
-        Assert.Equal(2, tagged.Output.Split("--- PASS").Length - 1);
+        Assert.Equal(3, tagged.Output.Split("--- PASS").Length - 1);
         var normal = await Go("test", "-count=1", "-v", "./internal/seams");
         Assert.True(normal.Exit == 0, normal.Output);
         Assert.Contains("--- PASS: TestNoPausePointIsInANormalBuild", normal.Output);
@@ -332,8 +332,26 @@ public sealed class GoSeamsTests : IDisposable
             "package unused\n\nimport \"example.com/shop/internal/seams\"\n\nfunc F() {\n" + Guarded.Replace("pay", "ship") + "}\n");
         var unlinked = await Go("test", "-count=1", "./internal/seams");
         Assert.True(unlinked.Exit != 0, unlinked.Output);
-        Assert.Contains("point \"shop.ship.read\" is in no program", unlinked.Output);
+        Assert.Contains("\"shop.ship.read\" is in no program", unlinked.Output);
         Assert.DoesNotContain("build: holds", unlinked.Output);
+    }
+
+    [Fact]
+    public async Task A_point_named_by_a_variable_and_one_in_another_system_s_file_are_told_apart()
+    {
+        Program("\tpoint := \"shop.pay.read\"\n\tseams.At(point)\n");
+        var hidden = await Go("test", "-count=1", "./internal/seams");
+        Assert.True(hidden.Exit != 0, hidden.Output);
+        Assert.Contains("write the point's name as a literal", hidden.Output);
+        Assert.Contains("build: holds \"example.com/shop/internal/seams.\"", hidden.Output);
+
+        Program(Guarded);
+        // Compiled on no system the tests run on, and a call that is only a comment: neither is a point of this build.
+        File.WriteAllText(Path.Combine(_repo.FullName, "other_plan9.go"),
+            "package main\n\nimport \"example.com/shop/internal/seams\"\n\nfunc other() {\n" + Guarded.Replace("pay", "plan9") + "}\n");
+        File.WriteAllText(Path.Combine(_repo.FullName, "old.go"), "package main\n\n// seams.At(\"shop.old.read\")\n");
+        var (exit, output) = await Go("test", "-count=1", "./internal/seams");
+        Assert.True(exit == 0, output);
     }
 
     [Fact]

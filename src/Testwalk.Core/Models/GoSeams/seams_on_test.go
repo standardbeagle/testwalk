@@ -40,7 +40,30 @@ func TestAnArmedPointParksAndAnUnarmedOneDoesNot(t *testing.T) {
 	}
 }
 
-func TestResetReleasesWhatIsParkedAndForgetsIt(t *testing.T) {
+func TestResetForgetsAnArrivalNobodySettled(t *testing.T) {
+	defer Reset()
+	Arm("test.unseen", 1)
+	old := step(func() { At("test.unseen") })
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(time.Millisecond) {
+		mu.Lock()
+		parked := len(pending)
+		mu.Unlock()
+		if parked == 1 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the step never parked")
+		}
+	}
+
+	Reset()
+	<-old
+	if ended := Settle(step(func() {}), 10*time.Second); !ended.Ended {
+		t.Fatalf("the last scenario's arrival came back: %+v", ended)
+	}
+}
+
+func TestResetReleasesWhatIsParkedAndDisarms(t *testing.T) {
 	defer Reset()
 	Arm("test.reset", -1)
 	old := step(func() { At("test.reset") })

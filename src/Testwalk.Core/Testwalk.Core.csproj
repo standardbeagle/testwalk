@@ -16,7 +16,7 @@
     <!-- The adapters as an earlier testwalk wrote them, under their first names: a copy of one stays current. -->
     <EmbeddedResource Include="Engine/Adapters/legacy-dotnet/*" LogicalName="Testwalk.Engine.Adapters/legacy-dotnet/%(Filename)%(Extension)" />
     <EmbeddedResource Include="Engine/Adapters/legacy-ts/*" LogicalName="Testwalk.Engine.Adapters/legacy-ts/%(Filename)%(Extension)" />
-    <!-- The pause points `testwalk init models go --seams` writes into a repository. -->
+    <!-- The Go pause points `testwalk init models` writes into a repository when asked for them. -->
     <EmbeddedResource Include="Models/GoSeams/*" LogicalName="Testwalk.Models.GoSeams/%(Filename)%(Extension)" />
     <!-- The live reporters the JavaScript drivers write beside a run's reports. -->
     <EmbeddedResource Include="Drivers/Builtin/Reporters/*" LogicalName="Testwalk.Drivers.Reporters/%(Filename)%(Extension)" />
