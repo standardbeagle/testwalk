@@ -35,6 +35,9 @@ public sealed record ScheduledTest(DriverTest Test, Bucket Bucket, double FailCh
     /// <summary>P(fail) per second of runtime: the order within a bucket, highest first (the rest's is by seconds).</summary>
     public double Score => FailChance / Math.Max(Seconds, MinSeconds);
 
+    /// <summary>Whether the history has timed the test: one it has not is counted as long when batches are cut.</summary>
+    public bool Known { get; init; } = true;
+
     public const double MinSeconds = 0.01;
 }
 
@@ -89,7 +92,7 @@ public static class Scheduler
     public static ScheduledTest Place(string tier, DriverTest test, TestRecord? record, ScheduleContext context)
     {
         if (record is null || record.Recent.Length == 0)
-            return new(test, Bucket.Unknown, UnknownChance, UnknownSeconds);
+            return new(test, Bucket.Unknown, UnknownChance, UnknownSeconds) { Known = false };
         var chance = FailChance(record.Recent);
         var seconds = Math.Max(record.MeanSeconds, ScheduledTest.MinSeconds);
         var file = test.File ?? record.File;

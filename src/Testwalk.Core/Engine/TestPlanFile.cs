@@ -69,7 +69,7 @@ public static partial class TestPlanFile
     private static readonly string[] TopLevel = ["budget", "setup-budget", "tolerance", "build", "postgres", "keycloak", "serve", "tier", ModuleMap.NodeName, "fail-fast", "notify", "notify-command"];
     private static readonly string[] TierNodes =
         ["run", "select", "select-join", "reports", "floor", "budget", "needs", "named-only", "route-p95", "per-call", "tolerance", "bundle", "playwright", "query-cost",
-         "driver", "driver-command", "flake-retries", "statewalk", "kw", "tlc", "watch", "fast", "env", "build"];
+         "driver", "driver-command", "flake-retries", "batch-target", "batch-stall", "slots", "statewalk", "kw", "tlc", "watch", "fast", "env", "build"];
 
     /// <summary>The services the placeholders in <paramref name="arg"/> name.</summary>
     public static IEnumerable<TestService> ServicesNamedBy(string arg) =>
@@ -325,7 +325,7 @@ public static partial class TestPlanFile
         var once = new Once();
         KdlNode? run = null, select = null, selectJoin = null, reports = null, floor = null, budget = null, needs = null,
             namedOnly = null, routeP95 = null, perCall = null, tolerance = null, bundle = null, playwright = null, queryCost = null,
-            driverNode = null, driverCommand = null, flakeRetries = null, watch = null, fast = null;
+            driverNode = null, driverCommand = null, flakeRetries = null, batchTarget = null, batchStall = null, slotsNode = null, watch = null, fast = null;
         var models = ImmutableArray.CreateBuilder<Models.ModelCheck>();
         var tierEnv = ImmutableArray.CreateBuilder<KeyValuePair<string, string>>();
         var tierBuilds = ImmutableArray.CreateBuilder<PlanCommand>();
@@ -411,6 +411,9 @@ public static partial class TestPlanFile
                 case "driver": driverNode = child; break;
                 case "driver-command": driverCommand = child; break;
                 case "flake-retries": flakeRetries = child; break;
+                case "batch-target": batchTarget = child; break;
+                case "batch-stall": batchStall = child; break;
+                case "slots": slotsNode = child; break;
                 case "watch": watch = child; break;
                 case "fast": fast = child; break;
                 default: throw Unknown(child, $"tier '{name}'", TierNodes);
@@ -434,12 +437,12 @@ public static partial class TestPlanFile
 
         if (models.Count > 0)
         {
-            foreach (var other in new[] { run, select, driverNode, driverCommand, flakeRetries }.OfType<KdlNode>())
+            foreach (var other in new[] { run, select, driverNode, driverCommand, flakeRetries, batchTarget, batchStall }.OfType<KdlNode>())
                 throw new TestPlanRefusedException(other.Line, $"tier '{name}' runs model checks, which run and judge its models: it takes no `{other.Name}`");
             if (reports is not null && StringOf(reports) != "junit")
                 throw new TestPlanRefusedException(reports.Line, $"tier '{name}' runs model checks, whose results testwalk writes as junit: leave `reports` out or say junit");
             foreach (var check in models)
-                foreach (var arg in check.Args) CheckPlaceholders(arg, check.Line, declared, tierNeeds, name, inSelect: false);
+                foreach (var arg in check.Args) CheckPlaceholders(arg, check.Line, declared, tierNeeds, name, inSelect: false, batch: true);
         }
         Drivers.TierDriver? tierDriver = null;
         if (driverNode is not null && driverCommand is not null)
@@ -460,10 +463,33 @@ public static partial class TestPlanFile
             if (select is not null) throw new TestPlanRefusedException(select.Line, $"tier '{name}' has a driver, which selects its own tests: it takes no `select`");
             if (reports is not null && StringOf(reports) != "junit")
                 throw new TestPlanRefusedException(reports.Line, $"tier '{name}' has a driver, whose results testwalk writes as junit: leave `reports` out or say junit");
-            foreach (var arg in tierDriver.Args) CheckPlaceholders(arg, tierDriver.Line, declared, tierNeeds, name, inSelect: false);
+            foreach (var arg in tierDriver.Args) CheckPlaceholders(arg, tierDriver.Line, declared, tierNeeds, name, inSelect: false, batch: true);
         }
         else if (flakeRetries is not null)
             throw new TestPlanRefusedException(flakeRetries.Line, "flake-retries retries a driver's failed tests alone; this tier has no driver");
+        else if (new[] { batchTarget, batchStall, models.Count > 0 ? null : slotsNode }.OfType<KdlNode>().FirstOrDefault() is { } batching)
+            throw new TestPlanRefusedException(batching.Line, $"{batching.Name} shapes the batches a driver runs; this tier has no driver");
+        TimeSpan? stallAfter = null;
+        if (batchStall is not null)
+        {
+            var span = DurationOf(batchStall).Value;
+            if (span <= TimeSpan.Zero) throw new TestPlanRefusedException(batchStall.Line, "batch-stall takes a duration above zero (`batch-stall \"10m\"`)");
+            stallAfter = span;
+        }
+        int? slotCount = null;
+        if (slotsNode is not null)
+        {
+            if (slotsNode.Children.Count != 0 || slotsNode.Args is not [long n] || n < 1 || n > Batching.SlotCount.Max)
+                throw new TestPlanRefusedException(slotsNode.Line, $"slots takes one whole number from 1 to {Batching.SlotCount.Max} (`slots 4`)");
+            slotCount = (int)n;
+        }
+        TimeSpan? target = null;
+        if (batchTarget is not null)
+        {
+            var span = DurationOf(batchTarget).Value;
+            if (span <= TimeSpan.Zero) throw new TestPlanRefusedException(batchTarget.Line, "batch-target takes a duration above zero (`batch-target \"20s\"`)");
+            target = span;
+        }
         var retries = 1;
         if (flakeRetries is not null)
         {
@@ -526,7 +552,7 @@ public static partial class TestPlanFile
         }
         var playwrightDirectory = playwright is null ? null : InsideRepository(StringOf(playwright), "playwright", playwright.Line);
 
-        foreach (var (_, value) in tierEnv) CheckPlaceholders(value, node.Line, declared, tierNeeds, name, inSelect: false, inEnv: true);
+        foreach (var (_, value) in tierEnv) CheckPlaceholders(value, node.Line, declared, tierNeeds, name, inSelect: false, inEnv: true, batch: tierDriver is not null || models.Count > 0);
         foreach (var build in tierBuilds)
             foreach (var arg in build.Argv) CheckPlaceholders(arg, build.Line, declared, tierNeeds, name, inSelect: false);
         var watchGlobs = ImmutableArray.CreateBuilder<PathGlob>();
@@ -547,6 +573,9 @@ public static partial class TestPlanFile
         {
             Driver = tierDriver,
             FlakeRetries = retries,
+            BatchTarget = target,
+            BatchStall = stallAfter,
+            Slots = slotCount,
             Models = models.ToImmutable(),
             Watch = watchGlobs.ToImmutable(),
             Env = tierEnv.ToImmutable(),
@@ -568,11 +597,17 @@ public static partial class TestPlanFile
     /// a secret anywhere but an <c>env</c> value (<paramref name="inEnv"/>).
     /// </summary>
     private static void CheckPlaceholders(string arg, int line, IReadOnlySet<TestService> declared, IReadOnlyCollection<TestService> available,
-        string? tier, bool inSelect, bool inEnv = false)
+        string? tier, bool inSelect, bool inEnv = false, bool batch = false)
     {
         foreach (Match match in Placeholder().Matches(arg))
         {
             var name = match.Groups[1].Value;
+            if (Batching.BatchPlace.Placeholders.Contains(name))
+            {
+                if (!batch)
+                    throw new TestPlanRefusedException(line, $"'{{{name}}}' names a batch, which only a driver tier's driver arguments, a models tier's checks and those tiers' env values have");
+                continue;
+            }
             if (!Placeholders.TryGetValue(name, out var service))
                 throw new TestPlanRefusedException(line,
                     $"'{{{name}}}' is not a placeholder; they are {string.Join(", ", Placeholders.Keys.Select(k => $"{{{k}}}"))}");

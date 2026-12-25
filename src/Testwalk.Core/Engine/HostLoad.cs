@@ -24,6 +24,10 @@ public sealed record HostLoad(double Stall, double Factor)
         return new HostLoad(stall, 1 / (1 - stall));
     }
 
+    /// <summary>The stall between two readings, none when either was unreadable: what a wait inside a measure takes out of it.</summary>
+    public static TimeSpan Stalled(TimeSpan? before, TimeSpan? after) =>
+        before is { } start && after is { } end && end > start ? end - start : TimeSpan.Zero;
+
     /// <summary>The load as the runner's lines print it: <c>load 1.43 (stall 30%)</c>, or <c>load unmeasured</c>.</summary>
     public static string Describe(HostLoad? load) => load is { } l
         ? string.Create(CultureInfo.InvariantCulture, $"load {l.Factor:0.00} (stall {l.Stall:0%})")

@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using System.Globalization;
 using System.Text;
 using System.Xml.Linq;
+using Testwalk.Batching;
 using Testwalk.Engine;
 using Testwalk.Git;
 using Testwalk.Notify;
@@ -19,21 +20,74 @@ public sealed record TierDriver(string? Builtin, ImmutableArray<string> Args, in
     public string Name => Builtin ?? Path.GetFileName(Args[0]);
 }
 
-/// <summary>What a driver tier's run produced: the output a judge reads, and the flakes it labelled.</summary>
-public sealed record DriverTierRun(ProcessOutput Output, ImmutableArray<string> Flakes, ImmutableArray<TestObservation> Seen, int NotRun);
+/// <summary>
+/// What a driver tier's run produced: the output a judge reads, the flakes it labelled, what it saw, how many tests it
+/// did not run, and, when the infrastructure ended it (batches voided until the box drained, tests given up), why: never a
+/// verdict on the change.
+/// </summary>
+public sealed record DriverTierRun(ProcessOutput Output, ImmutableArray<string> Flakes, ImmutableArray<TestObservation> Seen, int NotRun,
+    string? Infrastructure = null)
+{
+    /// <summary>How many of its tests a run of the same inputs had proved before it was cut short; they were not run again.</summary>
+    public int Kept { get; init; }
+
+    /// <summary>How long that run's tier had taken: what its budget counts beside this run's own time.</summary>
+    public TimeSpan KeptWall { get; init; }
+
+    /// <summary>How long it waited to be admitted, had no room to run in, or was frozen: not the tier's own time.</summary>
+    public TimeSpan Waited { get; init; }
+
+    /// <summary>It had fewer slots than it could have used for a while, so its time says nothing about the change.</summary>
+    public bool Squeezed { get; init; }
+
+    /// <summary>The host's CPU stall (<see cref="ICpuPressure"/>) while it waited, which was not the tier's either.</summary>
+    public TimeSpan WaitedStall { get; init; }
+}
 
 /// <summary>
 /// Runs one tier through its driver, failure-first: lists its tests, asks the driver's graph (and the module
-/// map) what the change reaches, orders them (<see cref="Scheduler"/>), and runs them bucket by bucket, so the
-/// likely failures run, and are reported (<see cref="Notifier"/>), first. A test that fails is run once more
-/// alone (the tier's <c>flake-retries</c>, 1 unless it says otherwise): one that passes then is a flake,
-/// labelled and remembered, and does not fail the tier. With fail-fast, the first failure that is not a flake
-/// ends the tier after its batch. Every result is written as one JUnit file in the tier's reports directory,
-/// named by test id, so the tier is judged, counted and handed to the caller as any JUnit tier is.
+/// map) what the change reaches, orders them (<see cref="Scheduler"/>), cuts the order into batches of about the
+/// tier's target duration (<see cref="BatchPlan"/>), and runs them in order, so the likely failures run, and are
+/// reported (<see cref="Notifier"/>), first. A driver that announces <c>parallel</c> runs each batch in a driver
+/// process of its own, several at once (the slots: <see cref="SlotCount"/>), each batch with its own temporary
+/// directory and name (<see cref="BatchPlace"/>); any other driver runs every batch in turn in the one process that
+/// listed them. The lifecycle of each batch (queued, running, done or voided and requeued; the drain) is
+/// <see cref="BatchQueue"/>'s. A test that fails is run once more alone (the tier's <c>flake-retries</c>, 1 unless it
+/// says otherwise), in another slot's process when there is one: one that passes then is a flake, labelled and
+/// remembered, and does not fail the tier. With fail-fast, the first failure that is not a flake stops new batches.
+/// A scheduler that wants room back says so in the <see cref="RoomFile"/>: the run goes on in fewer slots, or waits in none.
+/// Every result is written as one JUnit file in the tier's reports directory, named by test id, so the tier is judged,
+/// counted and handed to the caller as any JUnit tier is.
 /// </summary>
-public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions options, Notifier notifier, TextWriter lines, string run)
+public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions options, Notifier notifier, TextWriter lines, string run,
+    TimeProvider? time = null, ITman? tman = null, Func<string, string?>? environment = null, ICpuPressure? pressure = null)
 {
     public const string ReportFile = "testwalk-driver.xml";
+
+    /// <summary>How long a batch may go without a test's result before it is voided, unless the tier says (<c>batch-stall</c>).</summary>
+    public static readonly TimeSpan DefaultStall = TimeSpan.FromMinutes(10);
+
+    private readonly TimeProvider _time = time ?? TimeProvider.System;
+    private readonly TextWriter _lines = TextWriter.Synchronized(lines);
+    private readonly object _gate = new();
+    private readonly StringBuilder _stderr = new();
+
+    /// <summary>Where each test that passes is noted, and what the tier goes on from; null keeps nothing.</summary>
+    public KeptResults? Kept { get; init; }
+
+    private long _started;
+    private TimeSpan _keptWall;
+    private TimeSpan _waited;
+    private LostTime? _lost;
+    private volatile bool _squeezed;
+
+    private TimeSpan Waited => _waited + (_lost?.Total ?? TimeSpan.Zero);
+    private TimeSpan _waitedStall;
+    private int _saidStopped;
+
+    private string RunId => run;
+
+    private string TierName => tier.Name;
 
     public async Task<DriverTierRun> RunAsync(LedgeredProcesses processes, ImmutableArray<string> argv, IReadOnlyDictionary<string, string> variables,
         string repo, string reports, ImmutableArray<string> selection, TestHistory history, CancellationToken ct)
@@ -42,106 +96,518 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
         var flakes = new List<string>();
         var seen = new List<TestObservation>();
         var log = new StringBuilder();
-        await using var client = new DriverClient(processes.StartDriver($"tier '{tier.Name}' driver", argv, variables), driver.Name);
+        var batchesRoot = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(reports)) ?? reports, "batches");
+        var listing = BatchPlace.Make(batchesRoot, run, tier.Name, "list");
+        DriverClient? lister = null;
+        string? infrastructure = null;
         var notRun = 0;
-        int exit;
+        var kept = new Dictionary<string, KeptResult>(StringComparer.Ordinal);
+        _started = _time.GetTimestamp();
         try
         {
-            var hello = await client.HelloAsync(repo, driver.Builtin is null ? [] : driver.Args, ct);
-            if (!hello.Can("list") || !hello.Can("run"))
-                throw new DriverFaultException($"driver {hello.Driver} does not announce list and run");
-            var listed = await client.ListAsync(ct);
-            // The protocol's ids are unique in a tier: results, history and selection are keyed by them.
-            if (listed.GroupBy(t => t.Id, StringComparer.Ordinal).FirstOrDefault(g => g.Count() > 1) is { } twice)
-                throw new CheckUnreadableException($"tier '{tier.Name}': driver {driver.Name} listed the test id '{twice.Key}' {twice.Count()} times; an id must be unique in its tier");
-            var chosen = Select(listed, selection);
-            var related = new HashSet<string>(await client.GraphAsync(options.ChangedFiles, ct), StringComparer.Ordinal);
-            foreach (var id in ModuleRelated(chosen, options)) related.Add(id);
-            var order = options.Schedule
-                ? Scheduler.Order(tier.Name, chosen, history, new ScheduleContext(options.ChangedFiles.ToHashSet(StringComparer.Ordinal), related))
-                : [.. chosen.Select(t => new ScheduledTest(t, Bucket.Rest, 0, 0))];
-            await lines.WriteLineAsync($"{tier.Name}  driver {hello.Driver} {hello.Version}: {listed.Length} tests listed, {order.Length} to run"
-                + (options.Schedule ? "  " + string.Join(", ", order.GroupBy(o => o.Bucket).Select(g => $"{g.Key.ToString().ToLowerInvariant()} {g.Count()}")) : ""));
-            var byId = order.ToDictionary(o => o.Test.Id, o => o.Test, StringComparer.Ordinal);
-            var stop = false;
-            foreach (var batch in Batches(order))
+            lister = Start(processes, argv, variables, listing, "list");
+            DriverHello hello;
+            Dictionary<string, DriverTest> byId;
+            ImmutableArray<Batch> batches;
+            try
             {
-                if (stop)
+                hello = await lister.HelloAsync(repo, BuiltinArgs(listing), ct);
+                if (!hello.Can("list") || !hello.Can("run"))
+                    throw new DriverFaultException($"driver {hello.Driver} does not announce list and run");
+                var listed = await lister.ListAsync(ct);
+                // The protocol's ids are unique in a tier: results, history and selection are keyed by them.
+                if (listed.GroupBy(t => t.Id, StringComparer.Ordinal).FirstOrDefault(g => g.Count() > 1) is { } twice)
+                    throw new CheckUnreadableException($"tier '{tier.Name}': driver {driver.Name} listed the test id '{twice.Key}' {twice.Count()} times; an id must be unique in its tier");
+                var chosen = Select(listed, selection);
+                var related = new HashSet<string>(await lister.GraphAsync(options.ChangedFiles, ct), StringComparer.Ordinal);
+                foreach (var id in ModuleRelated(chosen, options)) related.Add(id);
+                var order = options.Schedule
+                    ? Scheduler.Order(tier.Name, chosen, history, new ScheduleContext(options.ChangedFiles.ToHashSet(StringComparer.Ordinal), related))
+                    : [.. chosen.Select(t => new ScheduledTest(t, Bucket.Rest, 0, 0))];
+                byId = order.ToDictionary(o => o.Test.Id, o => o.Test, StringComparer.Ordinal);
+                foreach (var k in Kept?.Kept ?? [])
                 {
-                    notRun += batch.Count;
-                    continue;
+                    if (k.Tier != tier.Name || !byId.TryGetValue(k.Test, out var proved)) continue;
+                    kept[k.Test] = k;
+                    results[k.Test] = new Result(proved, new DriverEvent(k.Test, DriverOutcome.Pass, k.Seconds, null, null, []));
                 }
-                var failed = new List<string>();
-                var (_, said) = await client.RunAsync([.. batch.Select(b => b.Test.Id)], reports, async e =>
+                if (kept.Count > 0)
                 {
-                    var test = byId.GetValueOrDefault(e.Test) ?? new DriverTest(e.Test);
-                    results[e.Test] = new Result(test, e);
-                    if (e.Outcome == DriverOutcome.Fail)
-                    {
-                        failed.Add(e.Test);
-                        // A failure that a retry may yet label a flake is told now: the point is to know at once.
-                        await notifier.PublishAsync(Event("fail", test, e), ct);
-                    }
-                }, ct);
-                if (said is { Length: > 0 }) log.AppendLine(said.TrimEnd());
-                // A test asked for and never reported did not pass: the protocol has the driver report it failed.
-                foreach (var missing in batch.Where(b => !results.ContainsKey(b.Test.Id)).Select(b => b.Test).ToArray())
-                {
-                    var e = new DriverEvent(missing.Id, DriverOutcome.Fail, null, $"driver {client.Hello?.Driver ?? driver.Name} never reported this test", null, []);
-                    results[missing.Id] = new Result(missing, e);
-                    await notifier.PublishAsync(Event("fail", missing, e), ct);
+                    _keptWall = TimeSpan.FromSeconds(kept.Values.Max(k => k.Wall));
+                    _squeezed = kept.Values.Any(k => k.Squeezed);
+                    order = [.. order.Where(o => !kept.ContainsKey(o.Test.Id))];
+                    await _lines.WriteLineAsync($"{tier.Name}  {kept.Count} tests passed in a run that was cut short and are not run again; {order.Length} to go");
                 }
-                foreach (var id in failed)
-                {
-                    if (!await RetryAsync(client, byId[id], reports, results, ct)) continue;
-                    flakes.Add(id);
-                    var retried = results[id];
-                    await notifier.PublishAsync(Event("flake", retried.Test, retried.Event), ct);
-                }
-                if (options.FailFast && results.Values.Any(r => r.Event.Outcome == DriverOutcome.Fail && !flakes.Contains(r.Event.Test))) stop = true;
+                batches = BatchPlan.Cut(order, BatchTarget(tier, options));
+                await _lines.WriteLineAsync($"{tier.Name}  driver {hello.Driver} {hello.Version}: {listed.Length} tests listed, {order.Length} to run"
+                    + (options.Schedule ? "  " + string.Join(", ", order.GroupBy(o => o.Bucket).Select(g => $"{g.Key.ToString().ToLowerInvariant()} {g.Count()}")) : ""));
             }
-            await client.ByeAsync(ct);
+            catch (DriverFaultException e)
+            {
+                throw new CheckUnreadableException($"its driver faulted: {e.Message}; its stderr ends: {DriverReplies.Clip(lister.Stderr().Trim())}");
+            }
+
+            var parallel = hello.Can("parallel");
+            var configured = options.Slots ?? tier.Slots;
+            // Tests that share a service (one served app, one database) ran one batch at a time before there were slots, and
+            // may count on it: they do unless the tier says they are independent (`slots N`).
+            var shares = configured is null && !tier.Needs.IsDefaultOrEmpty;
+            var (opening, stalled) = (_time.GetTimestamp(), pressure?.SomeTotal());
+            await using var capacity = parallel && !shares
+                ? await TmanCapacity.OpenAsync(configured, environment ?? Environment.GetEnvironmentVariable, tman,
+                    Environment.ProcessorCount, new Dictionary<string, string> { ["testwalk.run"] = run, ["testwalk.tier"] = tier.Name },
+                    line => _lines.WriteLineAsync($"{tier.Name}  {line}"), _time, ct)
+                : new FixedCapacity(new SlotPlan(1, !parallel ? "the driver runs one batch at a time"
+                    : $"they share {string.Join(", ", tier.Needs.Select(n => n.ToString().ToLowerInvariant()))}; `slots N` runs them side by side"));
+            _waited = _time.GetElapsedTime(opening);
+            using var lost = _lost = new LostTime(_time, pressure);
+            _waitedStall = HostLoad.Stalled(stalled, pressure?.SomeTotal());
+            var slots = capacity.Plan;
+            IBatchRunner runner;
+            if (parallel)
+            {
+                // Each batch gets a driver of its own; the lister has done its part.
+                await lister.ByeAsync(ct);
+                try { await lister.CloseAsync(TimeSpan.FromSeconds(10), ct); }
+                catch (Exception e) when (e is IOException or InvalidOperationException) { }
+                await lister.DisposeAsync();
+                lister = null;
+                runner = new FreshDrivers(this, processes, argv, variables, repo, batchesRoot);
+            }
+            else
+            {
+                var shared = new SharedDriver(this, lister, listing, reports, processes, argv, variables, repo);
+                lister = null;
+                runner = shared;
+            }
+            await _lines.WriteLineAsync($"{tier.Name}  {batches.Length} batch{(batches.Length == 1 ? "" : "es")} of about {BatchTarget(tier, options).TotalSeconds:0.#} s, "
+                + $"{slots.Slots} slot{(slots.Slots == 1 ? "" : "s")} ({slots.Why})");
+
+            var room = RoomFile.Find(environment ?? Environment.GetEnvironmentVariable);
+            room.Read();
+            var allowed = slots.Slots;
+            var queue = new BatchQueue(batches) { Slots = room.Now.Fit(allowed, SlotCost.Driver) };
+            var attempts = new Dictionary<string, int>(StringComparer.Ordinal);
+            var final = new HashSet<string>(StringComparer.Ordinal);
+            var voided = new List<string>();
+            var stall = tier.BatchStall ?? DefaultStall;
+            using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            var running = new Dictionary<Task, (Task<BatchEnd> End, WorkItem Item, int Slot, CancellationTokenSource Yield)>();
+            var asked = room.ChangedAsync(stop.Token);
+            if (queue.Slots < allowed) await SayRoomAsync();
+
+            Task SayRoomAsync() => _lines.WriteLineAsync($"{tier.Name}  ROOM {queue.Slots} of {allowed} slots now"
+                + (queue.Slots == 0 ? $": waiting for room with {queue.QueuedCount} pieces to go" : ""));
+
+            // No room at all: no driver stays up, and the time until there is some is not the tier's.
+            async Task WaitForRoomAsync(Task change)
+            {
+                if (runner is SharedDriver idle) await idle.EndAsync(atOnce: false);
+                var (since, frozen, stall0, lostStall) = (_time.GetTimestamp(), lost.Total, pressure?.SomeTotal(), lost.Stall);
+                await Task.WhenAny(change);
+                var idleFor = _time.GetElapsedTime(since) - (lost.Total - frozen);
+                if (idleFor > TimeSpan.Zero) _waited += idleFor;
+                var idleStall = HostLoad.Stalled(stall0, pressure?.SomeTotal()) - (lost.Stall - lostStall);
+                if (idleStall > TimeSpan.Zero) _waitedStall += idleStall;
+            }
+            try
+            {
+                while (true)
+                {
+                    if (queue.Slots < allowed) _squeezed = true;
+                    for (var slot = 0; slot < queue.Slots; slot++)
+                        if (queue.Take(slot) is { } item)
+                        {
+                            var yield = new CancellationTokenSource();
+                            var task = RunItemAsync(runner, item, slot, byId, results, flakes, stall, yield.Token, stop.Token);
+                            running[task] = (task, item, slot, yield);
+                        }
+                    if (queue.Finished) break;
+                    // Work that no slot takes though there are slots would end as tests nobody ran and nobody missed.
+                    if (running.Count == 0 && queue.Slots > 0) throw new InvalidOperationException($"{queue.QueuedCount} pieces are queued and no slot takes them");
+                    if (running.Count == 0) await WaitForRoomAsync(asked);
+                    var ended = await Task.WhenAny([.. running.Keys, asked]);
+                    if (ended == asked)
+                    {
+                        await asked;
+                        ct.ThrowIfCancellationRequested();
+                        asked = room.ChangedAsync(stop.Token);
+                        queue.Slots = room.Now.Fit(allowed, SlotCost.Driver);
+                        await SayRoomAsync();
+                        if (room.Now.AtOnce)
+                            foreach (var r in running.Values.Where(r => r.Slot >= queue.Slots)) await r.Yield.CancelAsync();
+                        continue;
+                    }
+                    var (ending, work, at, gave) = running[ended];
+                    running.Remove(ended);
+                    var end = await ending;
+                    gave.Dispose();
+                    if (end.Output is { Length: > 0 } said) log.AppendLine(said.TrimEnd());
+                    if (end.Void is { } why)
+                    {
+                        var outcome = queue.Void(at, end.Reported, _time.GetUtcNow());
+                        Unsay(work, end.Reported);
+                        voided.Add($"{work.Name}: {why}");
+                        await _lines.WriteLineAsync($"{tier.Name}  VOID {work.Name} (slot {at + 1}): {why}; "
+                            + $"{outcome.Requeued?.Ids.Length ?? 0} tests requeued"
+                            + (outcome.GivenUp.IsEmpty ? "" : $", {outcome.GivenUp.Length} given up after {VoidLimits.Default.MaxVoidsPerTest} voids")
+                            + (outcome.Drained ? $"; {queue.VoidCount} voids in {VoidLimits.Default.DrainWindow.TotalMinutes:0} min: the box takes no more batches" : ""));
+                        // What failed before the void did fail, and has its retry as in any batch.
+                        foreach (var id in end.Failed) Next(id);
+                        if (options.FailFast && final.Count > 0) queue.Stop();
+                        continue;
+                    }
+                    if (end.Yielded)
+                    {
+                        var again = queue.Yield(at, end.Reported);
+                        Unsay(work, end.Reported);
+                        await _lines.WriteLineAsync($"{tier.Name}  YIELD {work.Name} (slot {at + 1}): its room was asked for; "
+                            + $"{work.Ids.Count(end.Reported.Contains)} of {work.Ids.Length} tests had reported, {again?.Ids.Length ?? 0} queued again");
+                    }
+                    else queue.Finish(at);
+                    // Between waves: tman may give the run more room, and the work left may need less.
+                    allowed = await capacity.AdjustAsync(queue.QueuedCount, queue.RunningCount, ct);
+                    queue.Slots = room.Now.Fit(allowed, SlotCost.Driver);
+                    // A test asked for and never reported did not pass: the protocol has the driver report it failed.
+                    foreach (var id in end.Yielded ? [] : work.Ids.Where(i => !end.Reported.Contains(i)))
+                    {
+                        if (work.Kind == WorkKind.Retry)
+                        {
+                            Next(id);
+                            continue;
+                        }
+                        var missing = byId[id];
+                        var e = new DriverEvent(id, DriverOutcome.Fail, null, $"driver {hello.Driver} never reported this test", null, []);
+                        lock (_gate) results[id] = new Result(missing, e);
+                        await notifier.PublishAsync(Event("fail", missing, e), ct);
+                        final.Add(id);
+                    }
+                    foreach (var id in end.Failed) Next(id);
+                    if (end.Flaked is { } flaked)
+                    {
+                        Result retried;
+                        lock (_gate) retried = results[flaked];
+                        await notifier.PublishAsync(Event("flake", retried.Test, retried.Event), ct);
+                    }
+                    if (options.FailFast && final.Count > 0) queue.Stop();
+
+                    // What goes back to the queue has no result yet, whatever its first report said.
+                    void Unsay(WorkItem item, HashSet<string> reported)
+                    {
+                        if (item.Kind == WorkKind.Retry) return;
+                        lock (_gate)
+                            foreach (var id in item.Ids.Where(i => !reported.Contains(i))) results.Remove(id);
+                    }
+
+                    // A failed test runs again alone, in another slot's process when there is one, until its retries run out.
+                    void Next(string id)
+                    {
+                        var tries = attempts.GetValueOrDefault(id);
+                        if (tries < tier.FlakeRetries)
+                        {
+                            attempts[id] = tries + 1;
+                            queue.Retry(id, work.Batch, tries + 1, at);
+                        }
+                        else
+                            final.Add(id);
+                    }
+                }
+            }
+            finally
+            {
+                await stop.CancelAsync();
+                if (running.Count > 0)
+                {
+                    try { await Task.WhenAll(running.Keys); }
+                    catch (Exception) { }
+                }
+                if (runner is SharedDriver ended) await ended.EndAsync(atOnce: ct.IsCancellationRequested);
+            }
+            notRun = queue.NotRunByStop;
+            if (queue.Drained || queue.GivenUp.Count > 0)
+            {
+                var left = queue.Drained ? queue.QueuedTests.Length : 0;
+                notRun += left + queue.GivenUp.Count;
+                infrastructure = $"the infrastructure ended the run, not a test: {voided.Count} batch{(voided.Count == 1 ? "" : "es")} voided "
+                    + $"({string.Join("; ", voided.Take(3))}{(voided.Count > 3 ? $"; and {voided.Count - 3} more" : "")})"
+                    + (queue.Drained ? $", and the box stopped taking batches; {left} tests never ran" : "")
+                    + (queue.GivenUp.Count > 0 ? $"; {queue.GivenUp.Count} tests given up after {VoidLimits.Default.MaxVoidsPerTest} voids each ({string.Join(", ", queue.GivenUp.Take(5))})" : "");
+                await _lines.WriteLineAsync($"{tier.Name}  {infrastructure}");
+            }
         }
-        catch (DriverFaultException e)
+        finally
         {
-            throw new CheckUnreadableException($"its driver faulted: {e.Message}; its stderr ends: {DriverReplies.Clip(client.Stderr().Trim())}");
+            if (lister is not null) await lister.DisposeAsync();
+            if (listing.Remove() is { } why) _stderr.AppendLine(why);
         }
-        exit = 0;
+        var exit = 0;
         foreach (var r in results.Values)
         {
             var outcome = flakes.Contains(r.Event.Test) ? 'K' : r.Event.Outcome switch { DriverOutcome.Pass => 'P', DriverOutcome.Fail => 'F', _ => 'S' };
             seen.Add(new TestObservation(tier.Name, r.Event.Test, r.Test.File, outcome, r.Event.Seconds));
             if (outcome == 'F') exit = 1;
         }
-        WriteJunit(Path.Combine(reports, ReportFile), tier.Name, results.Values, flakes);
-        var stderr = client.Stderr();
+        // Tests that were left out for a failure that no result shows: whatever led there, it is no pass.
+        if (notRun > 0 && exit == 0 && infrastructure is null)
+            infrastructure = $"{notRun} tests were not run after a failure that no result shows";
+        WriteJunit(Path.Combine(reports, ReportFile), tier.Name, results.Values, flakes, kept);
         var stdout = log.ToString();
-        if (notRun > 0)
+        if (notRun > 0 && infrastructure is null)
         {
             stdout += $"{notRun} tests not run after the first failure (fail-fast)\n";
-            await lines.WriteLineAsync($"{tier.Name}  fail-fast: {notRun} tests not run after the first failure");
+            await _lines.WriteLineAsync($"{tier.Name}  fail-fast: {notRun} tests not run after the first failure");
         }
-        return new DriverTierRun(new ProcessOutput(exit, stdout, stderr), [.. flakes], [.. seen], notRun);
+        if (infrastructure is not null) stdout += infrastructure + "\n";
+        string stderr;
+        lock (_stderr) stderr = _stderr.ToString();
+        return new DriverTierRun(new ProcessOutput(exit, stdout, stderr), [.. flakes], [.. seen], notRun, infrastructure)
+        {
+            Kept = kept.Count,
+            KeptWall = _keptWall,
+            Waited = Waited,
+            Squeezed = _squeezed,
+            WaitedStall = _waitedStall + (_lost?.Stall ?? TimeSpan.Zero),
+        };
     }
 
-    // Runs a failed test alone, up to the tier's retries; true when it passed, its passing result kept.
-    private async Task<bool> RetryAsync(DriverClient client, DriverTest test, string reports, Dictionary<string, Result> results, CancellationToken ct)
+    // The built-in driver's arguments for a batch's hello (a driver-command's are its command line).
+    private ImmutableArray<string> BuiltinArgs(BatchPlace place) => driver.Builtin is null ? [] : [.. driver.Args.Select(place.Fill)];
+
+    private DriverClient Start(LedgeredProcesses processes, ImmutableArray<string> argv, IReadOnlyDictionary<string, string> variables, BatchPlace place, string what) =>
+        new(processes.StartDriver($"tier '{tier.Name}' driver {what}", [.. argv.Select(place.Fill)], place.Variables(variables)), driver.Name);
+
+    // The driver's stderr is kept as the tier's output, as it always was.
+    private void Keep(DriverClient client)
     {
-        for (var attempt = 0; attempt < tier.FlakeRetries; attempt++)
+        var said = client.Stderr();
+        if (said.Length == 0) return;
+        lock (_stderr) _stderr.Append(said);
+    }
+
+    /// <summary>How one piece of work ended: the tests it reported, those that failed, the one a retry labelled a flake, the driver's note, its void, and whether it was stopped for its room.</summary>
+    private sealed record BatchEnd(HashSet<string> Reported, List<string> Failed, string? Flaked, string? Output, string? Void, bool Yielded = false);
+
+    // Runs one piece of work in its slot: each event recorded and told as it comes. A driver may report one id more than once
+    // (a test built for two frameworks): any failure wins, a retry is judged when its piece ends, and until then a pass of an
+    // id that may come again proves nothing. `yield` stops it where it is: what is proved by then stands.
+    private async Task<BatchEnd> RunItemAsync(IBatchRunner runner, WorkItem item, int slot, Dictionary<string, DriverTest> byId,
+        Dictionary<string, Result> results, List<string> flakes, TimeSpan stall, CancellationToken yield, CancellationToken ct)
+    {
+        await Task.Yield();
+        using var either = CancellationTokenSource.CreateLinkedTokenSource(yield, ct);
+        var reported = new HashSet<string>(StringComparer.Ordinal);
+        var failed = new List<string>();
+        string? flaked = null;
+        var wanted = item.Ids.ToHashSet(StringComparer.Ordinal);
+        var worst = new Dictionary<string, DriverEvent>(StringComparer.Ordinal);
+        var open = new HashSet<string>(StringComparer.Ordinal);
+        async Task OnEvent(DriverEvent e)
         {
-            DriverEvent? again = null;
-            await client.RunAsync([test.Id], reports, e =>
+            lock (_gate)
             {
-                if (e.Test == test.Id) again = e;
-                return Task.CompletedTask;
-            }, ct);
-            if (again?.Outcome == DriverOutcome.Pass)
+                if (worst.TryGetValue(e.Test, out var before) && before.Outcome == DriverOutcome.Fail) return;
+                worst[e.Test] = e;
+            }
+            var test = byId.GetValueOrDefault(e.Test) ?? new DriverTest(e.Test);
+            if (item.Kind == WorkKind.Retry)
             {
-                results[test.Id] = new Result(test, again with { Message = results[test.Id].Event.Message });
-                return true;
+                return;
+            }
+            var again = test.Repeats && e.Outcome != DriverOutcome.Fail;
+            lock (_gate)
+            {
+                reported.Add(e.Test);
+                if (again) open.Add(e.Test);
+                else open.Remove(e.Test);
+                results[e.Test] = new Result(test, e);
+                if (e.Outcome == DriverOutcome.Fail && wanted.Contains(e.Test)) failed.Add(e.Test);
+            }
+            if (Kept is not null && !again && wanted.Contains(e.Test))
+            {
+                if (e.Outcome == DriverOutcome.Pass) await NoteAsync(e);
+                else await Kept.NotPassedAsync(tier.Name, e.Test);
+            }
+            // A failure that a retry may yet label a flake is told now: the point is to know at once.
+            if (e.Outcome == DriverOutcome.Fail) await notifier.PublishAsync(Event("fail", test, e), ct);
+        }
+        string? output = null, why = null;
+        var yielded = false;
+        try
+        {
+            (output, why) = await runner.RunAsync(item, slot, stall, OnEvent, either.Token);
+        }
+        catch (OperationCanceledException) when (yield.IsCancellationRequested && !ct.IsCancellationRequested)
+        {
+            yielded = true;
+        }
+        // Voided or yielded: what might have come again did not, and a retry was not judged. Both run again.
+        var came = why is null && !yielded;
+        DriverEvent[] whole;
+        lock (_gate)
+        {
+            if (!came) reported.ExceptWith(open);
+            whole = came ? [.. open.Select(i => worst[i])] : [];
+            if (item.Kind == WorkKind.Retry && came)
+            {
+                foreach (var e in worst.Values.Where(e => wanted.Contains(e.Test)))
+                {
+                    reported.Add(e.Test);
+                    if (e.Outcome != DriverOutcome.Pass)
+                    {
+                        failed.Add(e.Test);
+                        continue;
+                    }
+                    results[e.Test] = results[e.Test] with { Event = e with { Message = results[e.Test].Event.Message } };
+                    flakes.Add(e.Test);
+                    flaked = e.Test;
+                }
             }
         }
-        return false;
+        if (Kept is not null)
+            foreach (var e in whole.Where(e => wanted.Contains(e.Test) && e.Outcome == DriverOutcome.Pass)) await NoteAsync(e);
+        lock (_gate) return new BatchEnd(reported, failed, flaked, output, why, yielded);
+
+        async Task NoteAsync(DriverEvent e)
+        {
+            await Kept!.PassedAsync(tier.Name, e.Test, e.Seconds, _keptWall + _time.GetElapsedTime(_started) - Waited, ct, _squeezed);
+            // Said when it happens: a run that is killed later has no other moment to say what --resume will not find.
+            if (Kept.Stopped is { } nothing && Interlocked.Exchange(ref _saidStopped, 1) == 0)
+                await _lines.WriteLineAsync($"{tier.Name}  passed tests are no longer kept for a next run: {nothing}");
+        }
+    }
+
+    /// <summary>Runs one piece of work in a slot; returns the driver's note and, when the work was voided, why.</summary>
+    private interface IBatchRunner
+    {
+        Task<(string? Output, string? Void)> RunAsync(WorkItem item, int slot, TimeSpan stall, Func<DriverEvent, Task> onEvent, CancellationToken ct);
+    }
+
+    // Runs a run request on a client, its deadline restarted by every event: silence past the bound, a driver that faults or
+    // exits, and a tool killed from outside all void the work.
+    private async Task<(string? Output, string? Void)> AskAsync(DriverClient client, WorkItem item, string reports, TimeSpan stall,
+        Func<DriverEvent, Task> onEvent, CancellationToken ct, Func<CancellationToken, Task>? before = null)
+    {
+        using var silence = new Silence(stall, _time);
+        using var bounded = CancellationTokenSource.CreateLinkedTokenSource(ct, silence.Token);
+        try
+        {
+            if (before is not null) await before(bounded.Token);
+            var done = await client.RunAsync(item.Ids, reports, async e =>
+            {
+                silence.Heard();
+                await onEvent(e);
+            }, bounded.Token);
+            return (done.Output, done.Void is { } why ? $"its driver says {why}" : null);
+        }
+        catch (DriverFaultException e)
+        {
+            return (null, $"its driver faulted: {e.Message}; its stderr ends: {DriverReplies.Clip(client.Stderr().Trim())}");
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            return (null, $"no test reported for {stall.TotalSeconds:0} s (batch-stall)");
+        }
+        catch (IOException e)
+        {
+            return (null, $"its driver's pipe broke: {e.Message}");
+        }
+    }
+
+    // A fresh driver per piece of work, in a place of its own: started, greeted, asked to run, closed, its place removed.
+    private sealed class FreshDrivers(DriverTier owner, LedgeredProcesses processes, ImmutableArray<string> argv,
+        IReadOnlyDictionary<string, string> variables, string repo, string root) : IBatchRunner
+    {
+        public async Task<(string? Output, string? Void)> RunAsync(WorkItem item, int slot, TimeSpan stall, Func<DriverEvent, Task> onEvent, CancellationToken ct)
+        {
+            var place = BatchPlace.Make(root, owner.RunId, owner.TierName, item.Name);
+            try
+            {
+                DriverClient client;
+                try
+                {
+                    client = owner.Start(processes, argv, variables, place, item.Name);
+                }
+                catch (CheckUnreadableException e)
+                {
+                    return (null, $"its driver could not start: {e.Message}");
+                }
+                await using (client)
+                {
+                    var result = await owner.AskAsync(client, item, place.Reports, stall, onEvent, ct,
+                        async token => await client.HelloAsync(repo, owner.BuiltinArgs(place), token));
+                    if (result.Void is null)
+                    {
+                        await client.ByeAsync(ct);
+                        try { await client.CloseAsync(TimeSpan.FromSeconds(10), ct); }
+                        catch (Exception e) when (e is IOException or InvalidOperationException) { }
+                    }
+                    owner.Keep(client);
+                    return result;
+                }
+            }
+            finally
+            {
+                if (place.Remove() is { } why)
+                    lock (owner._stderr) owner._stderr.AppendLine(why);
+            }
+        }
+    }
+
+    // The one driver that listed the tests runs every piece of work in turn; one that died is started again (and lists
+    // again, since it may keep what it listed) for the next.
+    private sealed class SharedDriver(DriverTier owner, DriverClient lister, BatchPlace place, string reports, LedgeredProcesses processes,
+        ImmutableArray<string> argv, IReadOnlyDictionary<string, string> variables, string repo) : IBatchRunner
+    {
+        private DriverClient? _client = lister;
+
+        public async Task<(string? Output, string? Void)> RunAsync(WorkItem item, int slot, TimeSpan stall, Func<DriverEvent, Task> onEvent, CancellationToken ct)
+        {
+            Func<CancellationToken, Task>? before = null;
+            if (_client is null)
+            {
+                try
+                {
+                    _client = owner.Start(processes, argv, variables, place, item.Name);
+                }
+                catch (CheckUnreadableException e)
+                {
+                    return (null, $"its driver could not start again: {e.Message}");
+                }
+                var fresh = _client;
+                before = async token =>
+                {
+                    await fresh.HelloAsync(repo, owner.BuiltinArgs(place), token);
+                    await fresh.ListAsync(token);
+                };
+            }
+            var whole = false;
+            try
+            {
+                var result = await owner.AskAsync(_client, item, reports, stall, onEvent, ct, before);
+                whole = result.Void is null;
+                return result;
+            }
+            finally
+            {
+                // Voided, or stopped in the middle of a run request: its next answer would not be to the next question.
+                if (!whole) await EndAsync(atOnce: true);
+            }
+        }
+
+        /// <summary>Ends the driver: asked to go and given 10 s, or, when the run is stopped or it answers no more, at once.</summary>
+        public async Task EndAsync(bool atOnce)
+        {
+            if (_client is null) return;
+            if (!atOnce)
+            {
+                await _client.ByeAsync(CancellationToken.None);
+                try { await _client.CloseAsync(TimeSpan.FromSeconds(10), CancellationToken.None); }
+                catch (Exception e) when (e is IOException or InvalidOperationException) { }
+            }
+            owner.Keep(_client);
+            await _client.DisposeAsync();
+            _client = null;
+        }
     }
 
     /// <summary>The listed tests a selection names: each item matches a test whose id or name equals it or whose id contains it.</summary>
@@ -162,21 +628,8 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
         }
     }
 
-    /// <summary>The order cut where its bucket changes: one run request each, so the driver keeps the buckets' order.</summary>
-    public static IEnumerable<List<ScheduledTest>> Batches(ImmutableArray<ScheduledTest> order)
-    {
-        var batch = new List<ScheduledTest>();
-        foreach (var test in order)
-        {
-            if (batch.Count > 0 && batch[^1].Bucket != test.Bucket)
-            {
-                yield return batch;
-                batch = [];
-            }
-            batch.Add(test);
-        }
-        if (batch.Count > 0) yield return batch;
-    }
+    /// <summary>The duration a tier's batches aim at: the command line's <c>--batch-target</c>, else the tier's <c>batch-target</c>, else 20 s.</summary>
+    public static TimeSpan BatchTarget(TestTier tier, RunOptions options) => options.BatchTarget ?? tier.BatchTarget ?? BatchPlan.DefaultTarget;
 
     private TestEvent Event(string kind, DriverTest test, DriverEvent e)
     {
@@ -188,7 +641,8 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
     }
 
     // The results as JUnit, a testcase per test named by its id; a flake passes, its first failure kept in its output.
-    private static void WriteJunit(string path, string tier, IEnumerable<Result> results, List<string> flakes)
+    private static void WriteJunit(string path, string tier, IEnumerable<Result> results, List<string> flakes,
+        Dictionary<string, KeptResult> kept)
     {
         static string X(string? text) => Builtin.ToolProcess.Plain(text ?? "");
         var cases = results.OrderBy(r => r.Event.Test, StringComparer.Ordinal).Select(r =>
@@ -201,6 +655,8 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
             else if (r.Event.Outcome == DriverOutcome.Skip)
                 element.Add(new XElement("skipped"));
             if (flakes.Contains(r.Event.Test)) element.Add(new XElement("system-out", X($"flaky: failed, then passed alone ({r.Event.Message})")));
+            if (kept.TryGetValue(r.Event.Test, out var k))
+                element.Add(new XElement("system-out", X($"kept: passed in run {k.Run}, which was cut short; not run again")));
             return element;
         }).ToArray();
         new XDocument(new XElement("testsuites", new XElement("testsuite", new XAttribute("name", tier), new XAttribute("tests", cases.Length), cases)))

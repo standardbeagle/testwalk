@@ -1,0 +1,87 @@
+using System.Text;
+
+namespace Testwalk.Batching;
+
+/// <summary>
+/// Where one batch's processes live: a directory of its own under the tier's, with a temporary directory inside that
+/// every process of the batch gets as <c>TMPDIR</c> (and <c>TMP</c>, <c>TEMP</c>), and a name for the batch
+/// (<c>TESTWALK_BATCH</c>, the <c>{batch}</c> placeholder) a project can give its instances, ports or databases, so two
+/// batches running at once never share a file or a name. testwalk makes it before the batch and removes it after.
+/// </summary>
+public sealed class BatchPlace
+{
+    /// <summary>The variable naming the batch, the same text as <c>{batch}</c>.</summary>
+    public const string NameVariable = "TESTWALK_BATCH";
+
+    /// <summary>The variable naming the batch's own directory, the same path as <c>{batch.dir}</c>.</summary>
+    public const string DirectoryVariable = "TESTWALK_BATCH_DIR";
+
+    /// <summary>The placeholders a batch fills, which a tier's arguments and env values may hold.</summary>
+    public static readonly string[] Placeholders = ["batch", "batch.dir"];
+
+    private BatchPlace(string name, string directory)
+    {
+        Name = name;
+        Directory = directory;
+        Temp = Path.Combine(directory, "tmp");
+        Reports = Path.Combine(directory, "reports");
+    }
+
+    /// <summary>The batch's name: short, unique in the run (its tag, the tier, the work), letters, digits and dashes only.</summary>
+    public string Name { get; }
+
+    public string Directory { get; }
+
+    public string Temp { get; }
+
+    /// <summary>A reports directory of the batch's own, for a driver that writes files there.</summary>
+    public string Reports { get; }
+
+    /// <summary>Makes <paramref name="work"/>'s place under <paramref name="root"/> (the tier's batches directory) for run <paramref name="run"/>.</summary>
+    public static BatchPlace Make(string root, string run, string tier, string work)
+    {
+        var name = Clean($"{(run.Length > 6 ? run[^6..] : run)}-{tier}-{work}");
+        var place = new BatchPlace(name, Path.Combine(root, Clean(work)));
+        System.IO.Directory.CreateDirectory(place.Temp);
+        System.IO.Directory.CreateDirectory(place.Reports);
+        return place;
+    }
+
+    /// <summary><paramref name="arg"/> with <c>{batch}</c> and <c>{batch.dir}</c> filled.</summary>
+    public string Fill(string arg) => arg.Replace("{batch.dir}", Directory, StringComparison.Ordinal).Replace("{batch}", Name, StringComparison.Ordinal);
+
+    /// <summary>The tier's variables for this batch: its placeholders filled, and its own temporary directory and name.</summary>
+    public Dictionary<string, string> Variables(IReadOnlyDictionary<string, string> tier)
+    {
+        var variables = tier.ToDictionary(v => v.Key, v => Fill(v.Value), StringComparer.Ordinal);
+        variables["TMPDIR"] = Temp;
+        variables["TMP"] = Temp;
+        variables["TEMP"] = Temp;
+        variables[NameVariable] = Name;
+        variables[DirectoryVariable] = Directory;
+        // The room is this run's to share out; a testwalk that a test starts must not wait for it as well.
+        variables[RoomFile.Variable] = "";
+        return variables;
+    }
+
+    /// <summary>Removes the batch's directory; the reason when it could not (a file a process still holds, or one it may not remove).</summary>
+    public string? Remove()
+    {
+        try
+        {
+            if (System.IO.Directory.Exists(Directory)) System.IO.Directory.Delete(Directory, recursive: true);
+            return null;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return $"could not remove {Directory}: {e.Message}";
+        }
+    }
+
+    private static string Clean(string text)
+    {
+        var clean = new StringBuilder(text.Length);
+        foreach (var c in text.ToLowerInvariant()) clean.Append(char.IsAsciiLetterOrDigit(c) ? c : '-');
+        return clean.ToString().Trim('-');
+    }
+}

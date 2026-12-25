@@ -12,8 +12,8 @@ namespace Testwalk.Drivers;
 /// nothing else on stdout (its own diagnostics go to stderr, which testwalk keeps as the tier's output).
 /// <list type="bullet">
 /// <item><c>hello {protocol, root, args}</c> → <c>hello {driver, version, protocol, capabilities}</c></item>
-/// <item><c>list</c> → <c>list {tests: [{id, name, file, suite}]}</c></item>
-/// <item><c>run {ids, reports}</c> → any number of <c>event {test, outcome, seconds, message, output, repro}</c>, then <c>done {exitCode, output}</c></item>
+/// <item><c>list</c> → <c>list {tests: [{id, name, file, suite, group, repeats}]}</c></item>
+/// <item><c>run {ids, reports}</c> → any number of <c>event {test, outcome, seconds, message, output, repro}</c>, then <c>done {exitCode, output, void}</c></item>
 /// <item><c>graph {changed}</c> → <c>graph {related}</c>: the tests the changed files reach</item>
 /// <item><c>bye</c> → no reply; the driver exits</item>
 /// </list>
@@ -32,13 +32,18 @@ public static class DriverProtocol
     };
 
     /// <summary>The capabilities a driver may announce; <c>list</c> and <c>run</c> are required.</summary>
-    public static readonly ImmutableArray<string> Capabilities = ["list", "run", "graph"];
+    public static readonly ImmutableArray<string> Capabilities = ["list", "run", "graph", "parallel"];
 
     public static string Line(object message) => JsonSerializer.Serialize(message, message.GetType(), Json);
 }
 
-/// <summary>One test a driver lists: its id (unique within the tier, what <c>run</c> takes), a readable name, its source file, its suite.</summary>
-public sealed record DriverTest(string Id, string? Name = null, string? File = null, string? Suite = null)
+/// <summary>
+/// One test a driver lists: its id (unique within the tier, what <c>run</c> takes), a readable name, its source file, its
+/// suite, and its group: the unit the driver's tool runs at no extra cost together (a .NET test class, a Go package), which
+/// testwalk keeps in one batch. A test with no group is a unit of its own. <c>Repeats</c>: one run may report the id more
+/// than once (a test built for two frameworks), so only the end of its run says that it passed.
+/// </summary>
+public sealed record DriverTest(string Id, string? Name = null, string? File = null, string? Suite = null, string? Group = null, bool Repeats = false)
 {
     public string Display => Name ?? Id;
 }
@@ -96,7 +101,8 @@ public static class DriverReplies
         reply["tests"] is JsonArray tests
             ? [.. tests.OfType<JsonObject>().Select(t => new DriverTest(
                 t["id"]?.GetValue<string>() ?? throw new DriverFaultException("a listed test with no id"),
-                t["name"]?.GetValue<string>(), t["file"]?.GetValue<string>(), t["suite"]?.GetValue<string>()))]
+                t["name"]?.GetValue<string>(), t["file"]?.GetValue<string>(), t["suite"]?.GetValue<string>(), t["group"]?.GetValue<string>(),
+                t["repeats"]?.GetValue<bool>() ?? false))]
             : throw new DriverFaultException("a list reply with no tests array");
 
     public static string Clip(string text) => text.Length <= 300 ? text : text[..300] + "…";

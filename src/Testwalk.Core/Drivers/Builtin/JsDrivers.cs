@@ -213,7 +213,10 @@ public sealed class PlaywrightDriver : JsDriver
             {
                 var f = Relative(Path.Combine(rootDir, Str(spec, "file") ?? suiteFile!));
                 var name = string.Join(" > ", titles.Add(Str(spec, "title")!));
-                tests.TryAdd($"{f} > {name}", new DriverTest($"{f} > {name}", name, f));
+                var id = $"{f} > {name}";
+                // One test in several projects (chromium, firefox) is one id, reported once for each: a pass of the first is not yet its result.
+                var several = spec.TryGetProperty("tests", out var each) && each.GetArrayLength() > 1;
+                if (!tests.TryAdd(id, new DriverTest(id, name, f, Repeats: several))) tests[id] = tests[id] with { Repeats = true };
             }
             foreach (var child in suite.TryGetProperty("suites", out var suites) ? suites.EnumerateArray() : Enumerable.Empty<JsonElement>())
                 Walk(child, suiteFile, titles.Add(Str(child, "title")!));
@@ -232,6 +235,8 @@ public sealed class PlaywrightDriver : JsDriver
         var files = wanted.Values.Select(t => Path.GetRelativePath(ProjectDirectory, Path.Combine(Root, t.File!)).Replace('\\', '/')).Distinct().ToArray();
         var pattern = string.Join('|', wanted.Values.Select(t => Regex.Escape(t.Name!.Split(" > ")[^1])).Distinct());
         var reported = new HashSet<string>();
+        // Failed tries Playwright said it would run again, by its own id (one per project and repeat); that one's later pass or final failure settles it.
+        var open = new Dictionary<(string Id, string? Case), DriverEvent>();
         var result = await ToolProcess.RunAsync([.. Tool("playwright"), "test", $"--reporter={reporter}", "--grep", pattern, .. Flags, .. files],
             ProjectDirectory, async line =>
             {
@@ -243,11 +248,25 @@ public sealed class PlaywrightDriver : JsDriver
                     var status = Str(e, "status");
                     var outcome = status == Str(e, "expected") && status != "skipped" ? DriverOutcome.Pass
                         : status == "skipped" ? DriverOutcome.Skip : DriverOutcome.Fail;
+                    var told = new DriverEvent(id, outcome, Num(e, "duration"), Str(e, "message"), Str(e, "stack"),
+                        ["npx", "playwright", "test", wanted[id].File!, "--grep", Regex.Escape(titles[^1])]);
+                    var key = (id, Str(e, "case"));
+                    if (e.TryGetProperty("again", out var again) && again.ValueKind == JsonValueKind.True)
+                    {
+                        open[key] = told;
+                        continue;
+                    }
+                    if (outcome != DriverOutcome.Skip) open.Remove(key);
                     reported.Add(id);
-                    await emit(new DriverEvent(id, outcome, Num(e, "duration"), Str(e, "message"), Str(e, "stack"),
-                        ["npx", "playwright", "test", wanted[id].File!, "--grep", Regex.Escape(titles[^1])]));
+                    await emit(told);
                 }
             }, ct);
+        // The run ended before the promised try (a failure limit, a skipped group): the failure it had is the result.
+        foreach (var (key, failure) in open)
+        {
+            reported.Add(key.Id);
+            await emit(failure);
+        }
         foreach (var id in wanted.Keys.Where(i => !reported.Contains(i)))
             await emit(new DriverEvent(id, DriverOutcome.Fail, null, $"playwright exited {result.ExitCode} without reporting this test", ToolProcess.Tail(result.Printed), []));
         return (result.ExitCode, null);

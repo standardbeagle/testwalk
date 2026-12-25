@@ -281,7 +281,7 @@ public sealed class RunnerGround : IDisposable
     public Task<RunnerOutput> Run(TimeProvider time, ICpuPressure pressure, params string[] args) => Run(time, pressure, CancellationToken.None, args);
 
     /// <summary>Runs <c>testwalk</c> until <paramref name="stop"/>, as SIGINT stops it.</summary>
-    public Task<RunnerOutput> RunUntil(CancellationToken stop) => Run(new FakeTimeProvider(), ScriptedPressure.Idle, stop);
+    public Task<RunnerOutput> RunUntil(CancellationToken stop, params string[] args) => Run(new FakeTimeProvider(), ScriptedPressure.Idle, stop, args);
 
     private async Task<RunnerOutput> Run(TimeProvider time, ICpuPressure pressure, CancellationToken stop, params string[] args)
     {
@@ -292,6 +292,12 @@ public sealed class RunnerGround : IDisposable
         return new RunnerOutput(exit, stdout.ToString(), stderr.ToString());
     }
 
+    /// <summary>The file a scheduler would say this ground's runs' room in; null, no scheduler.</summary>
+    public string? Room { get; set; }
+
+    /// <summary>The directory of a stand-in <c>tman</c> the runs take their slots from; null, none.</summary>
+    public string? Tman { get; set; }
+
     /// <summary>Set to report this ground's runs as checks to the fake BeagleTerm <see cref="FakeBeagleTerm"/> puts in its HOME.</summary>
     public bool Checks { get; set; }
 
@@ -301,6 +307,11 @@ public sealed class RunnerGround : IDisposable
         Notify.CheckReporter.Variable or RunLedger.RunVariable when Checks => null,
         "HOME" => Home,
         TestRun.ReportsVariable => Caller,
+        // A test's slots are its own: never the tman run the suite may be running in, never a hold on the host.
+        Batching.RoomFile.Variable => Room,
+        "TESTWALK_TMAN" when Tman is null => "off",
+        "TESTWALK_TMAN" or "TMAN_RUN_ID" when Tman is not null => null,
+        "PATH" when Tman is not null => Tman + Path.PathSeparator + System.Environment.GetEnvironmentVariable(name),
         _ => System.Environment.GetEnvironmentVariable(name),
     };
 
@@ -351,6 +362,12 @@ public sealed class ScriptedPressure(params TimeSpan?[] totals) : ICpuPressure
     public static ICpuPressure Idle => new ScriptedPressure(TimeSpan.Zero);
 
     public TimeSpan? SomeTotal() => totals[Math.Min(Interlocked.Increment(ref _next) - 1, totals.Length - 1)];
+}
+
+/// <summary>The host's CPU pressure as <paramref name="total"/> has it at each reading, however many there are.</summary>
+public sealed class LivePressure(Func<TimeSpan> total) : ICpuPressure
+{
+    public TimeSpan? SomeTotal() => total();
 }
 
 /// <summary>

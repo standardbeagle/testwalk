@@ -1,0 +1,98 @@
+using System.Collections.Immutable;
+using Testwalk.Batching;
+using Testwalk.Drivers;
+using Testwalk.Scheduling;
+
+namespace Testwalk.Tests;
+
+/// <summary>Cutting a failure-first order into batches of about a target duration.</summary>
+[Trait("Tier", "Unit")]
+public sealed class BatchPlanTests
+{
+    private static readonly TimeSpan Twenty = TimeSpan.FromSeconds(20);
+
+    private static ScheduledTest T(string id, double seconds, Bucket bucket = Bucket.Rest, string? group = null, bool known = true) =>
+        new(new DriverTest(id, Group: group), bucket, 0.1, seconds) { Known = known };
+
+    private static string[][] Ids(ImmutableArray<Batch> batches) => [.. batches.Select(b => b.Ids.ToArray())];
+
+    [Fact]
+    public void Short_tests_share_a_batch_until_it_reaches_the_target()
+    {
+        var order = ImmutableArray.Create(T("a", 8), T("b", 8), T("c", 8), T("d", 8), T("e", 1));
+
+        var batches = BatchPlan.Cut(order, Twenty);
+
+        Assert.Equal([["a", "b"], ["c", "d", "e"]], Ids(batches));
+        Assert.Equal([16, 17], batches.Select(b => b.Seconds));
+    }
+
+    [Fact]
+    public void A_bucket_boundary_ends_a_batch_so_the_early_bucket_reports_first()
+    {
+        var order = ImmutableArray.Create(T("failed", 0.1, Bucket.RecentFailure), T("rest1", 0.1), T("rest2", 0.1));
+
+        var batches = BatchPlan.Cut(order, Twenty);
+
+        Assert.Equal([["failed"], ["rest1", "rest2"]], Ids(batches));
+        Assert.Equal([Bucket.RecentFailure, Bucket.Rest], batches.Select(b => b.Bucket));
+    }
+
+    [Fact]
+    public void A_group_is_never_split_and_joins_the_batch_where_its_first_test_falls()
+    {
+        // The class's second test is far down the order; it still runs with the first, in the first batch.
+        var order = ImmutableArray.Create(T("C.likely", 0.1, Bucket.RecentFailure, "C"), T("D.one", 0.1, Bucket.RecentFailure, "D"),
+            T("E.one", 0.1, group: "E"), T("C.other", 0.1, group: "C"));
+
+        var batches = BatchPlan.Cut(order, Twenty);
+
+        Assert.Equal([["C.likely", "C.other", "D.one"], ["E.one"]], Ids(batches));
+    }
+
+    [Fact]
+    public void A_group_longer_than_the_target_is_a_batch_of_its_own()
+    {
+        var order = ImmutableArray.Create(T("a", 1), T("Big.x", 30, group: "Big"), T("Big.y", 6, group: "Big"), T("b", 1));
+
+        var batches = BatchPlan.Cut(order, Twenty);
+
+        Assert.Equal([["a"], ["Big.x", "Big.y"], ["b"]], Ids(batches));
+    }
+
+    [Fact]
+    public void A_test_the_history_never_timed_counts_as_long()
+    {
+        var order = ImmutableArray.Create(T("new1", 1, Bucket.Unknown, known: false), T("new2", 1, Bucket.Unknown, known: false),
+            T("old", 0.1, Bucket.Unknown));
+
+        var batches = BatchPlan.Cut(order, Twenty);
+
+        Assert.Equal([["new1"], ["new2"], ["old"]], Ids(batches));
+    }
+
+    [Fact]
+    public void The_cut_keeps_the_order_and_every_test_once()
+    {
+        var order = Enumerable.Range(0, 500).Select(i => T($"t{i}", i % 7 * 0.9, i < 40 ? Bucket.Unknown : Bucket.Rest, i % 3 == 0 ? $"g{i % 11}" : null))
+            .ToImmutableArray();
+
+        var batches = BatchPlan.Cut(order, Twenty);
+
+        var flat = batches.SelectMany(b => b.Ids).ToArray();
+        Assert.Equal(order.Select(o => o.Test.Id).Order(), flat.Order());
+        Assert.Equal(Enumerable.Range(0, batches.Length), batches.Select(b => b.Index));
+        // The first test of each batch comes after the first test of the batch before it in the order.
+        var position = order.Select((o, i) => (o.Test.Id, i)).ToDictionary(p => p.Id, p => p.i);
+        Assert.Equal(batches.Select(b => position[b.Ids[0]]).Order(), batches.Select(b => position[b.Ids[0]]));
+    }
+
+    [Fact]
+    public void A_shorter_target_cuts_more_batches()
+    {
+        var order = Enumerable.Range(0, 40).Select(i => T($"t{i}", 1)).ToImmutableArray();
+
+        Assert.Equal(2, BatchPlan.Cut(order, Twenty).Length);
+        Assert.Equal(8, BatchPlan.Cut(order, TimeSpan.FromSeconds(5)).Length);
+    }
+}

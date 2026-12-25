@@ -1,0 +1,147 @@
+using System.Text.Json;
+using Testwalk.Config;
+using Testwalk.Reports;
+using Testwalk.Scheduling;
+
+namespace Testwalk.Tests;
+
+/// <summary>
+/// A real run of a driver tier, stopped while one of its tests waits, and gone on from: what had passed is not run again,
+/// everything is in the report, and the run says what it did not run.
+/// </summary>
+[Trait("Tier", "Integration")]
+public sealed class KeptRunTests
+{
+    // t0 waits while the file `hold` is there; `bad` fails while the file `broken` is there. Every run request notes its ids.
+    private const string Driver = """
+        import json, os, sys, time
+        def send(o):
+            sys.stdout.write(json.dumps(o) + "\n"); sys.stdout.flush()
+        for line in sys.stdin:
+            req = json.loads(line)
+            op, rid = req["op"], req["id"]
+            if op == "hello":
+                send({"id": rid, "op": "hello", "driver": "fake", "version": "1", "protocol": 1, "capabilities": ["list", "run", "parallel"]})
+            elif op == "list":
+                send({"id": rid, "op": "list", "tests": [{"id": i, "repeats": i == TWICE} for i in ["t0", "t1", "t2", "t3", "t4", "bad"]]})
+            elif op == "run":
+                with open("out/runs", "a") as f:
+                    f.write(" ".join(req["ids"]) + "\n")
+                for i in req["ids"]:
+                    if i == TWICE: send({"id": rid, "op": "event", "test": i, "outcome": "pass", "seconds": 0.01})
+                    while i in ("t0", TWICE) and os.path.exists("out/hold"): time.sleep(0.02)
+                    if i == "bad" and os.path.exists("out/broken"):
+                        send({"id": rid, "op": "event", "test": i, "outcome": "fail", "seconds": 0.01, "message": "broke"})
+                    else:
+                        send({"id": rid, "op": "event", "test": i, "outcome": "pass", "seconds": 0.01})
+                send({"id": rid, "op": "done", "exitCode": 0})
+            elif op == "bye":
+                break
+        """;
+
+    private static readonly string[] All = ["bad", "t0", "t1", "t2", "t3", "t4"];
+
+    // `twice`: a test that is reported two times, and waits like t0 between them.
+    private static RunnerGround Ground(string twice = "")
+    {
+        var ground = RunnerGround.Create("tier \"unit\" {\n  driver-command \"python3\" \"driver.py\"\n  flake-retries 0\n}\n");
+        ground.Write("driver.py", Driver.Replace("TWICE", $"\"{twice}\""));
+        ground.Write(".gitignore", "out/\n");
+        ground.CommitAll("kept-runs");
+        ground.Write("out/hold", "");
+        ground.Write("out/broken", "");
+        return ground;
+    }
+
+    private static string[] Ran(RunnerGround ground) =>
+        ground.Exists("out/runs") ? [.. ground.Read("out/runs").Split([' ', '\n'], StringSplitOptions.RemoveEmptyEntries).Order(StringComparer.Ordinal)] : [];
+
+    // Runs until every other test was asked for, stops the run as a signal does, and returns what its notes name.
+    private static async Task<string[]> StopHalfWay(RunnerGround ground, string slots = "2")
+    {
+        using var stop = new CancellationTokenSource();
+        var run = ground.RunUntil(stop.Token, "--slots", slots);
+        for (var i = 0; i < 1500 && Ran(ground).Length < All.Length && !run.IsCompleted; i++) await Task.Delay(20);
+        Assert.Equal(All, Ran(ground));
+        await stop.CancelAsync();
+        var output = await run;
+        Assert.True(output.Exit != 0, output.ToString());
+        File.Delete(Path.Combine(ground.Repo, "out/runs"));
+        File.Delete(Path.Combine(ground.Repo, "out/hold"));
+        return Notes(ground);
+    }
+
+    private static string[] Notes(RunnerGround ground) =>
+        [.. Directory.GetFiles(KeptResults.DirectoryUnder(ground.Home)).SelectMany(File.ReadAllLines)
+            .Select(l => JsonDocument.Parse(l).RootElement.GetProperty("test").GetString()!).Order(StringComparer.Ordinal)];
+
+    [Fact]
+    public async Task A_stopped_run_is_gone_on_from_and_nothing_proved_is_run_again()
+    {
+        using var ground = Ground();
+        var proved = await StopHalfWay(ground);
+        // The last one asked for may not have answered yet; a test that waits or failed is never proved.
+        Assert.True(proved.Length >= 3, string.Join(' ', proved));
+        Assert.DoesNotContain("t0", proved);
+        Assert.DoesNotContain("bad", proved);
+        File.Delete(Path.Combine(ground.Repo, "out/broken"));
+
+        var output = await ground.Run("--slots", "2", "--resume");
+
+        Assert.True(output.Exit == 0, output.ToString());
+        Assert.Equal(All.Except(proved), Ran(ground));
+        Assert.Equal(All.Length, TestRun.TestsRun(TestReport.Junit, ground.Caller));
+        Assert.Contains($"{proved.Length} of its tests passed in a run of the same inputs that was cut short", output.ToString());
+        Assert.Contains("kept: passed in run", string.Concat(Directory.GetFiles(ground.Caller, "*.xml", SearchOption.AllDirectories).Select(File.ReadAllText)));
+        Assert.Empty(Notes(ground));
+
+        // That run came to its end, so the next one runs everything.
+        File.Delete(Path.Combine(ground.Repo, "out/runs"));
+        Assert.Equal(0, (await ground.Run("--slots", "2", "--resume")).Exit);
+        Assert.Equal(All, Ran(ground));
+    }
+
+    [Fact]
+    public async Task A_test_stopped_between_its_two_reports_is_not_proved()
+    {
+        using var ground = Ground("t1");
+        var proved = await StopHalfWay(ground, "3");
+        Assert.Contains("t2", proved);
+        Assert.DoesNotContain("t1", proved);
+        File.Delete(Path.Combine(ground.Repo, "out/broken"));
+
+        Assert.Equal(0, (await ground.Run("--slots", "2", "--resume")).Exit);
+
+        Assert.Contains("t1", Ran(ground));
+    }
+
+    [Theory]
+    [InlineData("not asked for")]
+    [InlineData("another tree")]
+    [InlineData("another selection")]
+    public async Task Everything_runs_when_it_is_not_the_same_run_again(string why)
+    {
+        using var ground = Ground();
+        Assert.NotEmpty(await StopHalfWay(ground));
+        File.Delete(Path.Combine(ground.Repo, "out/broken"));
+        if (why == "another tree") ground.Write("new.txt", "x");
+
+        var output = await ground.Run(["--slots", "2", .. why == "not asked for" ? Array.Empty<string>() : ["--resume"],
+            .. why == "another selection" ? ["--select", "t", "bad"] : Array.Empty<string>()]);
+
+        Assert.True(output.Exit == 0, output.ToString());
+        Assert.Equal(All, Ran(ground));
+        Assert.DoesNotContain("cut short, and were not run again", output.ToString());
+    }
+
+    [Fact]
+    public async Task A_run_that_ends_red_leaves_nothing_to_go_on_from()
+    {
+        using var ground = Ground();
+        File.Delete(Path.Combine(ground.Repo, "out/hold"));
+
+        Assert.NotEqual(0, (await ground.Run("--slots", "2")).Exit);
+
+        Assert.Empty(Notes(ground));
+    }
+}

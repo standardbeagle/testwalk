@@ -38,23 +38,34 @@ public sealed partial class CtestDriver : IBuiltinDriver
     {
         var output = await ToolProcess.OutputAsync(["ctest", "--test-dir", _build, "--show-only=json-v1", .. _flags], _root, ct);
         using var doc = JsonDocument.Parse(output);
+        return Listed(doc.RootElement, _root);
+    }
+
+    /// <summary>The tests of ctest's <c>json-v1</c> listing, each name once.</summary>
+    public static ImmutableArray<DriverTest> Listed(JsonElement listing, string root)
+    {
         var tests = ImmutableArray.CreateBuilder<DriverTest>();
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var test in doc.RootElement.GetProperty("tests").EnumerateArray())
+        var at = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var test in listing.GetProperty("tests").EnumerateArray())
         {
             var name = test.GetProperty("name").GetString()!;
             // CTest takes one name from two directories, and gtest names a parameterised case by its parameter's
             // printout, which two parameters can share. A name is one test here: `-R ^name$` runs every test it
-            // names, and the worst of their results is its result.
-            if (!seen.Add(name)) continue;
+            // names, and the worst of their results is its result. The first pass of such a name proves nothing yet.
+            if (at.TryGetValue(name, out var listed))
+            {
+                tests[listed] = tests[listed] with { Repeats = true };
+                continue;
+            }
+            at[name] = tests.Count;
             string? file = null;
-            if (test.TryGetProperty("backtrace", out _) && doc.RootElement.TryGetProperty("backtraceGraph", out var graph)
+            if (test.TryGetProperty("backtrace", out _) && listing.TryGetProperty("backtraceGraph", out var graph)
                 && graph.TryGetProperty("files", out var files) && files.GetArrayLength() > 0)
             {
                 // The CMakeLists that declared it: the nearest source testwalk can name for a CTest test.
                 var node = graph.GetProperty("nodes")[test.GetProperty("backtrace").GetInt32()];
                 var f = files[node.GetProperty("file").GetInt32()].GetString();
-                if (f is not null) file = Path.IsPathRooted(f) ? Path.GetRelativePath(_root, f).Replace('\\', '/') : f;
+                if (f is not null) file = Path.IsPathRooted(f) ? Path.GetRelativePath(root, f).Replace('\\', '/') : f;
             }
             tests.Add(new DriverTest(name, name, file));
         }

@@ -1,3 +1,6 @@
+using Testwalk.Drivers;
+using Testwalk.Drivers.Builtin;
+
 namespace Testwalk.Tests;
 
 /// <summary>
@@ -200,5 +203,92 @@ public sealed class PlaywrightDriverTests
         Assert.Equal("e2e/a.spec.ts > group > breaks", e.GetProperty("test").GetString());
         Assert.Equal("expected visible", e.GetProperty("message").GetString());
         Assert.Equal("npx playwright test e2e/a.spec.ts --grep breaks", e.GetProperty("repro").GetString());
+    }
+
+    [Fact]
+    public async Task A_test_in_several_projects_is_one_that_may_come_again()
+    {
+        using var ground = RunnerGround.Create("");
+        // Two projects as two entries of one spec, as one spec listed twice, and a test of one project only.
+        Tool(ground, "node_modules/.bin/playwright", """
+            #!/bin/sh
+            printf '{"config":{"rootDir":"%s"},"suites":[{"title":"a.spec.ts","file":"a.spec.ts","specs":[' "$PWD"
+            printf '{"title":"both","file":"a.spec.ts","tests":[{"projectName":"chromium"},{"projectName":"firefox"}]},'
+            printf '{"title":"twice","file":"a.spec.ts","tests":[{"projectName":"chromium"}]},{"title":"twice","file":"a.spec.ts","tests":[{"projectName":"firefox"}]},'
+            printf '{"title":"once","file":"a.spec.ts","tests":[{"projectName":"chromium"}]}]}]}'
+            """);
+        var driver = new PlaywrightDriver();
+        await driver.StartAsync(ground.Repo, [], default);
+
+        var tests = await driver.ListAsync(default);
+
+        Assert.Equal([("both", true), ("twice", true), ("once", false)], tests.Select(t => (t.Name!, t.Repeats)));
+    }
+
+    [Fact]
+    public async Task A_try_Playwright_runs_again_is_not_the_test_s_result()
+    {
+        using var ground = RunnerGround.Create("");
+        // heals: fails, then passes. breaks: fails twice. cut: fails, and the run ends before its next try.
+        // half: runs twice in one project (repeatEach); one heals, and the other's failure has no next try either.
+        Tool(ground, "node_modules/.bin/playwright", """
+            #!/bin/sh
+            try() { printf '@@testwalk {"file":"%s/a.spec.ts","titles":["%s"],"project":"chromium","case":"%s","status":"%s","expected":"passed","again":%s,"message":"%s"}\n' "$PWD" "$@"; }
+            case " $* " in
+              *" --list "*)
+                printf '{"config":{"rootDir":"%s"},"suites":[{"title":"a.spec.ts","file":"a.spec.ts","specs":[' "$PWD"
+                printf '{"title":"heals","file":"a.spec.ts"},{"title":"breaks","file":"a.spec.ts"},{"title":"cut","file":"a.spec.ts"},{"title":"half","file":"a.spec.ts"}]}]}'
+                ;;
+              *)
+                try heals one failed true "first try"
+                try heals one passed false ""
+                try breaks one failed true "first try"
+                try breaks one failed false "second try"
+                try cut one failed true "only try"
+                try cut one skipped false ""
+                try half one failed true "first try"
+                try half two failed true "other repeat"
+                try half one passed false ""
+                exit 1
+                ;;
+            esac
+            """);
+        var driver = new PlaywrightDriver();
+        await driver.StartAsync(ground.Repo, [], default);
+        var tests = await driver.ListAsync(default);
+        var events = new List<DriverEvent>();
+
+        await driver.RunAsync([.. tests.Select(t => t.Id)], Path.Combine(ground.Repo, "reports"), e =>
+        {
+            events.Add(e);
+            return Task.CompletedTask;
+        }, default);
+
+        string[] Of(string name) => [.. events.Where(e => e.Test == $"a.spec.ts > {name}").Select(e => $"{e.Outcome} {e.Message}".TrimEnd())];
+        Assert.Equal(["Pass"], Of("heals"));
+        Assert.Equal(["Fail second try"], Of("breaks"));
+        Assert.Equal(["Skip", "Fail only try"], Of("cut"));
+        Assert.Equal(["Pass", "Fail other repeat"], Of("half"));
+    }
+
+    private static void Tool(RunnerGround ground, string path, string script)
+    {
+        ground.Write(path, script);
+        if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(Path.Combine(ground.Repo, path), UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+    }
+}
+
+/// <summary>What the CTest driver makes of ctest's listing.</summary>
+[Trait("Tier", "Unit")]
+public sealed class CtestListTests
+{
+    [Fact]
+    public void A_name_two_directories_share_is_one_test_that_may_come_again()
+    {
+        using var doc = System.Text.Json.JsonDocument.Parse("""{"tests":[{"name":"a"},{"name":"b"},{"name":"a"},{"name":"a"}]}""");
+
+        var tests = CtestDriver.Listed(doc.RootElement, "/repo");
+
+        Assert.Equal([("a", true), ("b", false)], tests.Select(t => (t.Id, t.Repeats)));
     }
 }

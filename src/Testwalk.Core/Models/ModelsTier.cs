@@ -75,7 +75,14 @@ public sealed record ModelCheck(string Command, ImmutableArray<string> Args, int
 }
 
 /// <summary>What a models tier's run produced: the output a judge reads, and the results to remember.</summary>
-public sealed record ModelsTierRun(ProcessOutput Output, ImmutableArray<TestObservation> Seen);
+public sealed record ModelsTierRun(ProcessOutput Output, ImmutableArray<TestObservation> Seen)
+{
+    /// <summary>How long it waited for tman to admit it: not the tier's own time.</summary>
+    public TimeSpan Waited { get; init; }
+
+    /// <summary>The host's CPU stall while it waited, which was not the tier's either.</summary>
+    public TimeSpan WaitedStall { get; init; }
+}
 
 /// <summary>
 /// A <c>models</c> tier: each <c>statewalk</c> node runs <c>statewalk &lt;command&gt; ... --json</c> through the run's
@@ -87,95 +94,209 @@ public sealed record ModelsTierRun(ProcessOutput Output, ImmutableArray<TestObse
 /// scenarios do not load) fails the tier with its message; exit 3 (a driver or TLC fault) is unreadable, never the
 /// change's. <c>tlc</c> runs under tman when this run is not already inside one, so its container carries a live
 /// <c>tman.run</c> label.
+/// <para>Each model's nodes are one batch, run in order in a slot of their own, with a batch directory and name
+/// (<c>{batch.dir}</c>, <c>{batch}</c>, <c>TMPDIR</c>, <c>TESTWALK_BATCH</c>); the models run side by side, as many as the
+/// slots (<see cref="Batching.TmanCapacity"/>), except that a tier that needs a service runs them in turn unless it names
+/// <c>slots</c>.</para>
 /// </summary>
-public sealed class ModelsTier(TestTier tier, Notifier notifier, TextWriter lines, string run)
+public sealed class ModelsTier(TestTier tier, Notifier notifier, TextWriter lines, string run, int? slots = null,
+    Batching.ITman? tman = null, Func<string, string?>? runEnvironment = null, ICpuPressure? pressure = null)
 {
     public const string ReportFile = "testwalk-models.xml";
 
     private sealed record Case(string Id, char Outcome, double? Seconds, string? Message, string? Output, ImmutableArray<string> Repro);
 
+    /// <summary>One model's nodes (its gen, check, tlc and run, in the file's order): one batch, run in one slot.</summary>
+    private sealed record Group(int Index, string Model, ImmutableArray<ModelCheck> Checks);
+
+    /// <summary>What a group produced; its lines go to the tier's output whole, when it ends, so two models never interleave.</summary>
+    private sealed class GroupRun
+    {
+        public readonly List<Case> Cases = [];
+        public readonly StringBuilder Lines = new();
+        public readonly StringBuilder Log = new();
+        public readonly List<string> Faults = [];
+        public bool Failed;
+        public ProcessOutput? StoppedByTman;
+    }
+
+    // Shared by the groups: one fetch of TLC's jar, one write of the coverage directory's .gitignore.
+    private readonly SemaphoreSlim _jar = new(1, 1);
+    private readonly Lock _coverage = new();
+
     public async Task<ModelsTierRun> RunAsync(LedgeredProcesses processes, IReadOnlyDictionary<string, string> variables, string reports,
         ImmutableArray<string> selection, Func<string, string?> environment, CancellationToken ct, string? repo = null)
     {
         repo ??= Environment.CurrentDirectory;
-        var cases = new List<Case>();
-        var log = new StringBuilder();
-        var exit = 0;
-        // A fault (a driver that broke, a tool that could not run) is never a verdict on the product, and it ends only
-        // its own node: the rest still run, and what it kept from running is listed as not run.
-        var faults = new List<string>();
         var picked = Picked(tier.Models, selection);
-        foreach (var check in tier.Models)
+        // A model's nodes stay together and in order (a run reads what its gen wrote); the models run side by side.
+        var groups = tier.Models.Where(picked.Contains).GroupBy(m => m.Model, StringComparer.Ordinal)
+            .Select((g, i) => new Group(i, g.Key, [.. g])).ToList();
+        var configured = slots ?? tier.Slots;
+        // Models that share a service (one served app, one database) would drive it at once, and a driver's reset in one
+        // would land in another's scenario: they run in turn unless the tier says they are independent (`slots N`).
+        var shared = configured is null && !tier.Needs.IsDefaultOrEmpty;
+        var (asked, stalled) = (TimeProvider.System.GetTimestamp(), pressure?.SomeTotal());
+        await using var capacity = groups.Count > 1 && !shared
+            ? await Batching.TmanCapacity.OpenAsync(configured, runEnvironment ?? environment, tman, Environment.ProcessorCount,
+                new Dictionary<string, string> { ["testwalk.run"] = run, ["testwalk.tier"] = tier.Name },
+                line => lines.WriteLineAsync($"{tier.Name}  {line}"), null, ct, Batching.SlotCost.Model)
+            : new Batching.FixedCapacity(new Batching.SlotPlan(1, shared
+                ? $"they share {string.Join(", ", tier.Needs.Select(n => n.ToString().ToLowerInvariant()))}; `slots N` runs them side by side"
+                : "one model"));
+        var waited = TimeProvider.System.GetElapsedTime(asked);
+        var waitedStall = HostLoad.Stalled(stalled, pressure?.SomeTotal());
+        var slotCount = Math.Min(capacity.Plan.Slots, Math.Max(1, groups.Count));
+        if (groups.Count > 1) await lines.WriteLineAsync($"{tier.Name}  {groups.Count} models, {slotCount} slots ({capacity.Plan.Why})");
+        var root = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(reports)) ?? reports, "batches");
+        var results = new GroupRun?[groups.Count];
+        var running = new Dictionary<Task<GroupRun>, Group>();
+        var next = 0;
+        ProcessOutput? stopped = null;
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        try
         {
-            var id = check.Id;
-            if (!picked.Contains(check)) continue;
-            List<Case> found;
-            try
+            while (next < groups.Count || running.Count > 0)
             {
-                if (check.Tool == ModelCheck.Tlc)
+                while (stopped is null && next < groups.Count && running.Count < slotCount)
                 {
-                    try
-                    {
-                        await TlcContainer.EnsureJarAsync(TlcContainer.JarPath(environment("HOME") ?? "/tmp"), ct);
-                    }
-                    catch (Exception e) when (e is HttpRequestException or IOException || e is TaskCanceledException && !ct.IsCancellationRequested)
-                    {
-                        throw new CheckUnreadableException($"tlc {check.Model}: tla2tools.jar is not cached and could not be fetched: {e.Message}");
-                    }
+                    var group = groups[next++];
+                    running[RunGroupAsync(group, processes, variables, reports, environment, root, repo, stop.Token)] = group;
                 }
-                var (argv, repro) = Command(check, reports, name => variables.TryGetValue(name, out var set) ? set : environment(name), repo);
-                var output = await processes.RunAsync($"tier '{tier.Name}' {check.Tool} {check.Command}", argv, variables, ct);
-                log.AppendLine(output.Stderr.TrimEnd());
-                // tman stopped it: no answer, and the exit goes to the judge, which reads it as tman's.
-                if (TmanExit.Judge(output.ExitCode, output.Printed) is not null)
-                    return new ModelsTierRun(output, [.. cases.Select(c => new TestObservation(tier.Name, c.Id, null, c.Outcome == 'N' ? 'S' : c.Outcome, c.Seconds))]);
-                found = check.Tool switch
-                {
-                    ModelCheck.Kw => [KwCase(check, output, reports, repro)],
-                    ModelCheck.Tlc => [TlcCase(check, output, reports, repro)],
-                    _ => StatewalkCases(check, output, repro, tier.Name),
-                };
-            }
-            catch (CheckUnreadableException e)
-            {
-                found = [new Case(id, 'N', null, e.Message, null, [])];
-            }
-            foreach (var c in found)
-            {
-                cases.Add(c);
-                if (c.Outcome == 'F')
-                {
-                    exit = 1;
-                    await notifier.PublishAsync(new TestEvent("fail", run, tier.Name, c.Id, c.Id, check.Model, c.Seconds, c.Message,
-                        Drivers.Shell.Join(c.Repro), c.Repro), ct);
-                }
-                else if (c.Outcome == 'N')
-                {
-                    faults.Add($"{c.Id}: {c.Message}");
-                    await lines.WriteLineAsync($"NOT RUN {tier.Name} {c.Id}: {c.Message}");
-                }
-            }
-            var verb = check.Tool == ModelCheck.Tlc ? "tlc" : $"{check.Tool} {check.Command}";
-            var notRun = found.Count(c => c.Outcome == 'N');
-            await lines.WriteLineAsync($"{tier.Name}  {verb} {check.Model}: {found.Count(c => c.Outcome == 'P')} passed, "
-                + $"{found.Count(c => c.Outcome == 'F')} failed, {found.Count(c => c.Outcome == 'S')} not checked"
-                + (notRun > 0 ? $", {notRun} not run" : "")
-                + (found.Count == 1 && found[0].Outcome == 'P' && found[0].Message is { } note ? $" ({note})" : ""));
-            if (!check.Args.Contains("--coverage") && CoverageFile(check) is { } coverage && File.Exists(Path.Combine(repo, coverage)))
-            {
-                await lines.WriteLineAsync($"{tier.Name}  coverage: {coverage}");
-                // And beside the tier's reports, which a caller's reports receive.
-                File.Copy(Path.Combine(repo, coverage), Path.Combine(reports, $"statewalk-coverage-{check.Slot}.json"), overwrite: true);
+                if (running.Count == 0) break;
+                var done = await Task.WhenAny(running.Keys);
+                var finished = running[done];
+                running.Remove(done);
+                var result = await done;
+                results[finished.Index] = result;
+                await lines.WriteAsync(result.Lines.ToString());
+                // tman stopped a node: no answer, and the exit goes to the judge, which reads it as tman's. What runs finishes.
+                stopped ??= result.StoppedByTman;
+                if (groups.Count > 1)
+                    slotCount = Math.Max(1, await capacity.AdjustAsync(groups.Count - next, running.Count, ct));
             }
         }
+        finally
+        {
+            // One group's fault ends the tier: none of the others outlives it, or starts its next node after the teardown.
+            if (running.Count > 0)
+            {
+                await stop.CancelAsync();
+                try { await Task.WhenAll(running.Keys); }
+                catch (Exception) { }
+            }
+        }
+        var ran = results.OfType<GroupRun>().ToList();
+        var cases = ran.SelectMany(r => r.Cases).ToList();
+        ImmutableArray<TestObservation> seen = [.. cases.Select(c => new TestObservation(tier.Name, c.Id, null, c.Outcome == 'N' ? 'S' : c.Outcome, c.Seconds))];
+        if (stopped is not null) return new ModelsTierRun(stopped, seen) { Waited = waited, WaitedStall = waitedStall };
         WriteJunit(Path.Combine(reports, ReportFile), cases);
+        var faults = ran.SelectMany(r => r.Faults).ToList();
+        var exit = ran.Any(r => r.Failed) ? 1 : 0;
         // A product failure is a verdict whatever else broke; with none, a fault leaves the tier unjudged, never passed.
         if (exit == 0 && faults.Count > 0)
             throw new CheckUnreadableException($"{faults.Count} model check{(faults.Count == 1 ? "" : "s")} did not run, for a driver or tool fault "
                 + $"(never the product's): {string.Join("; ", faults.Take(5))}{(faults.Count > 5 ? $"; and {faults.Count - 5} more" : "")}");
-        return new ModelsTierRun(new ProcessOutput(exit, "", log.ToString()),
-            [.. cases.Select(c => new TestObservation(tier.Name, c.Id, null, c.Outcome == 'N' ? 'S' : c.Outcome, c.Seconds))]);
+        return new ModelsTierRun(new ProcessOutput(exit, "", string.Concat(ran.Select(r => r.Log.ToString()))), seen) { Waited = waited, WaitedStall = waitedStall };
     }
+
+    /// <summary>
+    /// One model's nodes in order, in a batch directory of their own (<c>{batch}</c>, <c>{batch.dir}</c> in their
+    /// arguments, <c>TMPDIR</c> and <c>TESTWALK_BATCH</c> in their environment), removed when they end.
+    /// </summary>
+    private async Task<GroupRun> RunGroupAsync(Group group, LedgeredProcesses processes, IReadOnlyDictionary<string, string> tierVariables,
+        string reports, Func<string, string?> environment, string root, string repo, CancellationToken ct)
+    {
+        await Task.Yield();
+        var result = new GroupRun();
+        var place = Batching.BatchPlace.Make(root, run, tier.Name, $"m{group.Index}");
+        var variables = place.Variables(tierVariables);
+        try
+        {
+            foreach (var node in group.Checks)
+            {
+                var check = node with { Args = [.. node.Args.Select(place.Fill)] };
+                var id = check.Id;
+                List<Case> found;
+                try
+                {
+                    if (check.Tool == ModelCheck.Tlc)
+                    {
+                        await _jar.WaitAsync(ct);
+                        try
+                        {
+                            await TlcContainer.EnsureJarAsync(TlcContainer.JarPath(environment("HOME") ?? "/tmp"), ct);
+                        }
+                        catch (Exception e) when (e is HttpRequestException or IOException || e is TaskCanceledException && !ct.IsCancellationRequested)
+                        {
+                            throw new CheckUnreadableException($"tlc {check.Model}: tla2tools.jar is not cached and could not be fetched: {e.Message}");
+                        }
+                        finally
+                        {
+                            _jar.Release();
+                        }
+                    }
+                    var (argv, repro) = Command(check, reports, name => variables.TryGetValue(name, out var set) ? set : environment(name), repo);
+                    var output = await processes.RunAsync($"tier '{tier.Name}' {check.Tool} {check.Command}", argv, variables, ct);
+                    result.Log.AppendLine(output.Stderr.TrimEnd());
+                    if (TmanExit.Judge(output.ExitCode, output.Printed) is not null)
+                    {
+                        result.StoppedByTman = output;
+                        return result;
+                    }
+                    found = check.Tool switch
+                    {
+                        ModelCheck.Kw => [KwCase(check, output, reports, repro)],
+                        ModelCheck.Tlc => [TlcCase(check, output, reports, repro)],
+                        _ => StatewalkCases(check, output, repro, tier.Name),
+                    };
+                }
+                catch (CheckUnreadableException e)
+                {
+                    found = [new Case(id, 'N', null, e.Message, null, [])];
+                }
+                foreach (var c in found)
+                {
+                    result.Cases.Add(c);
+                    if (c.Outcome == 'F')
+                    {
+                        result.Failed = true;
+                        await notifier.PublishAsync(new TestEvent("fail", run, tier.Name, c.Id, c.Id, check.Model, c.Seconds, c.Message,
+                            Drivers.Shell.Join(c.Repro), c.Repro), ct);
+                    }
+                    else if (c.Outcome == 'N')
+                    {
+                        result.Faults.Add($"{c.Id}: {c.Message}");
+                        result.Lines.AppendLine($"NOT RUN {tier.Name} {c.Id}: {c.Message}");
+                    }
+                }
+                var verb = check.Tool == ModelCheck.Tlc ? "tlc" : $"{check.Tool} {check.Command}";
+                var notRun = found.Count(c => c.Outcome == 'N');
+                result.Lines.AppendLine($"{tier.Name}  {verb} {check.Model}: {found.Count(c => c.Outcome == 'P')} passed, "
+                    + $"{found.Count(c => c.Outcome == 'F')} failed, {found.Count(c => c.Outcome == 'S')} not checked"
+                    + (notRun > 0 ? $", {notRun} not run" : "")
+                    + (found.Count == 1 && found[0].Outcome == 'P' && found[0].Message is { } note ? $" ({note})" : ""));
+                if (!check.Args.Contains("--coverage") && CoverageFile(check) is { } coverage && File.Exists(RunCoverage(reports, check)))
+                {
+                    // statewalk wrote it beside this run's reports (which a caller's reports receive); the repository's copy
+                    // is replaced whole, by a rename, so a run that finishes beside this one never leaves half a file.
+                    var published = Path.Combine(repo, coverage);
+                    var staged = $"{published}.{run}.tmp";
+                    File.Copy(RunCoverage(reports, check), staged, overwrite: true);
+                    File.Move(staged, published, overwrite: true);
+                    result.Lines.AppendLine($"{tier.Name}  coverage: {coverage}");
+                }
+            }
+            return result;
+        }
+        finally
+        {
+            if (place.Remove() is { } why) result.Lines.AppendLine($"{tier.Name}  {why}");
+        }
+    }
+
+    /// <summary>Where statewalk writes a run node's coverage: this run's own reports, so no other writer shares the path.</summary>
+    private static string RunCoverage(string reports, ModelCheck check) => Path.Combine(reports, $"statewalk-coverage-{check.Slot}.json");
 
     /// <summary>Where a models tier's coverage goes, relative to the repository; it ignores itself in git.</summary>
     public const string CoverageRoot = ".testwalk";
@@ -242,13 +363,16 @@ public sealed class ModelsTier(TestTier tier, Notifier notifier, TextWriter line
                 // check and tlc write their exports; they go beside the tier's reports, never into the repository.
                 if (check.Command is "check" or "tlc" && !check.Args.Contains("--out"))
                     argv = [.. argv, "--out", Path.Combine(reports, $"statewalk-{check.Slot}")];
-                // run keeps statewalk's coverage where the run says: .testwalk/coverage/<tier>/<model>.json in the repository.
+                // run writes statewalk's coverage beside this run's own reports, never straight into the repository, where
+                // another run in the same checkout may write the same model's; it is published to
+                // .testwalk/coverage/<tier>/<model>.json once the node is done.
                 if (check.Command == "run" && !check.Args.Contains("--coverage") && CoverageFile(check) is { } coverage)
                 {
                     Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(repo, coverage))!);
                     var ignore = Path.Combine(repo, CoverageRoot, ".gitignore");
-                    if (!File.Exists(ignore)) File.WriteAllText(ignore, "*\n");
-                    argv = [.. argv, "--coverage", Path.Combine(repo, coverage)];
+                    lock (_coverage)
+                        if (!File.Exists(ignore)) File.WriteAllText(ignore, "*\n");
+                    argv = [.. argv, "--coverage", RunCoverage(reports, check)];
                 }
                 if (check.Command == "tlc" && tman) argv = ["tman", "run", "--", .. argv];
                 // statewalk's own line passes once the model holds, so what failed is run again through testwalk.
