@@ -9,6 +9,9 @@ have=$(command -v statewalk >/dev/null && ver statewalk || true)
 if [ "$have" != "$want" ]; then
   echo "statewalk ${have:-missing} is not the pin $want: installing $want for this job"
   dir="$RUNNER_TEMP/statewalk-$want"
+  # A self-hosted runner empties RUNNER_TEMP of files between jobs but can leave the folders, and dotnet takes the
+  # leftover .store/statewalk/<version> for an installed tool and fails. Only empty folders go.
+  if [ -d "$dir" ]; then find "$dir" -depth -type d -empty -delete; fi
   [ -x "$dir/statewalk" ] || dotnet tool install Statewalk --version "$want" --tool-path "$dir"
   echo "$dir" >> "$GITHUB_PATH"
   have=$(ver "$dir/statewalk")
