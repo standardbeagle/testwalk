@@ -19,7 +19,8 @@
   may count on being alone with it.
 - **A test reported more than once in one run (built for two frameworks) passes only when every report does**, in a retry
   too; before, the last report decided. A driver marks such a test with `repeats`; the
-  dotnet, ctest (one name in two directories) and Playwright (one test in several projects) drivers do.
+  dotnet, ctest (one name in two directories) and Playwright (one test in several projects) drivers do. A failed try that
+  Playwright runs again (its config's own `retries`) is not a report: the test's last try is.
 - **Tests left out after a failure that no result shows make the tier `unreadable`**, never a pass.
 - **Waiting for tman's admission does not count as a tier's time**, nor the host's load during it as the tier's load.
 - **A models tier runs each model as a batch, the models side by side** (in slots, as a driver tier does), each with
