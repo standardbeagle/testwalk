@@ -230,10 +230,10 @@ public sealed class PlaywrightDriverTests
     {
         using var ground = RunnerGround.Create("");
         // heals: fails, then passes. breaks: fails twice. cut: fails, and the run ends before its next try.
-        // half: heals in one project, and the other's failure has no next try either.
+        // half: runs twice in one project (repeatEach); one heals, and the other's failure has no next try either.
         Tool(ground, "node_modules/.bin/playwright", """
             #!/bin/sh
-            try() { printf '@@testwalk {"file":"%s/a.spec.ts","titles":["%s"],"project":"%s","status":"%s","expected":"passed","again":%s,"message":"%s"}\n' "$PWD" "$@"; }
+            try() { printf '@@testwalk {"file":"%s/a.spec.ts","titles":["%s"],"project":"chromium","case":"%s","status":"%s","expected":"passed","again":%s,"message":"%s"}\n' "$PWD" "$@"; }
             case " $* " in
               *" --list "*)
                 printf '{"config":{"rootDir":"%s"},"suites":[{"title":"a.spec.ts","file":"a.spec.ts","specs":[' "$PWD"
@@ -247,7 +247,7 @@ public sealed class PlaywrightDriverTests
                 try cut one failed true "only try"
                 try cut one skipped false ""
                 try half one failed true "first try"
-                try half two failed true "other project"
+                try half two failed true "other repeat"
                 try half one passed false ""
                 exit 1
                 ;;
@@ -268,7 +268,7 @@ public sealed class PlaywrightDriverTests
         Assert.Equal(["Pass"], Of("heals"));
         Assert.Equal(["Fail second try"], Of("breaks"));
         Assert.Equal(["Skip", "Fail only try"], Of("cut"));
-        Assert.Equal(["Pass", "Fail other project"], Of("half"));
+        Assert.Equal(["Pass", "Fail other repeat"], Of("half"));
     }
 
     private static void Tool(RunnerGround ground, string path, string script)

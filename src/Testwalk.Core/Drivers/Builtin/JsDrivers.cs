@@ -235,8 +235,8 @@ public sealed class PlaywrightDriver : JsDriver
         var files = wanted.Values.Select(t => Path.GetRelativePath(ProjectDirectory, Path.Combine(Root, t.File!)).Replace('\\', '/')).Distinct().ToArray();
         var pattern = string.Join('|', wanted.Values.Select(t => Regex.Escape(t.Name!.Split(" > ")[^1])).Distinct());
         var reported = new HashSet<string>();
-        // Failed tries Playwright said it would run again, by test and project; a later pass or final failure settles one.
-        var open = new Dictionary<(string Id, string? Project), DriverEvent>();
+        // Failed tries Playwright said it would run again, by its own id (one per project and repeat); that one's later pass or final failure settles it.
+        var open = new Dictionary<(string Id, string? Case), DriverEvent>();
         var result = await ToolProcess.RunAsync([.. Tool("playwright"), "test", $"--reporter={reporter}", "--grep", pattern, .. Flags, .. files],
             ProjectDirectory, async line =>
             {
@@ -250,7 +250,7 @@ public sealed class PlaywrightDriver : JsDriver
                         : status == "skipped" ? DriverOutcome.Skip : DriverOutcome.Fail;
                     var told = new DriverEvent(id, outcome, Num(e, "duration"), Str(e, "message"), Str(e, "stack"),
                         ["npx", "playwright", "test", wanted[id].File!, "--grep", Regex.Escape(titles[^1])]);
-                    var key = (id, Str(e, "project"));
+                    var key = (id, Str(e, "case"));
                     if (e.TryGetProperty("again", out var again) && again.ValueKind == JsonValueKind.True)
                     {
                         open[key] = told;

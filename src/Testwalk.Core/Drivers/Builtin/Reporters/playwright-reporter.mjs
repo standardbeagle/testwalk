@@ -9,6 +9,8 @@ export default class TestwalkReporter {
       file: test.location.file,
       titles,
       project: test.parent && test.parent.project ? test.parent.project().name : null,
+      // Playwright's own id: it differs by project and by repeat (repeatEach), where file and titles are the same.
+      case: test.id,
       status: result.status,
       expected: test.expectedStatus,
       retry: result.retry,
