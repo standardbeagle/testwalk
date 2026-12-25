@@ -6,6 +6,10 @@
   line that was not indented, and VSTest indents only the first line of a message, so the event and the report held
   `Assert.Equal() Failure` and nothing of what differed. (#3)
 
+- **`testwalk init models go --seams` writes Go pause points** into the project's `internal/seams`: the guarded
+  `seams.At` call, `Arm`, `Settle` and `Release` for a driver built with `-tags statewalk`, and a test that builds the
+  module's programs and fails when a normal build holds a point's name or a symbol of the package. (#20)
+
 ## 0.2.7 (2026-12-22)
 
 - **Every run shows up in BeagleTerm's Checks panel**, however it was started, on a host that has BeagleTerm: a check per

@@ -248,6 +248,19 @@ public sealed class ModelsInitTests : IDisposable
     }
 
     [Fact]
+    public void Init_models_writes_go_pause_points_only_when_asked_and_only_for_go()
+    {
+        ModelsInit.Init(_repo.FullName, ["go"]).ToList();
+        Assert.False(Directory.Exists(Path.Combine(_repo.FullName, "internal")));
+
+        ModelsInit.Init(_repo.FullName, ["go", "--seams"]).ToList();
+        Assert.Equal(["absence_test.go", "seams.go", "seams_off.go", "seams_on.go", "seams_on_test.go"],
+            Directory.EnumerateFiles(Path.Combine(_repo.FullName, "internal/seams")).Select(Path.GetFileName).Order(StringComparer.Ordinal));
+        var refused = Assert.Throws<AdapterInitRefusedException>(() => ModelsInit.Init(_repo.FullName, ["dotnet", "--seams"]));
+        Assert.Contains("Statewalk.Seams", refused.Message);
+    }
+
+    [Fact]
     public void Init_models_for_a_kw_app_writes_its_check_and_verify_lines()
     {
         File.WriteAllText(Path.Combine(_repo.FullName, "teams.app.kw"), "(app teams)\n");
@@ -255,6 +268,81 @@ public sealed class ModelsInitTests : IDisposable
         var plan = TestPlanFile.Read(File.ReadAllText(Path.Combine(_repo.FullName, "testwalk.kdl")));
         Assert.Equal(["kw check teams.app.kw", "kw verify teams.app.kw"], plan.Tiers.Single(t => t.Name == "models").Models.Select(m => m.Id));
         Assert.False(Directory.Exists(Path.Combine(_repo.FullName, "models")));
+    }
+}
+
+/// <summary><c>init models go --seams</c> in a Go module, judged by the go command itself: the pause points work with the tag and are absent without it.</summary>
+[Trait("Tier", "Integration")]
+public sealed class GoSeamsTests : IDisposable
+{
+    private const string Guarded = "\tif seams.Enabled {\n\t\tseams.At(\"shop.pay.read\")\n\t}\n";
+
+    private readonly DirectoryInfo _repo = Directory.CreateTempSubdirectory("testwalk-go-seams-");
+
+    public GoSeamsTests()
+    {
+        File.WriteAllText(Path.Combine(_repo.FullName, "go.mod"), "module example.com/shop\n\ngo 1.22\n");
+        ModelsInit.Init(_repo.FullName, ["--seams"]).ToList();
+    }
+
+    public void Dispose() => _repo.Delete(recursive: true);
+
+    private void Program(string point) => File.WriteAllText(Path.Combine(_repo.FullName, "main.go"),
+        "package main\n\nimport \"example.com/shop/internal/seams\"\n\nfunc main() {\n" + point + "\tprintln(\"paid\")\n}\n");
+
+    private async Task<(int Exit, string Output)> Go(params string[] args)
+    {
+        var start = new ProcessStartInfo("go") { WorkingDirectory = _repo.FullName, RedirectStandardOutput = true, RedirectStandardError = true };
+        foreach (var arg in args) start.ArgumentList.Add(arg);
+        using var go = Process.Start(start)!;
+        var (stdout, stderr) = (go.StandardOutput.ReadToEndAsync(), go.StandardError.ReadToEndAsync());
+        await go.WaitForExitAsync();
+        return (go.ExitCode, await stdout + await stderr);
+    }
+
+    [Fact]
+    public async Task A_step_parks_with_the_tag_and_a_normal_program_holds_no_point()
+    {
+        Program(Guarded);
+
+        foreach (var args in new string[][] { ["vet", "./..."], ["vet", "-tags", "statewalk", "./..."] })
+        {
+            var (exit, output) = await Go(args);
+            Assert.True(exit == 0, output);
+        }
+        var tagged = await Go("test", "-race", "-count=1", "-v", "-tags", "statewalk", "./internal/seams");
+        Assert.True(tagged.Exit == 0, tagged.Output);
+        Assert.Equal(2, tagged.Output.Split("--- PASS").Length - 1);
+        var normal = await Go("test", "-count=1", "-v", "./internal/seams");
+        Assert.True(normal.Exit == 0, normal.Output);
+        Assert.Contains("--- PASS: TestNoPausePointIsInANormalBuild", normal.Output);
+    }
+
+    [Fact]
+    public async Task A_point_without_its_guard_and_one_that_no_program_holds_fail_the_absence_check()
+    {
+        Program("\tseams.At(\"shop.pay.read\")\n");
+        var unguarded = await Go("test", "-count=1", "./internal/seams");
+        Assert.True(unguarded.Exit != 0, unguarded.Output);
+        Assert.Contains("build: holds \"example.com/shop/internal/seams.\"", unguarded.Output);
+
+        Program(Guarded);
+        Directory.CreateDirectory(Path.Combine(_repo.FullName, "unused"));
+        File.WriteAllText(Path.Combine(_repo.FullName, "unused", "unused.go"),
+            "package unused\n\nimport \"example.com/shop/internal/seams\"\n\nfunc F() {\n" + Guarded.Replace("pay", "ship") + "}\n");
+        var unlinked = await Go("test", "-count=1", "./internal/seams");
+        Assert.True(unlinked.Exit != 0, unlinked.Output);
+        Assert.Contains("point \"shop.ship.read\" is in no program", unlinked.Output);
+        Assert.DoesNotContain("build: holds", unlinked.Output);
+    }
+
+    [Fact]
+    public async Task A_module_with_no_point_yet_skips_the_absence_check()
+    {
+        var (exit, output) = await Go("test", "-count=1", "-v", "./internal/seams");
+
+        Assert.True(exit == 0, output);
+        Assert.Contains("--- SKIP: TestNoPausePointIsInANormalBuild", output);
     }
 }
 
