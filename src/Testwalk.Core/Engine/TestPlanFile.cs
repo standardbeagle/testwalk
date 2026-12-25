@@ -354,6 +354,12 @@ public static partial class TestPlanFile
                     throw new TestPlanRefusedException(child.Line, "statewalk gen writes the scenarios a later run node reads: `statewalk \"gen\" \"model.kdl\" \"--out\" \"<dir>\"`");
                 if (words[0] == "run" && !words.Contains("--driver"))
                     throw new TestPlanRefusedException(child.Line, "statewalk run needs its scenarios and `--driver \"<command>\"`");
+                if (words.Contains(Models.ModelCheck.ExpectViolation) && words[0] is not ("check" or "tlc"))
+                    throw new TestPlanRefusedException(child.Line, $"{Models.ModelCheck.ExpectViolation} is for statewalk check and tlc, which look for violations; {words[0]} does not");
+                if (words[1] == Models.ModelCheck.ExpectViolation)
+                    throw new TestPlanRefusedException(child.Line, $"statewalk {words[0]} takes the model first: `statewalk \"{words[0]}\" \"model.kdl\" \"{Models.ModelCheck.ExpectViolation}\"`");
+                if (words.Count(w => w == Models.ModelCheck.ExpectViolation) > 1)
+                    throw new TestPlanRefusedException(child.Line, $"{Models.ModelCheck.ExpectViolation} is given twice; a node names one invariant");
                 models.AddRange(Models.ModelGlob.Expand(words[0], words[1..], child.Line, directory));
                 continue;
             }

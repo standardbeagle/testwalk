@@ -36,6 +36,25 @@ public sealed record ModelCheck(string Command, ImmutableArray<string> Args, int
     /// </summary>
     public string Slot { get; init; } = Line.ToString(CultureInfo.InvariantCulture);
 
+    /// <summary>
+    /// The node's word for a model or a config that pins a known defect: the node passes while the checker finds the
+    /// violation. On a <c>statewalk</c> node the invariant that must break may follow it.
+    /// </summary>
+    public const string ExpectViolation = "--expect-violation";
+
+    /// <summary>Whether the node passes by a violation.</summary>
+    public bool ExpectsViolation => Args.Contains(ExpectViolation);
+
+    /// <summary>The invariant a <c>statewalk</c> node says must break; null when any may.</summary>
+    public string? ExpectedInvariant => Tool == Statewalk && Args.IndexOf(ExpectViolation) is var at and >= 0 && NamesInvariant(Args, at) ? Args[at + 1] : null;
+
+    /// <summary>The words statewalk is given: the node's, without <see cref="ExpectViolation"/> and its invariant.</summary>
+    public ImmutableArray<string> StatewalkArgs =>
+        Args.IndexOf(ExpectViolation) is var at and >= 0 ? Args.RemoveRange(at, NamesInvariant(Args, at) ? 2 : 1) : Args;
+
+    private static bool NamesInvariant(ImmutableArray<string> args, int at) =>
+        at + 1 < args.Length && !args[at + 1].StartsWith("--", StringComparison.Ordinal);
+
     /// <summary>The node's test id. statewalk's keep their first spelling (<c>check order.kdl</c>) so history carries over.</summary>
     public string Id => Tool switch
     {
@@ -58,7 +77,8 @@ public sealed record ModelsTierRun(ProcessOutput Output, ImmutableArray<TestObse
 /// A <c>models</c> tier: each <c>statewalk</c> node runs <c>statewalk &lt;command&gt; ... --json</c> through the run's
 /// ledger, and its JSON becomes test results that join the run's verdict and its stream. <c>check</c> and
 /// <c>tlc</c> are one test each (<c>check &lt;model&gt;</c>), failed by a violation, a deadlock, a truncated
-/// exploration or a TLC finding, each named in its message; <c>run</c> is one test per scenario
+/// exploration or a TLC finding, each named in its message, or with <c>--expect-violation</c> passed by a broken
+/// invariant and failed by its absence; <c>run</c> is one test per scenario
 /// (<c>run &lt;model&gt; &gt; &lt;scenario&gt;</c>), its <c>not_checked</c> a skip. statewalk's exit 2 (the model or the
 /// scenarios do not load) fails the tier with its message; exit 3 (a driver or TLC fault) is unreadable, never the
 /// change's. <c>tlc</c> runs under tman when this run is not already inside one, so its container carries a live
@@ -214,7 +234,7 @@ public sealed class ModelsTier(TestTier tier, Notifier notifier, TextWriter line
             }
             default:
             {
-                ImmutableArray<string> argv = ["statewalk", check.Command, .. check.Args, "--json"];
+                ImmutableArray<string> argv = ["statewalk", check.Command, .. check.StatewalkArgs, "--json"];
                 // check and tlc write their exports; they go beside the tier's reports, never into the repository.
                 if (check.Command is "check" or "tlc" && !check.Args.Contains("--out"))
                     argv = [.. argv, "--out", Path.Combine(reports, $"statewalk-{check.Slot}")];
@@ -227,7 +247,11 @@ public sealed class ModelsTier(TestTier tier, Notifier notifier, TextWriter line
                     argv = [.. argv, "--coverage", Path.Combine(repo, coverage)];
                 }
                 if (check.Command == "tlc" && tman) argv = ["tman", "run", "--", .. argv];
-                return (argv, ["statewalk", check.Command, .. check.Args]);
+                // statewalk's own line passes once the model holds, so what failed is run again through testwalk.
+                ImmutableArray<string> repro = check.ExpectsViolation
+                    ? ["testwalk", "--tier", tier.Name, "--select", check.Id]
+                    : ["statewalk", check.Command, .. check.StatewalkArgs];
+                return (argv, repro);
             }
         }
     }
@@ -245,6 +269,7 @@ public sealed class ModelsTier(TestTier tier, Notifier notifier, TextWriter line
             (_, 2, _) => [new Case(check.Id, 'F', null, $"statewalk refused the input (exit 2): {ErrorOf(json) ?? Excerpt(output)}", output.Printed, repro)],
             (_, _, null) => throw new CheckUnreadableException($"statewalk {check.Command} {check.Model} printed no JSON (exit {output.ExitCode}): {Excerpt(output)}"),
             ("run", _, { } j) => Scenarios(check, j, tierName),
+            (_, _, { } j) when check.ExpectsViolation => [Expected(check, j, output.ExitCode, repro)],
             (_, _, { } j) => [Whole(check.Id, check, j, output.ExitCode, repro)],
         };
     }
@@ -309,18 +334,60 @@ public sealed class ModelsTier(TestTier tier, Notifier notifier, TextWriter line
             { Fault: { } fault } => throw new CheckUnreadableException($"tlc {check.Model} could not run: {fault}"),
             { Refused: { } why } => new Case(check.Id, 'F', null, $"TLC refused the spec: {why}", output.Printed, repro),
             // A config that pins a known defect (an as-built model) passes by finding it, and fails when it no longer does.
-            { Findings.Length: > 0 } when check.Args.Contains(TlcContainer.ExpectViolation) =>
+            { Findings.Length: > 0 } when check.ExpectsViolation =>
                 new Case(check.Id, 'P', null, $"found as expected: {verdict.Findings[0].Split(", shortest trace")[0]}", null, repro),
             { Findings.Length: > 0 } => new Case(check.Id, 'F', null, string.Join("; ", verdict.Findings), printed, repro),
-            _ when check.Args.Contains(TlcContainer.ExpectViolation) =>
-                new Case(check.Id, 'F', null, $"{TlcContainer.ExpectViolation}: TLC found no violation ({verdict.Summary}); the defect this config pins is gone, or the config no longer reaches it", null, repro),
+            _ when check.ExpectsViolation =>
+                new Case(check.Id, 'F', null, $"{ModelCheck.ExpectViolation}: TLC found no violation ({verdict.Summary}); the defect this config pins is gone, or the config no longer reaches it", null, repro),
             _ => new Case(check.Id, 'P', null, verdict.Summary, null, repro),
         };
     }
 
-    private static Case Whole(string id, ModelCheck check, JsonElement json, int exitCode, ImmutableArray<string> repro)
+    /// <summary>
+    /// A model that must break an invariant. A deadlock or a truncated exploration is not what it pins: it passes only
+    /// by an invariant, the named one if the node names one.
+    /// </summary>
+    private static Case Expected(ModelCheck check, JsonElement json, int exitCode, ImmutableArray<string> repro)
     {
-        if (exitCode == 0 && json.TryGetProperty("ok", out var ok) && ok.GetBoolean()) return new Case(id, 'P', null, null, null, repro);
+        var broken = BrokenInvariants(check, json);
+        var wanted = check.ExpectedInvariant;
+        var found = wanted is null ? broken.FirstOrDefault() : broken.FirstOrDefault(rule => IsRule(check, rule, wanted));
+        if (exitCode == 1 && found is not null) return new Case(check.Id, 'P', null, $"found as expected: invariant {found} is broken", null, repro);
+        var missing = wanted is null ? "no invariant is broken" : $"invariant {wanted} is not broken";
+        var instead = Holds(json, exitCode)
+            ? "the model holds, so it no longer shows the defect it pins"
+            : $"found instead: {Problems(check, json, exitCode)}";
+        return new Case(check.Id, 'F', null, $"{ModelCheck.ExpectViolation}: {missing} in {check.Model}; {instead}", json.GetRawText(), repro);
+    }
+
+    /// <summary>The model's invariants a report says are broken, by the names the report gives them.</summary>
+    private static List<string> BrokenInvariants(ModelCheck check, JsonElement json) =>
+        json.TryGetProperty(check.Command == "tlc" ? "findings" : "violations", out var all) && all.ValueKind == JsonValueKind.Array
+            ? [.. all.EnumerateArray().Where(v => Str(v, "kind") == "invariant").Select(v => Str(v, "rule")).OfType<string>()
+                // TypeOK is the exported module's own, about its types: breaking it says nothing about the model's invariants.
+                .Where(rule => check.Command != "tlc" || rule != "TypeOK")]
+            : [];
+
+    /// <summary>
+    /// Whether a report's <paramref name="rule"/> is the model's invariant <paramref name="name"/>. TLC knows it by the
+    /// name statewalk exports it under: <c>day-cap</c> is <c>Inv_day_cap</c>.
+    /// </summary>
+    private static bool IsRule(ModelCheck check, string rule, string name)
+    {
+        if (check.Command != "tlc") return rule == name;
+        var exported = string.Concat(name.Select(c => char.IsAsciiLetterOrDigit(c) ? c : '_'));
+        return rule == $"Inv_{(exported.Length > 0 && char.IsAsciiDigit(exported[0]) ? "M_" : "")}{exported}";
+    }
+
+    private static bool Holds(JsonElement json, int exitCode) => exitCode == 0 && json.TryGetProperty("ok", out var ok) && ok.GetBoolean();
+
+    private static Case Whole(string id, ModelCheck check, JsonElement json, int exitCode, ImmutableArray<string> repro) =>
+        Holds(json, exitCode)
+            ? new Case(id, 'P', null, null, null, repro)
+            : new Case(id, 'F', null, Problems(check, json, exitCode), json.GetRawText(), repro);
+
+    private static string Problems(ModelCheck check, JsonElement json, int exitCode)
+    {
         var problems = new List<string>();
         if (json.TryGetProperty("violations", out var violations) && violations.ValueKind == JsonValueKind.Array)
             foreach (var v in violations.EnumerateArray())
@@ -329,8 +396,7 @@ public sealed class ModelsTier(TestTier tier, Notifier notifier, TextWriter line
             foreach (var f in findings.EnumerateArray()) problems.Add($"{Str(f, "kind")} {Str(f, "rule")}");
         if (json.TryGetProperty("truncated", out var t) && t.ValueKind == JsonValueKind.True) problems.Add("the exploration was truncated");
         if (json.TryGetProperty("completed", out var c) && c.ValueKind == JsonValueKind.False) problems.Add("TLC did not complete");
-        var message = problems.Count == 0 ? $"statewalk {check.Command} exited {exitCode}" : string.Join("; ", problems);
-        return new Case(id, 'F', null, message, json.GetRawText(), repro);
+        return problems.Count == 0 ? $"statewalk {check.Command} exited {exitCode}" : string.Join("; ", problems);
     }
 
     private static List<Case> Scenarios(ModelCheck check, JsonElement json, string tierName)

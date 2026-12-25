@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **`--expect-violation` on `statewalk "check"` and `statewalk "tlc"` nodes**: the node passes while the model breaks an
+  invariant and fails once it holds, so a model with its protection taken out runs beside the protected one. A word
+  after the flag names the invariant that must break. A deadlock or a truncated exploration does not count (#11, #21).
+
 ## 0.2.7 (2026-12-22)
 
 - **Every run shows up in BeagleTerm's Checks panel**, however it was started, on a host that has BeagleTerm: a check per
