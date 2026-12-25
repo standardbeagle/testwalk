@@ -162,7 +162,8 @@ caller (a CI job, a pre-merge check, another tool) reads the verdict from stdout
 When the caller sets `TESTWALK_TEST_REPORTS`, every tier's reports reach that directory as JUnit,
 each file prefixed with its tier's name: a JUnit tier's files copied, a TRX tier's tests written as
 `<tier>-trx.xml`, each named as its TRX names it. The caller reads one format, so a selection that
-ran only .NET tests is counted, not judged vacuous, and the tests keep their names. A project's `./test` runs testwalk through a tman alias: `alias "test" { command "testwalk"; }` in `.tman.kdl`,
+ran only .NET tests is counted, not judged vacuous, and the tests keep their names. On a host with BeagleTerm the same verdicts, per
+tier, are in its Checks panel (`TESTWALK_CHECKS=off` turns that off; docs/scheduling.md, "BeagleTerm's Checks panel"). A project's `./test` runs testwalk through a tman alias: `alias "test" { command "testwalk"; }` in `.tman.kdl`,
 then `tman init --shims` writes `./test`, which runs `tman run --alias test` with its arguments appended. Not
 `tman run --alias test -- testwalk "$@"`: with `--alias`, tman runs the alias's own command and appends what follows.
 
@@ -933,7 +934,7 @@ under the original runner.
 | `fail-fast` | top level | a driver tier stops after the batch holding its first failure that is not a flake (also `--fail-fast`) |
 | `notify "beagleterm" ["<process>"]` | top level | post each failure to BeagleTerm, and message the process when one is named ([scheduling.md](scheduling.md)) |
 | `notify-command "<shell>"` | top level | run the command per failure, the event's JSON on its stdin |
-| `statewalk "check"\|"tlc"\|"run" <model> <args>...` | tier (repeatable) | a `models` tier: run statewalk and join its results to the run (below) |
+| `statewalk "check"\|"tlc"\|"run" <model> <args>...` | tier (repeatable) | a `models` tier: run statewalk and join its results to the run (below); `<model>` may be a glob over one directory (`"models/*.kdl"`), one node per file it matches, and `{model}` in `<args>` is each model's name |
 | `kw "check"\|"verify"\|"conform"\|"diff" <app.kw> <args>...` | tier (repeatable) | a `models` tier: run kw on a kw app (below) |
 | `tlc "<module.tla>" <args>...` | tier (repeatable) | a `models` tier: run TLC on a hand-written TLA+ module (below) |
 | `env "NAME" "<value>"` | tier (repeatable) | set for every process the tier runs (its command, driver, statewalk and the driver statewalk starts); takes the tier's placeholders, `{repo}` among them (`env "TMAN_BIN" "{repo}/build/tman"`); no shell expands it, so `$PWD` stays as written |
@@ -963,6 +964,24 @@ tier "models" {
 }
 ```
 
+A project whose models share one directory names each kind of node once, with a glob, and a model added to the
+directory is checked without an edit to the file (so two branches that each add a model never touch the same line):
+
+```kdl
+tier "models" {
+  statewalk "check" "models/*.kdl"
+  statewalk "gen" "models/*.kdl" "--out" "{reports}/features/{model}"
+  statewalk "run" "models/*.kdl" "{reports}/features/{model}" "--driver" "dotnet run --project Order.Driver"
+}
+```
+
+A glob's `*` and `?` stand in the file name only, matched in the directory the test file is in (`models/*.kdl`
+reaches `models/order.kdl`, never `models/old/order.kdl`). The node stands for one node per file it matches, in
+ordinal order, each exactly the node that names that file: its test id is `check models/order.kdl`, so history
+carries over from written-out nodes. `{model}` in the node's other words is the model's file name without its
+extension (`order`), in a node that names one model too. The test file itself is never one of the models a glob matches. A glob that matches nothing is refused, as is a wildcard in
+a directory name or `{model}` in the model itself.
+
 Each node runs `statewalk <command> <args> --json` through the run's ledger, with the tier's env contract and
 placeholders. `check` and `tlc` are one test each (`check <model>`, `tlc <model>`), failed by a violation, a deadlock, a
 truncated exploration or a TLC finding, each named in the failure; their exports go beside the tier's reports
@@ -971,10 +990,11 @@ scenario a skip; a failed one carries statewalk's expected/observed table and th
 it into its finding, its live event and its JUnit failure, with a repro that runs it alone through testwalk
 (`testwalk --tier models --select 'run order.kdl > <scenario>'`). Selecting a run node, or one of its scenarios,
 also runs the `gen` node whose `--out` it reads. Unless the node gives `--coverage`, statewalk's coverage goes to
-`.testwalk/coverage/<tier>/<model>.json` in the repository (the model file's name without `.kdl`, with `-<line>`
+`.testwalk/coverage/<tier>/<model>.json` in the repository (the model file's name without `.kdl`, with `-<slot>`
 added when two run nodes in the tier share a model), and the run prints that path (`models  coverage:
 .testwalk/coverage/models/order.json`); `.testwalk/` ignores itself in git. A caller's `TESTWALK_TEST_REPORTS`
-also receives it, as `<tier>-statewalk-coverage-<line>.json`.
+also receives it, as `<tier>-statewalk-coverage-<slot>.json`. A node's slot is its line, and for a node a glob expanded,
+`<line>-<model>` (`12-order`), so the models one glob matched never share a file.
 statewalk's exit 2 (a model or scenario that does not load) fails the tier with its message. A fault (exit 3, a
 scenario `error`, a tool that could not run) is never the change's, and it ends only its own node or scenario:
 the rest run, each one it kept from running is listed `NOT RUN` (and skipped, `not run: <why>`, in the JUnit),

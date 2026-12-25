@@ -23,6 +23,27 @@
 - **Slots from tman when it is there.** Inside a tman run the slots fit what that run holds; on its own beside tman,
   testwalk takes one hold sized to the free room (`tman hold --wait --pid`), runs its batches under it, widens or
   narrows it between waves and releases it at the end. Without tman (or with `TESTWALK_TMAN=off`), nothing changes.
+- **A failed VSTest assertion keeps its Expected and Actual lines.** The `dotnet` driver ended a failure at the first
+  line that was not indented, and VSTest indents only the first line of a message, so the event and the report held
+  `Assert.Equal() Failure` and nothing of what differed. (#3)
+
+## 0.2.7 (2026-12-22)
+
+- **Every run shows up in BeagleTerm's Checks panel**, however it was started, on a host that has BeagleTerm: a check per
+  tier (`testwalk <tier>`) with its state, counts, failed tests by name and `file:line` for each failure that names a file
+  in the repository, and one for the builds with the compiler's errors. The run's output, verdict and exit do not change.
+  `TESTWALK_CHECKS=off` turns it off (docs/scheduling.md, "BeagleTerm's Checks panel").
+- **A command stopped by a signal exits 143 instead of crashing.** `testwalk services up`, stopped by SIGINT or SIGTERM
+  while it waited for a service, aborted with a core dump. It now says it was stopped and exits with the code a stopped
+  run already uses (#40).
+
+## 0.2.6 (2026-12-21)
+
+- **A `statewalk` node's model may be a glob** (`statewalk "check" "models/*.kdl"`), and `{model}` in its other words
+  is each model's name (`"--out" "{reports}/features/{model}"`). The node stands for one per matching file, with the
+  test ids written-out nodes have, so a project whose models share a directory names each kind of node once and a
+  branch that adds a model no longer edits the test file. Files a node writes beside the reports are named by its
+  slot (`<line>`, or `<line>-<model>` for a glob's), so the models of one glob never share one.
 
 - **A tier's `env "TESTWALK_KW"` names the kw its `kw` nodes run.** Only the caller's environment was read, so a tier
   that builds kw and names it reported `'kw' is not on this host's PATH`.

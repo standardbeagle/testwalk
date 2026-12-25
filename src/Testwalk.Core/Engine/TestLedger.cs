@@ -44,11 +44,19 @@ public sealed record LedgerRealm(string Name, int Port) : LedgerResource;
 public sealed record LedgerRunner(int Pid, long StartTime);
 
 /// <summary>One run's ledger as written: the run, its runner, the repository it ran in, and what it made, in the order it made it.</summary>
-public sealed record LedgerRecord(string Run, LedgerRunner Runner, string Repo, ImmutableArray<LedgerResource> Resources);
+public sealed record LedgerRecord(string Run, LedgerRunner Runner, string Repo, ImmutableArray<LedgerResource> Resources)
+{
+    /// <summary>
+    /// The checks the run has open in BeagleTerm (<see cref="Notify.CheckReporter"/>), by id: nothing to tear down, but a reap
+    /// ends them, since nobody else will. Beside the resources rather than one of them, so a testwalk that knows no
+    /// checks still reads the ledger. Null when none is open.
+    /// </summary>
+    public ImmutableArray<string>? Checks { get; init; }
+}
 
 // Generated at build time: a reflection-built serializer costs every `testwalk` start tens
 // of milliseconds before its first ledger write.
-[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, WriteIndented = true)]
+[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, WriteIndented = true, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
 [JsonSerializable(typeof(LedgerRecord))]
 internal sealed partial class LedgerJson : JsonSerializerContext;
 
@@ -73,6 +81,7 @@ public sealed class RunLedger
     // write is the whole record, so two at once must not interleave.
     private readonly Lock _gate = new();
     private LedgerRecord _record;
+    private bool _deleted;
 
     private RunLedger(string path, LedgerRecord record)
     {
@@ -108,11 +117,39 @@ public sealed class RunLedger
         }
     }
 
-    /// <summary>The run is torn down and nothing survived: no reap need ever read this ledger.</summary>
-    public void Delete() => File.Delete(_path);
+    /// <summary>Records that the check <paramref name="id"/> is open in BeagleTerm, so a reap ends it should this runner be killed.</summary>
+    public void CheckOpened(string id)
+    {
+        lock (_gate)
+        {
+            _record = _record with { Checks = [.. _record.Checks ?? [], id] };
+            Write();
+        }
+    }
+
+    /// <summary>The check <paramref name="id"/> has ended.</summary>
+    public void CheckClosed(string id)
+    {
+        lock (_gate)
+        {
+            _record = _record with { Checks = _record.Checks?.Remove(id) is { IsEmpty: false } open ? open : null };
+            Write();
+        }
+    }
+
+    /// <summary>The run is torn down and nothing survived: no reap need ever read this ledger, and a check that ends later does not write it again.</summary>
+    public void Delete()
+    {
+        lock (_gate)
+        {
+            _deleted = true;
+            File.Delete(_path);
+        }
+    }
 
     private void Write()
     {
+        if (_deleted) return;
         var temporary = _path + ".tmp";
         File.WriteAllText(temporary, JsonSerializer.Serialize(_record, LedgerJson.Default.LedgerRecord));
         File.Move(temporary, _path, overwrite: true);
@@ -351,7 +388,11 @@ public static class LedgerTeardown
 }
 
 /// <summary>What one reap did with one dead run's ledger.</summary>
-public sealed record ReapedRun(string Run, string Ledger, ImmutableArray<LedgerSurvivor> Survivors, string? Unreadable);
+public sealed record ReapedRun(string Run, string Ledger, ImmutableArray<LedgerSurvivor> Survivors, string? Unreadable)
+{
+    /// <summary>The checks the dead run left open in BeagleTerm, for the caller to end.</summary>
+    public ImmutableArray<string> Checks { get; init; } = [];
+}
 
 /// <summary>
 /// Reaps every ledger in the directory whose runner is not alive (no such pid, or one with another
@@ -394,7 +435,7 @@ public static class LedgerReaper
                 File.Delete(file);
                 File.Delete(file + ".tmp");
             }
-            reaped.Add(new ReapedRun(record.Run, file, survivors, null));
+            reaped.Add(new ReapedRun(record.Run, file, survivors, null) { Checks = record.Checks ?? [] });
         }
         return reaped.ToImmutable();
     }

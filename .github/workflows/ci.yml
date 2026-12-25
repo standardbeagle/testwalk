@@ -3,7 +3,25 @@ name: ci
 on:
   push:
     branches: [main]
+    # every change but .github/ and docs; this workflow's own file still runs it (workflow lint gates the rest)
+    paths:
+      - "**"
+      - "!.github/**"
+      - "!docs/**"
+      - "!**/*.md"
+      - ".github/scripts/**"
+      - ".github/actions/**"
+      - ".github/workflows/ci.yml"
   pull_request:
+    # every change but .github/ and docs; this workflow's own file still runs it (workflow lint gates the rest)
+    paths:
+      - "**"
+      - "!.github/**"
+      - "!docs/**"
+      - "!**/*.md"
+      - ".github/scripts/**"
+      - ".github/actions/**"
+      - ".github/workflows/ci.yml"
   workflow_dispatch:
 
 permissions:
@@ -33,15 +51,14 @@ jobs:
         with:
           node-version: '22'
       - name: host tools
-        # The models tier's tests need statewalk on PATH: on the self-hosted runners it is in the runner user's
-        # ~/.local/bin; a hosted runner installs it from nuget.org.
+        # The models tier's tests need statewalk on PATH, at the pin in .github/scripts/pin-statewalk.sh.
         run: |
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           echo "$HOME/.dotnet/tools" >> "$GITHUB_PATH"
           # cargo (the cargo driver) is rustup's, in ~/.cargo/bin.
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
           export PATH="$HOME/.local/bin:$HOME/.dotnet/tools:$PATH"
-          command -v statewalk || dotnet tool install -g Statewalk
+          .github/scripts/pin-statewalk.sh
       - name: build
         run: dotnet build Testwalk.slnx -c Release
       - name: host test services
@@ -71,11 +88,14 @@ jobs:
         with:
           node-version: '22'
       - name: host tools
-        # statewalk, tman and kw live in the runner user's ~/.local/bin, ~/.dotnet/tools and ~/.cargo/bin.
+        # statewalk, tman and kw live in the runner user's ~/.local/bin, ~/.dotnet/tools and ~/.cargo/bin; statewalk at
+        # the pin in .github/scripts/pin-statewalk.sh.
         run: |
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           echo "$HOME/.dotnet/tools" >> "$GITHUB_PATH"
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          export PATH="$HOME/.local/bin:$HOME/.dotnet/tools:$PATH"
+          .github/scripts/pin-statewalk.sh
       - name: build testwalk
         run: dotnet build src/Testwalk -c Release
       - name: run the kit

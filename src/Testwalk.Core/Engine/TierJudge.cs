@@ -37,6 +37,9 @@ public sealed record TierVerdict(TestTier Tier, TierSelection Selection, TierMea
     public QueryCostReport? QueryCost { get; init; }
 
     public ImmutableArray<Finding> Disclosed { get; init; } = [];
+
+    /// <summary>The tests that failed, as the tier's reports record them; named by its output alone when its reports did not read.</summary>
+    public ImmutableArray<TestCaseResult> Failures { get; init; } = [];
 }
 
 /// <summary>
@@ -102,6 +105,7 @@ public static class TierJudge
             Warnings = [.. warnings],
             QueryCost = queryCost?.Report,
             Disclosed = queryCost?.Disclosed ?? [],
+            Failures = [.. failed],
         };
         var times = new TimeLines(tier.Tolerance, load, warnings);
         // Findings no load can make: a failed test, a failed exit, route-p95 with no record, a query cost, a bundle over its size.

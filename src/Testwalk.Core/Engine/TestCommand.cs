@@ -84,7 +84,8 @@ public static class TestCommand
         if (args.Count > 0 && args[0] == "reap")
         {
             if (args.Count != 1) return await UsageAsync(stderr, "reap takes no arguments");
-            return await ReapAsync(ledgers, services, time, stderr, sweepRealms: true) ? CheckExitCodes.Pass : CheckExitCodes.Unreadable;
+            await using var ended = Notify.CheckReporter.For(environment, workingDirectory, stderr);
+            return await ReapAsync(ledgers, services, time, stderr, ended, sweepRealms: true) ? CheckExitCodes.Pass : CheckExitCodes.Unreadable;
         }
         if (args.Count > 0 && args[0] == "init")
         {
@@ -136,7 +137,7 @@ public static class TestCommand
         TestPlan plan;
         try
         {
-            plan = TestPlanFile.Read(await File.ReadAllTextAsync(file, ct));
+            plan = TestPlanFile.Read(await File.ReadAllTextAsync(file, ct), Path.GetDirectoryName(Path.GetFullPath(file)));
         }
         catch (TestPlanRefusedException e)
         {
@@ -209,7 +210,8 @@ public static class TestCommand
 
         // Stale realms are swept only by a run that uses Keycloak, whose Keycloak is up by now: a project that uses none
         // never asks the host's (which may be stopped, and then answers nothing).
-        await ReapAsync(ledgers, services, time, stderr, sweepRealms: plan.Keycloak is not null);
+        var checks = Notify.CheckReporter.For(environment, workingDirectory, stderr);
+        await ReapAsync(ledgers, services, time, stderr, checks, sweepRealms: plan.Keycloak is not null);
         var reports = Runs.EarlierNames.Read(environment, TestRun.ReportsVariable);
         // The admin passwords are the host's, not the run's, but no output of the run may carry them either.
         ImmutableArray<RunSecret> held = [.. services.Select(s => new RunSecret($"{s.Name} admin password", s.AdminPassword))];
@@ -235,17 +237,20 @@ public static class TestCommand
                 Notifier = notifier,
                 Tman = Batching.TmanCli.Find(environment, workingDirectory),
                 Environment = environment,
+                Checks = checks,
             }, ct);
         await stdout.WriteLineAsync(CheckCli.Render(Noun, result));
         return CheckExitCodes.For(result);
     }
 
     /// <summary>Reaps every dead run's ledger, a line each; false when a ledger could not be read or something survived.</summary>
-    private static async Task<bool> ReapAsync(string ledgers, ImmutableArray<HostService> services, TimeProvider time, TextWriter stderr, bool sweepRealms)
+    private static async Task<bool> ReapAsync(string ledgers, ImmutableArray<HostService> services, TimeProvider time, TextWriter stderr,
+        Notify.CheckReporter checks, bool sweepRealms)
     {
         var clean = true;
         foreach (var reaped in (await LedgerReaper.ReapDeadAsync(ledgers, services)).AddRange(await LedgerReaper.ReapDeadAsync(EarlierLedgers(ledgers), services)))
         {
+            foreach (var check in reaped.Checks) checks.Abandoned(check);
             if (reaped.Unreadable is { } why)
             {
                 clean = false;

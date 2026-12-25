@@ -85,7 +85,8 @@ public sealed class CredentialScan(RunValues values)
         _ => result,
     };
 
-    private string Redact(string text)
+    /// <summary><paramref name="text"/> with every secret's value replaced by its name.</summary>
+    public string Redact(string text)
     {
         foreach (var secret in values.Secrets) text = text.Replace(secret.Value, $"<{secret.Name}>", StringComparison.Ordinal);
         return text;

@@ -278,16 +278,27 @@ public sealed class RunnerGround : IDisposable
     public Task<RunnerOutput> Run(TimeProvider time, params string[] args) => Run(time, ScriptedPressure.Idle, args);
 
     /// <summary>Runs <c>worktrack test</c> on <paramref name="time"/>, the host's CPU pressure read from <paramref name="pressure"/>.</summary>
-    public async Task<RunnerOutput> Run(TimeProvider time, ICpuPressure pressure, params string[] args)
+    public Task<RunnerOutput> Run(TimeProvider time, ICpuPressure pressure, params string[] args) => Run(time, pressure, CancellationToken.None, args);
+
+    /// <summary>Runs <c>testwalk</c> until <paramref name="stop"/>, as SIGINT stops it.</summary>
+    public Task<RunnerOutput> RunUntil(CancellationToken stop) => Run(new FakeTimeProvider(), ScriptedPressure.Idle, stop);
+
+    private async Task<RunnerOutput> Run(TimeProvider time, ICpuPressure pressure, CancellationToken stop, params string[] args)
     {
-        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(stop);
+        deadline.CancelAfter(TimeSpan.FromSeconds(60));
         var (stdout, stderr) = (new StringWriter(), new StringWriter());
         var exit = await TestCommand.RunAsync(args, Environment, Repo, time, pressure, stdout, stderr, deadline.Token);
         return new RunnerOutput(exit, stdout.ToString(), stderr.ToString());
     }
 
+    /// <summary>Set to report this ground's runs as checks to the fake BeagleTerm <see cref="FakeBeagleTerm"/> puts in its HOME.</summary>
+    public bool Checks { get; set; }
+
     private string? Environment(string name) => name switch
     {
+        // Tests may themselves run under testwalk, inside whose runs nothing reports.
+        Notify.CheckReporter.Variable or RunLedger.RunVariable when Checks => null,
         "HOME" => Home,
         TestRun.ReportsVariable => Caller,
         // A test's slots are its own: never the tman run the suite may be running in, never a hold on the host.
