@@ -5,7 +5,7 @@ using Testwalk.Drivers;
 using Testwalk.Scheduling;
 
 // The adapter between batches.kdl and testwalk's BatchQueue: each step is the call the driver tier's loop makes
-// (Take, Finish, Void), and each state is read back from the queue. b1 and b2 are one-test batches (t1, t2); slots s1
+// (Take, Finish, Void, Yield, Slots), and each state is read back from the queue. b1 and b2 are one-test batches (t1, t2); slots s1
 // and s2 are the queue's slots 0 and 1.
 return await DriverHost.RunAsync(new BatchesDriver());
 
@@ -38,6 +38,7 @@ sealed class BatchesDriver : IDriverHandler
 
     public Task<Reply> PerformAsync(Request r, CancellationToken ct)
     {
+        if (r.Machine == "Room") return Task.FromResult(Resize(r.Action == "grow" ? 1 : -1));
         var test = TestOf[r.Instance!];
         return Task.FromResult(r.Action switch
         {
@@ -45,6 +46,7 @@ sealed class BatchesDriver : IDriverHandler
             "take2" => Take(1, test),
             "finish" => SlotOf(test) is { } slot ? Finish(slot, test) : DriverHost.Refused("not-running"),
             "void" => SlotOf(test) is { } at ? Void(at) : DriverHost.Refused("not-running"),
+            "yield" => SlotOf(test) is { } held ? Yield(held) : DriverHost.Refused("not-running"),
             "strand" => Strand(test),
             _ => DriverHost.Unsupported(r.Action!),
         });
@@ -74,6 +76,20 @@ sealed class BatchesDriver : IDriverHandler
         return DriverHost.Done();
     }
 
+    private Reply Yield(int slot)
+    {
+        _queue.Yield(slot, new HashSet<string>(StringComparer.Ordinal));
+        _running.Remove(slot);
+        return DriverHost.Done();
+    }
+
+    private Reply Resize(int by)
+    {
+        if (_queue.Slots + by is < 0 or > 2) return DriverHost.Refused("no-such-room");
+        _queue.Slots += by;
+        return DriverHost.Done();
+    }
+
     // The run is over with the box drained: every slot is asked once more and must take nothing.
     private Reply Strand(string test)
     {
@@ -98,6 +114,7 @@ sealed class BatchesDriver : IDriverHandler
         {
             "Slot1" => _running.ContainsKey(0) ? "Busy" : "Idle",
             "Slot2" => _running.ContainsKey(1) ? "Busy" : "Idle",
+            "Room" => _queue.Slots switch { 0 => "None", 1 => "One", _ => "Two" },
             "Box" => _queue.Drained ? "Drained" : _queue.VoidCount == 1 ? "OneVoid" : "Open",
             _ => BatchState(TestOf[r.Instance!]),
         };
@@ -109,7 +126,7 @@ sealed class BatchesDriver : IDriverHandler
         if (_queue.GivenUp.Contains(test)) return "GivenUp";
         if (_done.Contains(test)) return "Done";
         if (_running.FirstOrDefault(r => r.Value.Ids.Contains(test)) is { Value: { } item } running)
-            return (item.AvoidSlot is null ? "In" : "Again") + (running.Key + 1);
+            return (item.AvoidSlot is null ? "In" : item.AvoidSlot == running.Key ? "Same" : "Again") + (running.Key + 1);
         if (_stranded.Contains(test)) return "Unrun";
         if (!_queue.QueuedTests.Contains(test)) return "Lost";
         // A requeued remainder carries the slot it avoids; the queue's own record says which.
