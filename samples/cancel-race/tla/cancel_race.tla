@@ -47,7 +47,7 @@ save_canceller ==
     /\ st_j1' = CASE st_canceller = "Read" /\ st_j1 = "Running" -> "Cancelled" [] OTHER -> st_j1
     /\ st_worker' = CASE st_canceller = "Read" /\ st_worker = "Read" -> "Stale" [] OTHER -> st_worker
 
-\* A world where every instance is terminal or not yet created: the end, not a deadlock.
+\* A world where every instance is terminal, not yet created or never acts: the end, not a deadlock.
 Settled ==
     /\ st_j1 \in {"Completed", "Cancelled"}
     /\ st_worker \in {"Working", "Saved", "Lost"}
