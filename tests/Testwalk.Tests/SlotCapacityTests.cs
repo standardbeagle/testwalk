@@ -138,7 +138,8 @@ public sealed class SlotCapacityTests
 
         Assert.Equal(1, await capacity.AdjustAsync(queued: 5, running: 1, CancellationToken.None));
         Assert.Single(tman.Holds);
-    
+    }
+
     [Fact]
     public async Task Under_a_tman_run_whose_grant_grows_the_slots_widen_between_waves_and_never_narrow()
     {
@@ -166,5 +167,4 @@ public sealed class SlotCapacityTests
         Assert.Equal(2, TmanCapacity.FitSlots(3, 2048, SlotCost.Model));   // memory is the tighter
         Assert.Equal(new SlotPlan(6, "6 cores, 1 a slot"), SlotCount.Resolve(null, 6, SlotCost.Model));
     }
-}
 }
