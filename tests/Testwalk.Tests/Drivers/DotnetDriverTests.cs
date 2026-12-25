@@ -31,6 +31,7 @@ public sealed class DotnetDriverUnitTests
         Assert.Equal(("Skipped", "Ns.T.Later", ""), DotnetDriver.VstestLine("  Skipped Ns.T.Later", n => n == "Ns.T.Later"));
         Assert.Equal(("Skipped", "Ns.T.Later [linux]", ""), DotnetDriver.VstestLine("  Skipped Ns.T.Later [linux]", n => n == "Ns.T.Later [linux]"));
         Assert.Equal(("Passed", "Ns.T.Later", "3 ms"), DotnetDriver.VstestLine("  Passed Ns.T.Later [3 ms]", n => n == "Ns.T.Later"));
+        Assert.Null(DotnetDriver.VstestLine("  Failed to connect [ECONNREFUSED]"));
         Assert.Null(DotnetDriver.VstestLine("  Failed to connect", n => n == "Ns.T.Later"));
     }
 

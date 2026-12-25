@@ -69,6 +69,7 @@ public sealed partial class DotnetDriver : IBuiltinDriver
         if (ids.IsEmpty) return (0, null);
         var wanted = ids.ToHashSet(StringComparer.Ordinal);
         var reported = new HashSet<string>(StringComparer.Ordinal);
+        var listed = _listed.Select(t => t.Id).ToHashSet(StringComparer.Ordinal);
         string? pending = null;
         var outcome = DriverOutcome.Pass;
         double? seconds = null;
@@ -90,7 +91,7 @@ public sealed partial class DotnetDriver : IBuiltinDriver
         ImmutableArray<string> output = _platform ? ["--output", "detailed", "--no-progress"] : ["--logger", "console;verbosity=normal"];
         var result = await ToolProcess.RunAsync(["dotnet", "test", .. Target(), .. noBuild, .. output, .. _flags, .. filter], _root, async line =>
         {
-            var m = _platform ? PlatformResult().Match(line) : VstestMatch(line, name => wanted.Contains(name) && !reported.Contains(name));
+            var m = _platform ? PlatformResult().Match(line) : VstestMatch(line, name => !reported.Contains(name) && (wanted.Contains(name) || listed.Contains(name)));
             if (m.Success)
             {
                 await Flush();
@@ -238,7 +239,7 @@ public sealed partial class DotnetDriver : IBuiltinDriver
     /// A VSTest console result: the duration is the LAST bracket on the line, so a name holding an unclosed " ["
     /// (xUnit cuts a long theory name: <c>Foo(x: [10"···)</c>) stays whole.
     /// </summary>
-    [GeneratedRegex(@"^\s+(?<word>Passed|Failed|Skipped) (?<name>.+) \[(?<time>[^\[\]]*)\]\s*$")]
+    [GeneratedRegex(@"^\s+(?<word>Passed|Failed|Skipped) (?<name>.+) \[(?<time>(?:<\s*)?\d[\d.,]*\s*(?:ms|s|m|h)(?:\s+\d[\d.,]*\s*(?:ms|s|m|h))*)\]\s*$")]
     private static partial Regex VstestResult();
 
     /// <summary>A VSTest console line's outcome word, test name and duration text; null when the line is no result.</summary>
