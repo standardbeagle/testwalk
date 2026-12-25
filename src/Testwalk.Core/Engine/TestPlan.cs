@@ -61,6 +61,15 @@ public sealed record TestTier(
     /// <summary>The tier's driver (<c>driver</c> or <c>driver-command</c>), which lists, orders and runs its tests; null for a tier run whole.</summary>
     public Drivers.TierDriver? Driver { get; init; }
 
+    /// <summary>The duration a driver tier's batches aim at (<c>batch-target "20s"</c>); null for the default.</summary>
+    public TimeSpan? BatchTarget { get; init; }
+
+    /// <summary>How many of the tier's batches run at once (<c>slots 4</c>); null for the run's (half the cores).</summary>
+    public int? Slots { get; init; }
+
+    /// <summary>How long a batch may go without a test's result before it is voided (<c>batch-stall "10m"</c>); null for the default.</summary>
+    public TimeSpan? BatchStall { get; init; }
+
     /// <summary>How many times a driver tier runs a failed test again alone before it counts as failed; passing on one labels it a flake.</summary>
     public int FlakeRetries { get; init; } = 1;
 

@@ -2,6 +2,41 @@
 
 ## Unreleased
 
+- **A driver tier runs in batches sized by time, not one per bucket.** The failure-first order is cut into batches of
+  about `batch-target` (default 20 s; `--batch-target` on the command line) from the history's seconds per test; a
+  bucket boundary still ends a batch, and a test with no history counts as long. A driver may list a `group` per test
+  (driver protocol, backward compatible), the unit its tool runs together; a group is never split. The dotnet driver
+  groups by test class, the go driver by package.
+- **Parallel slots for drivers that announce `parallel`** (the dotnet driver does). Each batch runs in a driver
+  process of its own, several at once (`--slots`, `slots`, default half the cores), with its own `TMPDIR`,
+  `TESTWALK_BATCH` and `TESTWALK_BATCH_DIR` (`{batch}`, `{batch.dir}` in driver arguments and `env`), made and removed
+  by testwalk. A failed test's flake retry runs in another slot's process.
+- **A batch whose driver dies, is killed, stalls (`batch-stall`, default 10 min) or cannot start is void, not
+  failed**: its unreported tests run again in another slot. Three voids within ten minutes stop the tier with an
+  infrastructure outcome (`unreadable`), never a test failure. A driver may say `void` on `done` when its tool was
+  killed from outside; the dotnet driver does on exit 137.
+- **A driver tier that `needs` a service runs its batches in turn** unless it names `slots`, as a models tier does: its tests
+  may count on being alone with it.
+- **A test reported more than once in one run (built for two frameworks) passes only when every report does**, in a retry
+  too; before, the last report decided. A driver marks such a test with `repeats`; the
+  dotnet, ctest (one name in two directories) and Playwright (one test in several projects) drivers do.
+- **Tests left out after a failure that no result shows make the tier `unreadable`**, never a pass.
+- **Waiting for tman's admission does not count as a tier's time**, nor the host's load during it as the tier's load.
+- **A models tier runs each model as a batch, the models side by side** (in slots, as a driver tier does), each with
+  its own directory and name (`{batch.dir}`, `{batch}`, `TMPDIR`, `TESTWALK_BATCH`). A model's nodes still run in
+  order in one slot. A tier that `needs` a service runs its models in turn unless it names `slots`.
+- **The batch lifecycle is a statewalk model** (`models/batches.kdl`), driven through the real queue by
+  `models/BatchesDriver` in the test suite.
+- **Slots from tman when it is there.** Inside a tman run the slots fit what that run holds; on its own beside tman,
+  testwalk takes one hold sized to the free room (`tman hold --wait --pid`), runs its batches under it, widens or
+  narrows it between waves and releases it at the end. Without tman (or with `TESTWALK_TMAN=off`), nothing changes.
+- **A run that was cut short is gone on from with `--resume`** (or `TESTWALK_RESUME=1`). Each test of a driver tier that
+  passes is noted on disk within seconds, so a run that is stopped or killed, or whose host goes down, leaves what it had
+  proved. A next run of the same inputs (the tree with its uncommitted changes, the checkout, the host, the tools, the
+  tiers and selection) runs only the rest, says so in its result and names each such test in its report. Failed, skipped
+  and flaky tests run again; a run that came to its end leaves nothing; tiers judged by their requests (`route-p95`,
+  `per-call`, `query-cost`) run whole; the time already spent counts in the tier's budget. `--no-history` notes nothing.
+- **The kept results are a statewalk model** (`models/kept.kdl`), driven through the real notes by `models/KeptDriver`.
 - **A failed VSTest assertion keeps its Expected and Actual lines.** The `dotnet` driver ended a failure at the first
   line that was not indented, and VSTest indents only the first line of a message, so the event and the report held
   `Assert.Equal() Failure` and nothing of what differed. (#3)

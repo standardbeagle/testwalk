@@ -9,6 +9,9 @@ namespace Testwalk.Drivers;
 /// answered by lines carrying its id. A reply that is not JSON, names another id, or arrives after the
 /// driver closed its stdout is a <see cref="DriverFaultException"/>, never a verdict on the change.
 /// </summary>
+/// <summary>A run request's end: the tool's exit, the driver's note, and its <c>void</c> when its tool was killed from outside.</summary>
+public sealed record DriverDone(int ExitCode, string? Output, string? Void = null);
+
 public sealed class DriverClient(DriverProcess process, string name) : IAsyncDisposable
 {
     private int _next;
@@ -46,9 +49,10 @@ public sealed class DriverClient(DriverProcess process, string name) : IAsyncDis
 
     /// <summary>
     /// Runs <paramref name="ids"/> in that order as far as the driver can, calling <paramref name="onEvent"/>
-    /// for each test the moment its event arrives; returns the driver's exit for the batch and the output it gave.
+    /// for each test the moment its event arrives; returns the driver's exit for the batch, the output it gave, and
+    /// its <c>void</c>: why the tests it did not report never ran (its tool was killed from outside), if it says so.
     /// </summary>
-    public async Task<(int ExitCode, string? Output)> RunAsync(IReadOnlyList<string> ids, string reports, Func<DriverEvent, Task> onEvent,
+    public async Task<DriverDone> RunAsync(IReadOnlyList<string> ids, string reports, Func<DriverEvent, Task> onEvent,
         CancellationToken ct)
     {
         var id = ++_next;
@@ -65,7 +69,7 @@ public sealed class DriverClient(DriverProcess process, string name) : IAsyncDis
                     await onEvent(DriverReplies.Event(reply));
                     break;
                 case "done":
-                    return (reply["exitCode"]?.GetValue<int>() ?? 0, reply["output"]?.GetValue<string>());
+                    return new DriverDone(reply["exitCode"]?.GetValue<int>() ?? 0, reply["output"]?.GetValue<string>(), reply["void"]?.GetValue<string>());
                 default:
                     throw new DriverFaultException($"driver {Name} answered run with '{reply["op"]}', not event or done");
             }
@@ -85,6 +89,14 @@ public sealed class DriverClient(DriverProcess process, string name) : IAsyncDis
     }
 
     public string Stderr() => process.Stderr();
+
+    /// <summary>Closes the driver's stdin and waits for it to exit, killing its group past <paramref name="grace"/>.</summary>
+    public async Task CloseAsync(TimeSpan grace, CancellationToken ct)
+    {
+        using var bounded = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        bounded.CancelAfter(grace);
+        await process.CloseAsync(bounded.Token);
+    }
 
     public ValueTask DisposeAsync() => process.DisposeAsync();
 

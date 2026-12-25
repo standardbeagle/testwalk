@@ -1,0 +1,120 @@
+using System.Collections.Immutable;
+using Statewalk.Driver;
+using Testwalk.Batching;
+using Testwalk.Drivers;
+using Testwalk.Scheduling;
+
+// The adapter between batches.kdl and testwalk's BatchQueue: each step is the call the driver tier's loop makes
+// (Take, Finish, Void), and each state is read back from the queue. b1 and b2 are one-test batches (t1, t2); slots s1
+// and s2 are the queue's slots 0 and 1.
+return await DriverHost.RunAsync(new BatchesDriver());
+
+sealed class BatchesDriver : IDriverHandler
+{
+    private static readonly DateTimeOffset Now = new(2026, 12, 1, 0, 0, 0, TimeSpan.Zero);
+    private static readonly Dictionary<string, string> TestOf = new() { ["b1"] = "t1", ["b2"] = "t2" };
+
+    private BatchQueue _queue = Fresh();
+    // What each slot runs, as Take handed it out; checked against the queue's own count on every observation.
+    private readonly Dictionary<int, WorkItem> _running = [];
+    private readonly HashSet<string> _done = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _stranded = new(StringComparer.Ordinal);
+
+    private static BatchQueue Fresh() =>
+        new([Batch(0, "t1"), Batch(1, "t2")], new VoidLimits(MaxVoidsPerTest: 2, DrainVoids: 2, DrainWindow: TimeSpan.FromMinutes(10))) { Slots = 2 };
+
+    private static Batch Batch(int index, string id) => new(index, Bucket.Rest, [new ScheduledTest(new DriverTest(id), Bucket.Rest, 1, 1)], 1);
+
+    public Reply Hello(Request request) => new() { Result = "ok", Driver = "batches", Adapters = ["api"] };
+
+    public Task<Reply> ResetAsync(Request request, CancellationToken ct)
+    {
+        _queue = Fresh();
+        _running.Clear();
+        _done.Clear();
+        _stranded.Clear();
+        return Task.FromResult(DriverHost.Ok());
+    }
+
+    public Task<Reply> PerformAsync(Request r, CancellationToken ct)
+    {
+        var test = TestOf[r.Instance!];
+        return Task.FromResult(r.Action switch
+        {
+            "take1" => Take(0, test),
+            "take2" => Take(1, test),
+            "finish" => SlotOf(test) is { } slot ? Finish(slot, test) : DriverHost.Refused("not-running"),
+            "void" => SlotOf(test) is { } at ? Void(at) : DriverHost.Refused("not-running"),
+            "strand" => Strand(test),
+            _ => DriverHost.Unsupported(r.Action!),
+        });
+    }
+
+    // A slot takes this batch only when it is what the queue would hand that slot: the slot is idle, the box takes work,
+    // and nothing it may take is ahead of it. Otherwise the take is refused and the queue is left as it was.
+    private Reply Take(int slot, string test)
+    {
+        if (_queue.Peek(slot) is not { } next || !next.Ids.Contains(test)) return DriverHost.Refused("not-next");
+        _running[slot] = _queue.Take(slot)!;
+        return DriverHost.Done();
+    }
+
+    private Reply Finish(int slot, string test)
+    {
+        _queue.Finish(slot);
+        _running.Remove(slot);
+        _done.Add(test);
+        return DriverHost.Done();
+    }
+
+    private Reply Void(int slot)
+    {
+        _queue.Void(slot, new HashSet<string>(StringComparer.Ordinal), Now);
+        _running.Remove(slot);
+        return DriverHost.Done();
+    }
+
+    // The run is over with the box drained: every slot is asked once more and must take nothing.
+    private Reply Strand(string test)
+    {
+        if (!_queue.Drained || !_queue.QueuedTests.Contains(test) || _stranded.Contains(test)) return DriverHost.Refused("not-stranded");
+        for (var slot = 0; slot < _queue.Slots; slot++)
+            if (!_running.ContainsKey(slot) && _queue.Take(slot) is { } taken)
+            {
+                _running[slot] = taken;
+                return DriverHost.Done();
+            }
+        _stranded.Add(test);
+        return DriverHost.Done();
+    }
+
+    private int? SlotOf(string test) => _running.FirstOrDefault(r => r.Value.Ids.Contains(test)) is { Value: not null } hit ? hit.Key : null;
+
+    public Task<Reply> ObserveAsync(Request r, CancellationToken ct)
+    {
+        if (_queue.RunningCount != _running.Count)
+            return Task.FromResult(Reply.Fault($"the queue runs {_queue.RunningCount} pieces of work; its slots were handed {_running.Count}"));
+        var state = r.Machine switch
+        {
+            "Slot1" => _running.ContainsKey(0) ? "Busy" : "Idle",
+            "Slot2" => _running.ContainsKey(1) ? "Busy" : "Idle",
+            "Box" => _queue.Drained ? "Drained" : _queue.VoidCount == 1 ? "OneVoid" : "Open",
+            _ => BatchState(TestOf[r.Instance!]),
+        };
+        return Task.FromResult(DriverHost.Ok(state));
+    }
+
+    private string BatchState(string test)
+    {
+        if (_queue.GivenUp.Contains(test)) return "GivenUp";
+        if (_done.Contains(test)) return "Done";
+        if (_running.FirstOrDefault(r => r.Value.Ids.Contains(test)) is { Value: { } item } running)
+            return (item.AvoidSlot is null ? "In" : "Again") + (running.Key + 1);
+        if (_stranded.Contains(test)) return "Unrun";
+        if (!_queue.QueuedTests.Contains(test)) return "Lost";
+        // A requeued remainder carries the slot it avoids; the queue's own record says which.
+        return _queue.AvoidedSlot(test) is { } avoided ? $"Back{avoided + 1}" : "Queued";
+    }
+
+    public Task ShutdownAsync() => Task.CompletedTask;
+}

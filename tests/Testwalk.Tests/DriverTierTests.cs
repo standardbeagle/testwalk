@@ -25,7 +25,7 @@ public sealed class DriverTierTests
             if op == "hello":
                 send({"id": rid, "op": "hello", "driver": "fake", "version": "1", "protocol": 1, "capabilities": ["list", "run", "graph"]})
             elif op == "list":
-                send({"id": rid, "op": "list", "tests": [{"id": t["id"], "file": t.get("file")} for t in spec["tests"]]})
+                send({"id": rid, "op": "list", "tests": [{"id": t["id"], "file": t.get("file"), "group": t.get("group")} for t in spec["tests"]]})
             elif op == "graph":
                 send({"id": rid, "op": "graph", "related": spec.get("related", [])})
             elif op == "run":
@@ -115,6 +115,25 @@ public sealed class DriverTierTests
 
         Assert.Contains("unknown 1, recentfailure 1, rest 2", output.Stderr);
         Assert.Equal(["d", "c", "a b"], ground.Read("order.txt").Split('\n', StringSplitOptions.RemoveEmptyEntries));
+    }
+
+    [Fact]
+    public async Task A_driver_s_group_runs_in_one_batch_and_timed_tests_share_one_up_to_the_target()
+    {
+        using var ground = Ground("""{"tests":[{"id":"a","outcome":"pass","group":"C","seconds":15},{"id":"b","outcome":"pass","seconds":15},{"id":"c","outcome":"pass","group":"C","seconds":15}]}""");
+
+        await ground.Run();
+        // A first run knows no test's time, so each unit is a batch of its own; a group is one unit.
+        Assert.Equal(["a c", "b"], ground.Read("order.txt").Split('\n', StringSplitOptions.RemoveEmptyEntries));
+        ground.Write("order.txt", "");
+
+        await ground.Run();
+        // Timed now (15 s each): the class is 30 s, past the 20 s target, so b does not join it.
+        Assert.Equal(["a c", "b"], ground.Read("order.txt").Split('\n', StringSplitOptions.RemoveEmptyEntries));
+        ground.Write("order.txt", "");
+
+        await ground.Run("--batch-target", "1m");
+        Assert.Equal(["a c b"], ground.Read("order.txt").Split('\n', StringSplitOptions.RemoveEmptyEntries));
     }
 
     [Fact]

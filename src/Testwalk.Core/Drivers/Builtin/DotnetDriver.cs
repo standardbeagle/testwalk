@@ -32,6 +32,18 @@ public sealed partial class DotnetDriver : IBuiltinDriver
 
     public bool HasGraph => true;
 
+    // A run needs only hello's target and runner: a fresh driver runs a batch alone, several at once.
+    public bool Parallel => true;
+
+    private string? _void;
+
+    public string? TakeVoid()
+    {
+        var reason = _void;
+        _void = null;
+        return reason;
+    }
+
     public Task StartAsync(string root, ImmutableArray<string> args, CancellationToken ct)
     {
         _root = root;
@@ -60,7 +72,7 @@ public sealed partial class DotnetDriver : IBuiltinDriver
             if (name.Length > 0 && !name.StartsWith("Discover", StringComparison.Ordinal)) names.Add(name);
         }
         var files = await ClassFilesAsync(ct);
-        _listed = [.. names.Distinct(StringComparer.Ordinal).Select(n => new DriverTest(n, n, FileOf(n, files), SuiteOf(n)))];
+        _listed = [.. names.GroupBy(n => n, StringComparer.Ordinal).Select(n => new DriverTest(n.Key, n.Key, FileOf(n.Key, files), SuiteOf(n.Key), SuiteOf(n.Key), n.Count() > 1))];
         return _listed;
     }
 
@@ -119,6 +131,12 @@ public sealed partial class DotnetDriver : IBuiltinDriver
             else if (!line.StartsWith("  ", StringComparison.Ordinal)) await Flush();
         }, ct);
         await Flush();
+        // Killed from outside (the OOM killer, a memory limit): what it did not report never ran, which is not a failure.
+        if (ToolProcess.KilledFromOutside(result.ExitCode) && ids.Any(i => !reported.Contains(i)))
+        {
+            _void = $"dotnet test was killed (exit {result.ExitCode}, SIGKILL: the OOM killer or a memory limit) before it reported {ids.Count(i => !reported.Contains(i))} tests";
+            return (result.ExitCode, null);
+        }
         foreach (var id in ids.Where(i => !reported.Contains(i)))
             await emit(new DriverEvent(id, DriverOutcome.Fail, null, $"dotnet test exited {result.ExitCode} without reporting this test", ToolProcess.Tail(result.Printed), Repro(id)));
         return (result.ExitCode, null);

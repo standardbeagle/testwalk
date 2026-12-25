@@ -1,3 +1,5 @@
+using Testwalk.Drivers.Builtin;
+
 namespace Testwalk.Tests;
 
 /// <summary>
@@ -200,5 +202,46 @@ public sealed class PlaywrightDriverTests
         Assert.Equal("e2e/a.spec.ts > group > breaks", e.GetProperty("test").GetString());
         Assert.Equal("expected visible", e.GetProperty("message").GetString());
         Assert.Equal("npx playwright test e2e/a.spec.ts --grep breaks", e.GetProperty("repro").GetString());
+    }
+
+    [Fact]
+    public async Task A_test_in_several_projects_is_one_that_may_come_again()
+    {
+        using var ground = RunnerGround.Create("");
+        // Two projects as two entries of one spec, as one spec listed twice, and a test of one project only.
+        Tool(ground, "node_modules/.bin/playwright", """
+            #!/bin/sh
+            printf '{"config":{"rootDir":"%s"},"suites":[{"title":"a.spec.ts","file":"a.spec.ts","specs":[' "$PWD"
+            printf '{"title":"both","file":"a.spec.ts","tests":[{"projectName":"chromium"},{"projectName":"firefox"}]},'
+            printf '{"title":"twice","file":"a.spec.ts","tests":[{"projectName":"chromium"}]},{"title":"twice","file":"a.spec.ts","tests":[{"projectName":"firefox"}]},'
+            printf '{"title":"once","file":"a.spec.ts","tests":[{"projectName":"chromium"}]}]}]}'
+            """);
+        var driver = new PlaywrightDriver();
+        await driver.StartAsync(ground.Repo, [], default);
+
+        var tests = await driver.ListAsync(default);
+
+        Assert.Equal([("both", true), ("twice", true), ("once", false)], tests.Select(t => (t.Name!, t.Repeats)));
+    }
+
+    private static void Tool(RunnerGround ground, string path, string script)
+    {
+        ground.Write(path, script);
+        if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(Path.Combine(ground.Repo, path), UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+    }
+}
+
+/// <summary>What the CTest driver makes of ctest's listing.</summary>
+[Trait("Tier", "Unit")]
+public sealed class CtestListTests
+{
+    [Fact]
+    public void A_name_two_directories_share_is_one_test_that_may_come_again()
+    {
+        using var doc = System.Text.Json.JsonDocument.Parse("""{"tests":[{"name":"a"},{"name":"b"},{"name":"a"},{"name":"a"}]}""");
+
+        var tests = CtestDriver.Listed(doc.RootElement, "/repo");
+
+        Assert.Equal([("a", true), ("b", false)], tests.Select(t => (t.Id, t.Repeats)));
     }
 }

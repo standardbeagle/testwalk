@@ -213,7 +213,10 @@ public sealed class PlaywrightDriver : JsDriver
             {
                 var f = Relative(Path.Combine(rootDir, Str(spec, "file") ?? suiteFile!));
                 var name = string.Join(" > ", titles.Add(Str(spec, "title")!));
-                tests.TryAdd($"{f} > {name}", new DriverTest($"{f} > {name}", name, f));
+                var id = $"{f} > {name}";
+                // One test in several projects (chromium, firefox) is one id, reported once for each: a pass of the first is not yet its result.
+                var several = spec.TryGetProperty("tests", out var each) && each.GetArrayLength() > 1;
+                if (!tests.TryAdd(id, new DriverTest(id, name, f, Repeats: several))) tests[id] = tests[id] with { Repeats = true };
             }
             foreach (var child in suite.TryGetProperty("suites", out var suites) ? suites.EnumerateArray() : Enumerable.Empty<JsonElement>())
                 Walk(child, suiteFile, titles.Add(Str(child, "title")!));

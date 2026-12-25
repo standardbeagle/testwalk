@@ -9,7 +9,16 @@ public sealed class RunFlags
 
     public bool History { get; private set; } = true;
 
+    /// <summary>Go on from a run of the same inputs that was cut short (<c>--resume</c>, or <c>TESTWALK_RESUME=1</c>).</summary>
+    public bool Resume { get; private set; }
+
     public string? Base { get; private set; }
+
+    /// <summary>How many batches run at once (<c>--slots 4</c>), over each tier's own.</summary>
+    public int? Slots { get; private set; }
+
+    /// <summary>The duration every driver tier's batches aim at (<c>--batch-target 20s</c>), over each tier's own.</summary>
+    public TimeSpan? BatchTarget { get; private set; }
 
     /// <summary>Where the event lines go: <c>stdout</c> (the default) or <c>none</c>.</summary>
     public string Events { get; private set; } = "stdout";
@@ -38,9 +47,22 @@ public sealed class RunFlags
             case "--fail-fast": FailFast = true; return null;
             case "--no-schedule": Schedule = false; return null;
             case "--no-history": History = false; return null;
+            case "--resume": Resume = true; return null;
             case "--base":
                 Base = Value(ref i);
                 return Base is null ? "--base needs a git ref" : null;
+            case "--slots":
+                var slots = Value(ref i);
+                if (!int.TryParse(slots, out var n) || n < 1 || n > Batching.SlotCount.Max)
+                    return $"--slots takes a whole number from 1 to {Batching.SlotCount.Max}";
+                Slots = n;
+                return null;
+            case "--batch-target":
+                var target = Value(ref i);
+                if (target is null || !Config.Duration.TryParse(target, out var span) || span.Value <= TimeSpan.Zero)
+                    return "--batch-target takes a duration above zero, such as 20s or 1m";
+                BatchTarget = span.Value;
+                return null;
             case "--events":
                 var events = Value(ref i);
                 if (events is not ("stdout" or "none")) return "--events takes stdout or none";

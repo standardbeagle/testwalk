@@ -1,0 +1,125 @@
+// The batch lifecycle of a driver tier's run, as src/Testwalk.Core/Batching/BatchQueue.cs keeps it: two batches,
+// two slots. A batch is queued, taken by a slot, then finished or voided. A voided batch goes back to the front of the
+// queue, to run in the other slot (it avoids the one that voided it), and is given up when it is voided again. Two
+// voids drain the box: it takes no more work, what is running finishes, and what is queued is left unrun. A void is
+// never a failure: no state here is one.
+//   statewalk check batches.kdl
+//   statewalk gen batches.kdl --out out/features
+//   statewalk run batches.kdl out/features --driver "dotnet BatchesDriver.dll"
+// The driver (BatchesDriver/) drives the real BatchQueue, with VoidLimits(MaxVoidsPerTest: 2, DrainVoids: 2).
+model "batches"
+
+actor "runner" role="system"
+
+machine "Slot1" {
+    state "Idle" initial=#true terminal=#true observe="runs nothing"
+    state "Busy" observe="runs a batch"
+    instance "s1"
+}
+
+machine "Slot2" {
+    state "Idle" initial=#true terminal=#true observe="runs nothing"
+    state "Busy" observe="runs a batch"
+    instance "s2"
+}
+
+machine "Box" {
+    state "Open" initial=#true terminal=#true observe="takes work; no void yet"
+    state "OneVoid" terminal=#true observe="takes work; one batch voided"
+    state "Drained" terminal=#true observe="takes no more work"
+    instance "box"
+}
+
+machine "Batch" {
+    state "Queued" initial=#true observe="queued, never run"
+    state "In1" observe="running in slot 1"
+    state "In2" observe="running in slot 2"
+    state "Back1" observe="voided in slot 1, queued again at the front, avoiding slot 1"
+    state "Back2" observe="voided in slot 2, queued again at the front, avoiding slot 2"
+    state "Again1" observe="running again, in slot 1, after slot 2 voided it"
+    state "Again2" observe="running again, in slot 2, after slot 1 voided it"
+    state "Done" terminal=#true observe="ran with every test reported"
+    state "GivenUp" terminal=#true observe="voided twice; its tests are the infrastructure's, never failed"
+    state "Unrun" terminal=#true observe="still queued when the box drained"
+    instance "b1"
+    instance "b2"
+
+    // A slot takes the first queued work it does not avoid: a requeued batch is at the front, then b1, then b2.
+    action "take1" {
+        move from="Queued" to="In1" {
+            effect machine="Slot1" from="Idle" to="Busy"
+        }
+        move from="Back2" to="Again1" {
+            effect machine="Slot1" from="Idle" to="Busy"
+        }
+        requires "s1 is Idle and not (box is Drained) and (self is Back2 or (count(Batch, Back2) == 0 and (self == b1 or not (b1 is Queued))))"
+        roles "system"
+    }
+    action "take2" {
+        move from="Queued" to="In2" {
+            effect machine="Slot2" from="Idle" to="Busy"
+        }
+        move from="Back1" to="Again2" {
+            effect machine="Slot2" from="Idle" to="Busy"
+        }
+        requires "s2 is Idle and not (box is Drained) and (self is Back1 or (count(Batch, Back1) == 0 and (self == b1 or not (b1 is Queued))))"
+        roles "system"
+    }
+    action "finish" {
+        move from="In1" to="Done" {
+            effect machine="Slot1" from="Busy" to="Idle"
+        }
+        move from="Again1" to="Done" {
+            effect machine="Slot1" from="Busy" to="Idle"
+        }
+        move from="In2" to="Done" {
+            effect machine="Slot2" from="Busy" to="Idle"
+        }
+        move from="Again2" to="Done" {
+            effect machine="Slot2" from="Busy" to="Idle"
+        }
+        roles "system"
+    }
+    // The slot's driver died, was killed, went silent past its bound, or could not start.
+    action "void" {
+        move from="In1" to="Back1" {
+            effect machine="Slot1" from="Busy" to="Idle"
+            effect machine="Box" from="Open" to="OneVoid"
+            effect machine="Box" from="OneVoid" to="Drained"
+        }
+        move from="In2" to="Back2" {
+            effect machine="Slot2" from="Busy" to="Idle"
+            effect machine="Box" from="Open" to="OneVoid"
+            effect machine="Box" from="OneVoid" to="Drained"
+        }
+        move from="Again1" to="GivenUp" {
+            effect machine="Slot1" from="Busy" to="Idle"
+            effect machine="Box" from="Open" to="OneVoid"
+            effect machine="Box" from="OneVoid" to="Drained"
+        }
+        move from="Again2" to="GivenUp" {
+            effect machine="Slot2" from="Busy" to="Idle"
+            effect machine="Box" from="Open" to="OneVoid"
+            effect machine="Box" from="OneVoid" to="Drained"
+        }
+        roles "system"
+    }
+    // The run ends with the box drained: what is queued stays unrun, and no slot takes it.
+    action "strand" {
+        move from="Queued" to="Unrun"
+        move from="Back1" to="Unrun"
+        move from="Back2" to="Unrun"
+        requires "box is Drained"
+        roles "system"
+    }
+}
+
+// A slot runs one batch at a time, and a busy slot runs one.
+invariant "slot1-runs-one" "count(Batch, In1) + count(Batch, Again1) <= 1"
+invariant "slot2-runs-one" "count(Batch, In2) + count(Batch, Again2) <= 1"
+invariant "slot1-busy-iff-running" "s1 is Busy => count(Batch, In1) + count(Batch, Again1) == 1"
+invariant "slot2-busy-iff-running" "s2 is Busy => count(Batch, In2) + count(Batch, Again2) == 1"
+// A batch is given up only after a void drained the box (the second void is both).
+invariant "given-up-drains" "count(Batch, GivenUp) >= 1 => box is Drained"
+// Nothing is left unrun unless the box drained.
+invariant "unrun-only-when-drained" "count(Batch, Unrun) >= 1 => box is Drained"

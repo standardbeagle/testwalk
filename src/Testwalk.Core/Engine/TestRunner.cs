@@ -31,6 +31,12 @@ public sealed record TestRunRequest(
     /// <summary>Where each failure is told the moment it is known (<see cref="Notify.Notifier"/>).</summary>
     public Notify.Notifier Notifier { get; init; } = Notify.Notifier.None;
 
+    /// <summary>tman on this host, when testwalk may ask it for room (<see cref="Batching.TmanCapacity"/>); null runs without it.</summary>
+    public Batching.ITman? Tman { get; init; }
+
+    /// <summary>The run's environment (<c>TMAN_RUN_ID</c> says it runs inside a tman run).</summary>
+    public Func<string, string?> Environment { get; init; } = System.Environment.GetEnvironmentVariable;
+
     /// <summary>Where the run is shown as checks (<see cref="Notify.CheckReporter"/>): BeagleTerm's Checks panel, or nowhere.</summary>
     public Notify.CheckReporter Checks { get; init; } = Notify.CheckReporter.None;
 }
@@ -120,6 +126,8 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
                 interrupted = new CheckResult.Unreadable("the run was stopped (SIGINT or SIGTERM) before it finished; what it started is torn down");
+                // Before the teardown, which whoever stopped the run may not wait for.
+                await SettleKeptAsync(request);
             }
             if (interrupted is null && request.CallerReports is { } caller) CopyReports(tiers, runDirectory, caller);
             // Before the teardown deletes the run's directory, which holds the tiers' reports.
@@ -167,7 +175,27 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
             request.Plan.Budget is { } budget ? $"budget {budget}" : null, Word(result)]));
         if (request.CallerReports is { } reports) WriteSummary(reports, run, request, builds, setup, tiers, wall, result, warnings);
         _checks.RunEnded(result, interrupted is not null);
+        // A verdict on the change is the run's end; a run that was stopped, or that the host kept from one, is gone on from.
+        if (request.Options.Kept is { } kept)
+        {
+            if (interrupted is null && result is CheckResult.Pass or CheckResult.Fail or CheckResult.Vacuous) await kept.EndedAsync();
+            else await SettleKeptAsync(request);
+        }
         return result;
+    }
+
+    private async Task SettleKeptAsync(TestRunRequest request)
+    {
+        if (request.Options.Kept is not { } kept) return;
+        using var bound = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        try
+        {
+            await kept.SettleAsync(bound.Token);
+        }
+        catch (Exception e) when (e is OperationCanceledException or IOException)
+        {
+            await lines.WriteLineAsync($"testwalk: the last tests that passed were not kept: {e.Message}");
+        }
     }
 
     /// <summary>The result line's counts: every tier's tests, and the sum.</summary>
@@ -274,14 +302,15 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
                     }
                 }
 
-                var verdict = await RunTierAsync(tier, request, run, runDirectory, processes, values, ct);
+                var verdict = await RunTierAsync(tier, request, run, runDirectory, processes, values, request.Options.Kept, ct);
                 // A time the host's load can stretch is judged on a second measure before it fails the tier.
                 if (verdict.FailsOnTimeAlone && server?.Process.HasExited != true)
                 {
                     await lines.WriteLineAsync(Line([TierLine(verdict), "re-measuring"]));
                     // Kept apart, not deleted: the credentials scan reads the first measure's reports too.
+                    if (request.Options.Kept is { } notes) await notes.ForgetAsync(tier.Name);
                     Directory.Move(Path.Combine(runDirectory, tier.Name), Path.Combine(runDirectory, tier.Name + FirstMeasureSuffix));
-                    verdict = TierJudge.AfterRemeasure(verdict, await RunTierAsync(tier, request, run, runDirectory, processes, values, ct));
+                    verdict = TierJudge.AfterRemeasure(verdict, await RunTierAsync(tier, request, run, runDirectory, processes, values, null, ct));
                 }
                 tiers.Add(verdict);
                 _checks.TierEnded(verdict);
@@ -318,12 +347,12 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
     }
 
     private async Task<TierVerdict> RunTierAsync(TestTier tier, TestRunRequest request, string run, string runDirectory,
-        LedgeredProcesses processes, RunValues values, CancellationToken ct)
+        LedgeredProcesses processes, RunValues values, Scheduling.KeptResults? kept, CancellationToken ct)
     {
         var tierDirectory = Path.Combine(runDirectory, tier.Name);
         var reports = Path.Combine(tierDirectory, "reports");
         Directory.CreateDirectory(reports);
-        var (argv, selection) = TierCommand.Expand(tier, values.Placeholders(reports), request.Selection);
+        var (argv, selection) = TierCommand.Expand(tier, WithBatchPlaceholders(values.Placeholders(reports)), request.Selection);
         var variables = new Dictionary<string, string>(values.Variables(tier.Needs), StringComparer.Ordinal)
         {
             [RunLedger.RunVariable] = run,
@@ -332,7 +361,8 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
             [RoutesVariable] = Path.Combine(tierDirectory, RouteRecords.FileName),
         };
         if (request.BrowsersPath is { } store) variables[BrowserStore.PathVariable] = store;
-        foreach (var (name, value) in tier.Env) variables[name] = TierCommand.Replace(value, values.Placeholders(reports));
+        // A batch's own placeholders stay as written here; each batch fills them for its processes (Batching.BatchPlace).
+        foreach (var (name, value) in tier.Env) variables[name] = TierCommand.Replace(value, WithBatchPlaceholders(values.Placeholders(reports)));
         var stalled = pressure.SomeTotal();
         var started = time.GetTimestamp();
         try
@@ -352,32 +382,52 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
                     "fix the build; the tier does not run on a tree that does not build")]));
             }
             ImmutableArray<string> flakes = [];
+            var keptHere = 0;
+            var keptWall = TimeSpan.Zero;
+            // Waiting for a place on the machine is not the tier's own time.
+            var waited = TimeSpan.Zero;
+            var waitedStall = TimeSpan.Zero;
             if (tier.Driver is { } driver)
             {
                 selection = request.Selection.IsEmpty ? TierSelection.None : TierSelection.Selected;
-                var placeholders = values.Placeholders(reports);
+                var placeholders = WithBatchPlaceholders(values.Placeholders(reports));
                 var resolved = driver with { Args = [.. driver.Args.Select(a => TierCommand.Replace(a, placeholders))] };
                 var driverArgv = DriverArgv(resolved, request.Options);
-                var driven = await new Drivers.DriverTier(tier, resolved, request.Options, request.Notifier, lines, run)
+                // A batch's silence and the drain's window are real time, never the runner's (a test's fake clock).
+                var driven = await new Drivers.DriverTier(tier, resolved, request.Options, request.Notifier, lines, run, null,
+                        request.Tman, request.Environment, pressure)
+                    {
+                        // A tier judged by the requests its tests made needs every test's requests, which are not kept.
+                        Kept = tier.RouteP95 is null && tier.PerCall is null && !tier.QueryCost ? kept : null,
+                    }
                     .RunAsync(processes, driverArgv, variables, request.Repo, reports, request.Selection, _history, ct);
                 output = driven.Output;
                 flakes = driven.Flakes;
+                (keptHere, keptWall, waited, waitedStall) = (driven.Kept, driven.KeptWall, driven.Waited, driven.WaitedStall);
                 _seen.AddRange(driven.Seen);
+                // The infrastructure ended it and no test failed: no verdict on the change, never a pass.
+                if (driven.Infrastructure is { } why && output.ExitCode == 0)
+                    return Unmeasured(tier, selection, time.GetElapsedTime(started), new CheckResult.Unreadable($"tier '{tier.Name}': {why}"));
             }
             else if (!tier.Models.IsEmpty)
             {
                 selection = request.Selection.IsEmpty ? TierSelection.None : TierSelection.Selected;
-                var placeholders = values.Placeholders(reports);
+                var placeholders = WithBatchPlaceholders(values.Placeholders(reports));
                 var resolved = tier with { Models = [.. tier.Models.Select(m => m with { Args = [.. m.Args.Select(a => TierCommand.Replace(a, placeholders))] })] };
-                var modelled = await new Models.ModelsTier(resolved, request.Notifier, lines, run)
+                var modelled = await new Models.ModelsTier(resolved, request.Notifier, lines, run, request.Options.Slots, request.Tman,
+                        request.Environment, pressure)
                     .RunAsync(processes, variables, reports, request.Selection, Environment.GetEnvironmentVariable, ct, request.Repo);
                 output = modelled.Output;
+                (waited, waitedStall) = (modelled.Waited, modelled.WaitedStall);
                 _seen.AddRange(modelled.Seen);
             }
             else
                 output = await processes.RunAsync($"tier '{tier.Name}'", argv, variables, ct);
-            var wall = time.GetElapsedTime(started);
-            var load = HostLoad.Over(stalled, pressure.SomeTotal(), wall);
+            var ran = time.GetElapsedTime(started) - waited;
+            if (ran < TimeSpan.Zero) ran = TimeSpan.Zero;
+            var wall = ran + keptWall;
+            // The load on what ran here: a wait's stall over the run's time alone would excuse any time.
+            var load = HostLoad.Over(stalled + waitedStall, pressure.SomeTotal(), ran);
             ImmutableArray<TestCaseResult> cases = [];
             try
             {
@@ -392,6 +442,12 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
             var bundle = tier.Bundle is { } limit && output.ExitCode == 0 ? BundleSize.Measure(request.Repo, limit) : null;
             var judged = TierJudge.Judge(tier, selection, output, cases, routes, bundle, wall, load);
             if (tier.Driver is null && tier.Models.IsEmpty) await ObserveAsync(tier, cases, request, ct);
+            if (keptHere > 0)
+                judged = judged with
+                {
+                    Disclosed = [.. judged.Disclosed, new Finding(tier.Name, $"{keptHere} of its tests passed in a run of the same inputs that was cut short, and were not run again",
+                        "run without --resume to run every test")],
+                };
             return flakes.IsEmpty ? judged : judged with
             {
                 Disclosed = [.. judged.Disclosed, .. flakes.Select(f => new Finding(tier.Name, $"{f} is flaky: it failed, then passed run alone",
@@ -534,6 +590,14 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
             await request.Notifier.PublishAsync(new Notify.TestEvent("fail", _runId, tier.Name, c.Name, c.CaseName, null, c.Duration?.TotalSeconds,
                 $"failed (from {c.File})", Drivers.Shell.Join(repro), repro), ct);
         }
+    }
+
+    // The placeholders with a batch's own standing for themselves, for the batch to fill.
+    private static Dictionary<string, string> WithBatchPlaceholders(IReadOnlyDictionary<string, string> placeholders)
+    {
+        var values = new Dictionary<string, string>(placeholders, StringComparer.Ordinal);
+        foreach (var name in Batching.BatchPlace.Placeholders) values[name] = "{" + name + "}";
+        return values;
     }
 
     /// <summary>The argv a driver tier starts: a built-in through testwalk itself, any other as the file names it; placeholders replaced.</summary>

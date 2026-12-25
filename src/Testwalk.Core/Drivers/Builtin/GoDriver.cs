@@ -46,7 +46,7 @@ public sealed partial class GoDriver : IBuiltinDriver
             var e = doc.RootElement;
             if (Str(e, "Action") != "output" || Str(e, "Package") is not { } pkg || Str(e, "Output")?.Trim() is not { } name) continue;
             if (!TestName().IsMatch(name)) continue;
-            tests.Add(new DriverTest($"{pkg}.{name}", name, FileOf(pkg, name), pkg));
+            tests.Add(new DriverTest($"{pkg}.{name}", name, FileOf(pkg, name), pkg, pkg));
         }
         return tests.ToImmutable();
     }
