@@ -104,7 +104,16 @@ public sealed partial class DotnetDriver : IBuiltinDriver
                 return;
             }
             if (pending is null) return;
-            // A failure's lines follow it indented; anything else ends them.
+            if (!_platform)
+            {
+                switch (VstestDetail(line))
+                {
+                    case DetailLine.Keep: detail.AppendLine(line); break;
+                    case DetailLine.End: await Flush(); break;
+                }
+                return;
+            }
+            // Microsoft.Testing.Platform indents every line of a failure; anything else ends it.
             if (line.StartsWith("  ", StringComparison.Ordinal) && !line.TrimStart().StartsWith("from ", StringComparison.Ordinal)) detail.AppendLine(line);
             else if (!line.StartsWith("  ", StringComparison.Ordinal)) await Flush();
         }, ct);
@@ -235,6 +244,22 @@ public sealed partial class DotnetDriver : IBuiltinDriver
     /// <summary>A VSTest console line's outcome word, test name and duration text; null when the line is no result.</summary>
     public static (string Word, string Name, string Time)? VstestLine(string line) =>
         VstestResult().Match(line) is { Success: true } m ? (m.Groups["word"].Value, m.Groups["name"].Value.Trim(), m.Groups["time"].Value) : null;
+
+    /// <summary>What a console line after a failed VSTest result is to that failure.</summary>
+    public enum DetailLine { Keep, Skip, End }
+
+    /// <summary>
+    /// VSTest indents only the first line of a message or a stack trace and prints the rest as the test wrote them
+    /// (xUnit's <c>Expected:</c> and <c>Actual:</c> at column 0), so a failure runs to the next result, to its captured
+    /// output or to the run's summary. The xUnit runner's own progress lines can come in between.
+    /// </summary>
+    public static DetailLine VstestDetail(string line) =>
+        line.StartsWith("[xUnit.net ", StringComparison.Ordinal) ? DetailLine.Skip
+        : VstestDetailEnd().IsMatch(line) ? DetailLine.End
+        : DetailLine.Keep;
+
+    [GeneratedRegex(@"^(?:  Standard (?:Output|Error) Messages:|Test Run (?:Successful|Failed|Aborted|Canceled)\b|The active test run was aborted|Total tests: |Test run for |Results File: |Attachments:)")]
+    private static partial Regex VstestDetailEnd();
 
     [GeneratedRegex(@"(?<n>\d+(?:\.\d+)?)\s*(?<u>ms|s|m|h)\b")]
     private static partial Regex DurationPart();
