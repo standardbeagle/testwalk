@@ -25,6 +25,13 @@ public sealed class DotnetDriverUnitTests
         Assert.Equal(time, read.Value.Time);
     }
 
+    [Fact]
+    public void A_vstest_result_without_a_duration_is_one_only_when_it_names_a_known_test()
+    {
+        Assert.Equal(("Skipped", "Ns.T.Later", ""), DotnetDriver.VstestLine("  Skipped Ns.T.Later", n => n == "Ns.T.Later"));
+        Assert.Null(DotnetDriver.VstestLine("  Failed to connect", n => n == "Ns.T.Later"));
+    }
+
     [Theory]
     [InlineData("  Error Message:", DotnetDriver.DetailLine.Keep)]
     [InlineData("Expected: \"abc\"", DotnetDriver.DetailLine.Keep)]
@@ -32,6 +39,7 @@ public sealed class DotnetDriverUnitTests
     [InlineData("--- End of stack trace from previous location ---", DotnetDriver.DetailLine.Keep)]
     [InlineData("[xUnit.net 00:00:00.31]     Ns.T.Other [FAIL]", DotnetDriver.DetailLine.Skip)]
     [InlineData("  Standard Output Messages:", DotnetDriver.DetailLine.End)]
+    [InlineData("  Debug Traces Messages:", DotnetDriver.DetailLine.End)]
     [InlineData("Test Run Failed.", DotnetDriver.DetailLine.End)]
     [InlineData("Total tests: 2", DotnetDriver.DetailLine.End)]
     public void A_vstest_failure_runs_to_its_captured_output_or_the_summary(string line, DotnetDriver.DetailLine read) =>
