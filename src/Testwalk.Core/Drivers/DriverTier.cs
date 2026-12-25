@@ -39,6 +39,9 @@ public sealed record DriverTierRun(ProcessOutput Output, ImmutableArray<string> 
 
     /// <summary>It had fewer slots than it could have used for a while, so its time says nothing about the change.</summary>
     public bool Squeezed { get; init; }
+
+    /// <summary>The host's CPU stall (<see cref="ICpuPressure"/>) while it waited, which was not the tier's either.</summary>
+    public TimeSpan WaitedStall { get; init; }
 }
 
 /// <summary>
@@ -57,7 +60,7 @@ public sealed record DriverTierRun(ProcessOutput Output, ImmutableArray<string> 
 /// counted and handed to the caller as any JUnit tier is.
 /// </summary>
 public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions options, Notifier notifier, TextWriter lines, string run,
-    TimeProvider? time = null, ITman? tman = null, Func<string, string?>? environment = null)
+    TimeProvider? time = null, ITman? tman = null, Func<string, string?>? environment = null, ICpuPressure? pressure = null)
 {
     public const string ReportFile = "testwalk-driver.xml";
 
@@ -79,6 +82,8 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
     private volatile bool _squeezed;
 
     private TimeSpan Waited => _waited + (_lost?.Total ?? TimeSpan.Zero);
+    private TimeSpan _waitedStall;
+    private int _saidStopped;
 
     private string RunId => run;
 
@@ -147,7 +152,7 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
             // Tests that share a service (one served app, one database) ran one batch at a time before there were slots, and
             // may count on it: they do unless the tier says they are independent (`slots N`).
             var shares = configured is null && !tier.Needs.IsDefaultOrEmpty;
-            var opening = _time.GetTimestamp();
+            var (opening, stalled) = (_time.GetTimestamp(), pressure?.SomeTotal());
             await using var capacity = parallel && !shares
                 ? await TmanCapacity.OpenAsync(configured, environment ?? Environment.GetEnvironmentVariable, tman,
                     Environment.ProcessorCount, new Dictionary<string, string> { ["testwalk.run"] = run, ["testwalk.tier"] = tier.Name },
@@ -155,7 +160,8 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
                 : new FixedCapacity(new SlotPlan(1, !parallel ? "the driver runs one batch at a time"
                     : $"they share {string.Join(", ", tier.Needs.Select(n => n.ToString().ToLowerInvariant()))}; `slots N` runs them side by side"));
             _waited = _time.GetElapsedTime(opening);
-            using var lost = _lost = new LostTime(_time);
+            using var lost = _lost = new LostTime(_time, pressure);
+            _waitedStall = HostLoad.Stalled(stalled, pressure?.SomeTotal());
             var slots = capacity.Plan;
             IBatchRunner runner;
             if (parallel)
@@ -197,10 +203,12 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
             async Task WaitForRoomAsync(Task change)
             {
                 if (runner is SharedDriver idle) await idle.EndAsync(atOnce: false);
-                var (since, frozen) = (_time.GetTimestamp(), lost.Total);
+                var (since, frozen, stall0, lostStall) = (_time.GetTimestamp(), lost.Total, pressure?.SomeTotal(), lost.Stall);
                 await Task.WhenAny(change);
                 var idleFor = _time.GetElapsedTime(since) - (lost.Total - frozen);
                 if (idleFor > TimeSpan.Zero) _waited += idleFor;
+                var idleStall = HostLoad.Stalled(stall0, pressure?.SomeTotal()) - (lost.Stall - lostStall);
+                if (idleStall > TimeSpan.Zero) _waitedStall += idleStall;
             }
             try
             {
@@ -358,6 +366,7 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
             KeptWall = _keptWall,
             Waited = Waited,
             Squeezed = _squeezed,
+            WaitedStall = _waitedStall + (_lost?.Stall ?? TimeSpan.Zero),
         };
     }
 
@@ -458,7 +467,13 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
             foreach (var e in whole.Where(e => wanted.Contains(e.Test) && e.Outcome == DriverOutcome.Pass)) await NoteAsync(e);
         lock (_gate) return new BatchEnd(reported, failed, flaked, output, why, yielded);
 
-        Task NoteAsync(DriverEvent e) => Kept!.PassedAsync(tier.Name, e.Test, e.Seconds, _keptWall + _time.GetElapsedTime(_started) - Waited, ct, _squeezed);
+        async Task NoteAsync(DriverEvent e)
+        {
+            await Kept!.PassedAsync(tier.Name, e.Test, e.Seconds, _keptWall + _time.GetElapsedTime(_started) - Waited, ct, _squeezed);
+            // Said when it happens: a run that is killed later has no other moment to say what --resume will not find.
+            if (Kept.Stopped is { } nothing && Interlocked.Exchange(ref _saidStopped, 1) == 0)
+                await _lines.WriteLineAsync($"{tier.Name}  passed tests are no longer kept for a next run: {nothing}");
+        }
     }
 
     /// <summary>Runs one piece of work in a slot; returns the driver's note and, when the work was voided, why.</summary>

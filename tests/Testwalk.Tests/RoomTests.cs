@@ -58,12 +58,17 @@ public sealed class RoomTests
     public async Task Time_the_process_did_not_have_is_counted_and_a_late_look_is_not()
     {
         var time = new FakeTimeProvider();
-        using var lost = new LostTime(time);
+        var stall = TimeSpan.Zero;
+        using var lost = new LostTime(time, new LivePressure(() => stall));
         await Pass(TimeSpan.FromSeconds(3), 20);
-        Assert.Equal(TimeSpan.Zero, lost.Total);
+        stall += TimeSpan.FromSeconds(7);
+        await Pass(TimeSpan.FromSeconds(1), 5);
+        Assert.Equal((TimeSpan.Zero, TimeSpan.Zero), (lost.Total, lost.Stall));
+        stall += TimeSpan.FromMinutes(9);
         await Pass(TimeSpan.FromHours(3), 1);
         await Pass(TimeSpan.FromSeconds(1), 5);
         Assert.InRange(lost.Total, TimeSpan.FromHours(3) - TimeSpan.FromSeconds(1), TimeSpan.FromHours(3) + TimeSpan.FromSeconds(5));
+        Assert.Equal(TimeSpan.FromMinutes(9), lost.Stall);
 
         async Task Pass(TimeSpan step, int times)
         {
@@ -220,12 +225,16 @@ public sealed class RoomRunTests
     {
         using var ground = Ground(plan: "tolerance 1\n", tier: "  budget \"1s\"\n");
         var clock = System.Diagnostics.Stopwatch.StartNew();
-        var run = ground.Run(TimeProvider.System, "--slots", "2");
+        // The host stalls only while there is no room.
+        var idle = Path.Combine(ground.Root, "idle");
+        var run = ground.Run(TimeProvider.System, new LivePressure(() => TimeSpan.FromSeconds(File.Exists(idle) ? 4 : 0)), "--slots", "2");
         await Until(run, () => Log(ground, "begin").Contains("w0") && Log(ground, "begin").Contains("w1"));
         await Task.Delay(1500);
         Say(ground, new { cores = 0, now = true });
         await Until(run, () => AllDead(ground));
-        await Task.Delay(4000);
+        await Task.Delay(2000);
+        File.WriteAllText(idle, "");
+        await Task.Delay(2000);
         File.Delete(Path.Combine(ground.Repo, "hold"));
         File.Delete(ground.Room!);
         var output = await run;
@@ -233,6 +242,7 @@ public sealed class RoomRunTests
         Assert.True(output.Exit == 0, output.ToString());
         Assert.DoesNotContain("re-measuring", output.Stderr);
         Assert.Contains("less room than it could use", output.Stderr);
+        Assert.Contains("load 1.00 (stall 0%)", output.Stderr);
         Assert.Equal(6, Log(ground, "end").Length);
         var summary = JsonDocument.Parse(File.ReadAllText(Path.Combine(ground.Caller, TestRun.SummaryFile))).RootElement;
         var wall = summary.GetProperty("tiers")[0].GetProperty("wallSeconds").GetDouble();
