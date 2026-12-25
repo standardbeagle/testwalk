@@ -308,6 +308,7 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
                 {
                     await lines.WriteLineAsync(Line([TierLine(verdict), "re-measuring"]));
                     // Kept apart, not deleted: the credentials scan reads the first measure's reports too.
+                    if (request.Options.Kept is { } notes) await notes.ForgetAsync(tier.Name);
                     Directory.Move(Path.Combine(runDirectory, tier.Name), Path.Combine(runDirectory, tier.Name + FirstMeasureSuffix));
                     verdict = TierJudge.AfterRemeasure(verdict, await RunTierAsync(tier, request, run, runDirectory, processes, values, null, ct));
                 }
@@ -383,6 +384,8 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
             ImmutableArray<string> flakes = [];
             var keptHere = 0;
             var keptWall = TimeSpan.Zero;
+            // Waiting for a place on the machine is not the tier's own time.
+            var waited = TimeSpan.Zero;
             if (tier.Driver is { } driver)
             {
                 selection = request.Selection.IsEmpty ? TierSelection.None : TierSelection.Selected;
@@ -399,7 +402,7 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
                     .RunAsync(processes, driverArgv, variables, request.Repo, reports, request.Selection, _history, ct);
                 output = driven.Output;
                 flakes = driven.Flakes;
-                (keptHere, keptWall) = (driven.Kept, driven.KeptWall);
+                (keptHere, keptWall, waited) = (driven.Kept, driven.KeptWall, driven.Waited);
                 _seen.AddRange(driven.Seen);
                 // The infrastructure ended it and no test failed: no verdict on the change, never a pass.
                 if (driven.Infrastructure is { } why && output.ExitCode == 0)
@@ -414,11 +417,13 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
                         request.Environment)
                     .RunAsync(processes, variables, reports, request.Selection, Environment.GetEnvironmentVariable, ct, request.Repo);
                 output = modelled.Output;
+                waited = modelled.Waited;
                 _seen.AddRange(modelled.Seen);
             }
             else
                 output = await processes.RunAsync($"tier '{tier.Name}'", argv, variables, ct);
-            var wall = time.GetElapsedTime(started) + keptWall;
+            var wall = time.GetElapsedTime(started) + keptWall - waited;
+            if (wall < TimeSpan.Zero) wall = TimeSpan.Zero;
             var load = HostLoad.Over(stalled, pressure.SomeTotal(), wall);
             ImmutableArray<TestCaseResult> cases = [];
             try

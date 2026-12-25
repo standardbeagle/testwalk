@@ -23,12 +23,13 @@ public sealed class KeptRunTests
             if op == "hello":
                 send({"id": rid, "op": "hello", "driver": "fake", "version": "1", "protocol": 1, "capabilities": ["list", "run", "parallel"]})
             elif op == "list":
-                send({"id": rid, "op": "list", "tests": [{"id": i} for i in ["t0", "t1", "t2", "t3", "t4", "bad"]]})
+                send({"id": rid, "op": "list", "tests": [{"id": i, "repeats": i == TWICE} for i in ["t0", "t1", "t2", "t3", "t4", "bad"]]})
             elif op == "run":
                 with open("out/runs", "a") as f:
                     f.write(" ".join(req["ids"]) + "\n")
                 for i in req["ids"]:
-                    while i == "t0" and os.path.exists("out/hold"): time.sleep(0.02)
+                    if i == TWICE: send({"id": rid, "op": "event", "test": i, "outcome": "pass", "seconds": 0.01})
+                    while i in ("t0", TWICE) and os.path.exists("out/hold"): time.sleep(0.02)
                     if i == "bad" and os.path.exists("out/broken"):
                         send({"id": rid, "op": "event", "test": i, "outcome": "fail", "seconds": 0.01, "message": "broke"})
                     else:
@@ -40,10 +41,11 @@ public sealed class KeptRunTests
 
     private static readonly string[] All = ["bad", "t0", "t1", "t2", "t3", "t4"];
 
-    private static RunnerGround Ground()
+    // `twice`: a test that is reported two times, and waits like t0 between them.
+    private static RunnerGround Ground(string twice = "")
     {
         var ground = RunnerGround.Create("tier \"unit\" {\n  driver-command \"python3\" \"driver.py\"\n  flake-retries 0\n}\n");
-        ground.Write("driver.py", Driver);
+        ground.Write("driver.py", Driver.Replace("TWICE", $"\"{twice}\""));
         ground.Write(".gitignore", "out/\n");
         ground.CommitAll("kept-runs");
         ground.Write("out/hold", "");
@@ -55,10 +57,10 @@ public sealed class KeptRunTests
         ground.Exists("out/runs") ? [.. ground.Read("out/runs").Split([' ', '\n'], StringSplitOptions.RemoveEmptyEntries).Order(StringComparer.Ordinal)] : [];
 
     // Runs until every other test was asked for, stops the run as a signal does, and returns what its notes name.
-    private static async Task<string[]> StopHalfWay(RunnerGround ground)
+    private static async Task<string[]> StopHalfWay(RunnerGround ground, string slots = "2")
     {
         using var stop = new CancellationTokenSource();
-        var run = ground.RunUntil(stop.Token, "--slots", "2");
+        var run = ground.RunUntil(stop.Token, "--slots", slots);
         for (var i = 0; i < 1500 && Ran(ground).Length < All.Length && !run.IsCompleted; i++) await Task.Delay(20);
         Assert.Equal(All, Ran(ground));
         await stop.CancelAsync();
@@ -97,6 +99,20 @@ public sealed class KeptRunTests
         File.Delete(Path.Combine(ground.Repo, "out/runs"));
         Assert.Equal(0, (await ground.Run("--slots", "2", "--resume")).Exit);
         Assert.Equal(All, Ran(ground));
+    }
+
+    [Fact]
+    public async Task A_test_stopped_between_its_two_reports_is_not_proved()
+    {
+        using var ground = Ground("t1");
+        var proved = await StopHalfWay(ground, "3");
+        Assert.Contains("t2", proved);
+        Assert.DoesNotContain("t1", proved);
+        File.Delete(Path.Combine(ground.Repo, "out/broken"));
+
+        Assert.Equal(0, (await ground.Run("--slots", "2", "--resume")).Exit);
+
+        Assert.Contains("t1", Ran(ground));
     }
 
     [Theory]

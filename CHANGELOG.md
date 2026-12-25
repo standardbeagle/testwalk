@@ -15,6 +15,12 @@
   failed**: its unreported tests run again in another slot. Three voids within ten minutes stop the tier with an
   infrastructure outcome (`unreadable`), never a test failure. A driver may say `void` on `done` when its tool was
   killed from outside; the dotnet driver does on exit 137.
+- **A driver tier that `needs` a service runs its batches in turn** unless it names `slots`, as a models tier does: its tests
+  may count on being alone with it.
+- **A test reported more than once in one run (built for two frameworks) passes only when every report does**, in a retry
+  too; before, the last report decided. A driver marks such a test with `repeats`; the dotnet driver does.
+- **Tests left out after a failure that no result shows make the tier `unreadable`**, never a pass.
+- **Waiting for tman's admission does not count as a tier's time.**
 - **A models tier runs each model as a batch, the models side by side** (in slots, as a driver tier does), each with
   its own directory and name (`{batch.dir}`, `{batch}`, `TMPDIR`, `TESTWALK_BATCH`). A model's nodes still run in
   order in one slot. A tier that `needs` a service runs its models in turn unless it names `slots`.
