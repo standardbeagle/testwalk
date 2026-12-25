@@ -16,6 +16,7 @@ public sealed class KeptRunTests
     // What `inputs-<test>` holds is what the driver names as that test's inputs.
     private const string Driver = """
         import json, os, sys, time
+        assert not os.environ.get("TMAN_RESTART")
         def send(o):
             sys.stdout.write(json.dumps(o) + "\n"); sys.stdout.flush()
         def inputs(i):
@@ -102,6 +103,22 @@ public sealed class KeptRunTests
         File.Delete(Path.Combine(ground.Repo, "out/runs"));
         Assert.Equal(0, (await ground.Run("--slots", "2", "--resume")).Exit);
         Assert.Equal(All, Ran(ground));
+    }
+
+    [Fact]
+    public async Task A_run_its_scheduler_starts_again_goes_on_without_being_asked_to()
+    {
+        using var ground = Ground();
+        var proved = await StopHalfWay(ground);
+        Assert.NotEmpty(proved);
+        File.Delete(Path.Combine(ground.Repo, "out/broken"));
+        ground.Restart = "1";
+
+        var output = await ground.Run("--slots", "2");
+
+        Assert.True(output.Exit == 0, output.ToString());
+        Assert.Equal(All.Except(proved), Ran(ground));
+        Assert.Equal(All.Length, TestRun.TestsRun(TestReport.Junit, ground.Caller));
     }
 
     [Fact]

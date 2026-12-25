@@ -232,7 +232,7 @@ public static class TestCommand
         var notifier = Notify.Notifiers.For(flags, plan, environment, workingDirectory, stdout, stderr);
         await using var kept = flags.History && !fast && tiers.Any(t => t.Driver is not null)
             ? await OpenKeptAsync(home, workingDirectory, tierNames is null ? [] : tiers.Select(t => t.Name), selection,
-                flags.Resume || environment("TESTWALK_RESUME") == "1", environment, stderr, ct)
+                flags.Resume || environment("TESTWALK_RESUME") == "1" || environment(Batching.RoomFile.RestartVariable) is { Length: > 0 }, environment, stderr, ct)
             : null;
         options = options with { Kept = kept };
         var result = await new TestRunner(time, stderr, pressure).RunAsync(

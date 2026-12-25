@@ -37,6 +37,7 @@
   tiers and selection) runs only the rest, says so in its result and names each such test in its report. Failed, skipped
   and flaky tests run again; a run that came to its end leaves nothing; tiers judged by their requests (`route-p95`,
   `per-call`, `query-cost`) run whole; the time already spent counts in the tier's budget. `--no-history` notes nothing.
+  The scheduler that stopped a run may ask for the same when it starts it again: `TMAN_RESTART`, set to anything.
 - **A driver may name a test's `inputs`** (driver protocol, backward compatible): a digest of what its result depends on that
   testwalk cannot see. `--resume` runs a proved test again when they differ from what they were.
 - **A running suite gives room back when it is asked.** A scheduler names a file in `TMAN_ROOM_FILE` and writes there what the

@@ -61,6 +61,8 @@ public sealed class BatchPlace
         variables[DirectoryVariable] = Directory;
         // The room is this run's to share out; a testwalk that a test starts must not wait for it as well.
         variables[RoomFile.Variable] = "";
+        // Nor is it one the scheduler started again.
+        variables[RoomFile.RestartVariable] = "";
         return variables;
     }
 
