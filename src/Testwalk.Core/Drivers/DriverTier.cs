@@ -127,7 +127,7 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
                 byId = order.ToDictionary(o => o.Test.Id, o => o.Test, StringComparer.Ordinal);
                 foreach (var k in Kept?.Kept ?? [])
                 {
-                    if (k.Tier != tier.Name || !byId.TryGetValue(k.Test, out var proved)) continue;
+                    if (k.Tier != tier.Name || !byId.TryGetValue(k.Test, out var proved) || k.Inputs != proved.Inputs) continue;
                     kept[k.Test] = k;
                     results[k.Test] = new Result(proved, new DriverEvent(k.Test, DriverOutcome.Pass, k.Seconds, null, null, []));
                 }
@@ -469,7 +469,8 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
 
         async Task NoteAsync(DriverEvent e)
         {
-            await Kept!.PassedAsync(tier.Name, e.Test, e.Seconds, _keptWall + _time.GetElapsedTime(_started) - Waited, ct, _squeezed);
+            await Kept!.PassedAsync(tier.Name, e.Test, e.Seconds, _keptWall + _time.GetElapsedTime(_started) - Waited, ct, _squeezed,
+                byId.GetValueOrDefault(e.Test)?.Inputs);
             // Said when it happens: a run that is killed later has no other moment to say what --resume will not find.
             if (Kept.Stopped is { } nothing && Interlocked.Exchange(ref _saidStopped, 1) == 0)
                 await _lines.WriteLineAsync($"{tier.Name}  passed tests are no longer kept for a next run: {nothing}");
