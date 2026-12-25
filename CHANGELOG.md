@@ -42,7 +42,9 @@
   in fewer slots, or waits in none; when it is given room again it goes on. What had reported stands, only the rest of a
   piece stopped in the middle runs again, and none of it counts as a void. For driver tiers.
   0 cores or 0 MB is no room; anything above is at least one slot. The time without room, or frozen, is not the tier's; a tier
-  that had less room than it could use is only warned about its budget, and not measured again.
+  that had less room than it could use is only warned about its budget, and not measured again. While a tier follows the file
+  it says so beside it, in a file with the extension `follows` (`{"pid": 123, "startTicks": 456}`), so that only a run that
+  would answer is asked.
 - **`batch-stall` counts only time the run really had**: a run that was frozen, or whose machine slept, is not taken for
   silent when it goes on.
 - **The kept results are a statewalk model** (`models/kept.kdl`), driven through the real notes by `models/KeptDriver`.

@@ -3,6 +3,7 @@ using Microsoft.Extensions.Time.Testing;
 using Testwalk.Batching;
 using Testwalk.Config;
 using Testwalk.Reports;
+using Testwalk.Runs;
 
 namespace Testwalk.Tests;
 
@@ -52,6 +53,37 @@ public sealed class RoomTests
         File.Delete(path);
         Assert.True(file.Read());
         Assert.Equal(Room.Unlimited, file.Now);
+    }
+
+    [Fact]
+    public void It_says_who_follows_until_the_end_and_leaves_another_s_word()
+    {
+        using var temp = new TempDir();
+        var follows = System.IO.Path.Combine(temp.Path, "run.7.follows");
+        var file = new RoomFile(System.IO.Path.Combine(temp.Path, "run.7.room"));
+        // What a killed run left behind is replaced.
+        File.WriteAllText(follows, """{"pid":1,"startTicks":1}""");
+        using (var mine = file.Follow())
+        {
+            Assert.Null(mine.Failed);
+            var said = JsonDocument.Parse(File.ReadAllText(follows)).RootElement;
+            Assert.Equal(Environment.ProcessId, said.GetProperty("pid").GetInt32());
+            Assert.Equal(ProcFs.Stat(Environment.ProcessId)!.StartTime, said.GetProperty("startTicks").GetInt64());
+        }
+        Assert.Empty(Directory.GetFiles(temp.Path));
+
+        const string another = """{"pid":2,"startTicks":2}""";
+        using (file.Follow()) File.WriteAllText(follows, another);
+        Assert.Equal(another, File.ReadAllText(follows));
+    }
+
+    [Fact]
+    public void Nobody_to_say_it_to_is_silent_and_a_place_that_cannot_be_written_has_a_reason()
+    {
+        using var temp = new TempDir();
+        using (var none = new RoomFile(null).Follow()) Assert.Null(none.Failed);
+        using (var nowhere = new RoomFile(System.IO.Path.Combine(temp.Path, "gone", "run.room")).Follow()) Assert.NotNull(nowhere.Failed);
+        Assert.Empty(Directory.GetFileSystemEntries(temp.Path));
     }
 
     [Fact]
@@ -180,16 +212,21 @@ public sealed class RoomRunTests
         var run = ground.Run("--slots", "2");
         await Until(run, () => Log(ground, "begin").Contains("w0") && (!parallel || Log(ground, "begin").Contains("w1")));
 
+        // It says that it follows, also while it waits with nothing, and no longer once it has ended.
+        var follows = Path.ChangeExtension(ground.Room!, "follows");
+        Assert.True(File.Exists(follows));
         Say(ground, new { cores = 0, now = true });
         await Until(run, () => AllDead(ground));
         await Task.Delay(300);
         Assert.False(run.IsCompleted);
         Assert.True(AllDead(ground));
+        Assert.True(File.Exists(follows));
         File.Delete(Path.Combine(ground.Repo, "hold"));
         File.Delete(ground.Room!);
         var output = await run;
 
         Assert.True(output.Exit == 0, output.ToString());
+        Assert.False(File.Exists(follows));
         Assert.Contains("YIELD ", output.Stderr);
         Assert.Contains("ROOM 0 of ", output.Stderr);
         Assert.DoesNotContain("VOID", output.Stderr);
