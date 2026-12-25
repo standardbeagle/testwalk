@@ -9,7 +9,7 @@ public sealed class RunFlags
 
     public bool History { get; private set; } = true;
 
-    /// <summary>Go on from a run of the same inputs that was cut short (<c>--resume</c>, or <c>TESTWALK_RESUME=1</c>).</summary>
+    /// <summary>Go on from a run of the same inputs that was cut short (<c>--resume</c>, <c>TESTWALK_RESUME=1</c>, or a scheduler's <c>TMAN_RESTART</c>).</summary>
     public bool Resume { get; private set; }
 
     public string? Base { get; private set; }

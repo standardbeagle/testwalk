@@ -30,6 +30,12 @@ public sealed class RoomFile(string? path, TimeSpan? look = null)
 {
     public const string Variable = "TMAN_ROOM_FILE";
 
+    /// <summary>
+    /// Set (to anything) when the scheduler stopped this command to take its room back and now starts it again: the run goes on from
+    /// what the stopped one had proved, as with <c>--resume</c>, without the command having to be another.
+    /// </summary>
+    public const string RestartVariable = "TMAN_RESTART";
+
     private static readonly TimeSpan Look = TimeSpan.FromSeconds(1);
 
     public static RoomFile Find(Func<string, string?> environment) => new(environment(Variable) is { Length: > 0 } path ? path : null);

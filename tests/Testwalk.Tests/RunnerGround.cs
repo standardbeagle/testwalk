@@ -295,6 +295,9 @@ public sealed class RunnerGround : IDisposable
     /// <summary>The file a scheduler would say this ground's runs' room in; null, no scheduler.</summary>
     public string? Room { get; set; }
 
+    /// <summary>What a scheduler that starts a run again would set <c>TMAN_RESTART</c> to; null, it is a first start.</summary>
+    public string? Restart { get; set; }
+
     /// <summary>The directory of a stand-in <c>tman</c> the runs take their slots from; null, none.</summary>
     public string? Tman { get; set; }
 
@@ -309,6 +312,7 @@ public sealed class RunnerGround : IDisposable
         TestRun.ReportsVariable => Caller,
         // A test's slots are its own: never the tman run the suite may be running in, never a hold on the host.
         Batching.RoomFile.Variable => Room,
+        Batching.RoomFile.RestartVariable => Restart,
         "TESTWALK_TMAN" when Tman is null => "off",
         "TESTWALK_TMAN" or "TMAN_RUN_ID" when Tman is not null => null,
         "PATH" when Tman is not null => Tman + Path.PathSeparator + System.Environment.GetEnvironmentVariable(name),
