@@ -3,9 +3,6 @@
     <OutputType>Exe</OutputType>
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
-    <!-- The tests call the kit's absence check, so its assembly must be copied here. This sets nothing for Jobs:
-         Jobs builds without pause points, and one of these tests checks that it does. -->
-    <StatewalkSeams>true</StatewalkSeams>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="xunit.v3.mtp-v2" Version="3.2.2" />
