@@ -40,6 +40,7 @@ public sealed class ModelsPlanTests
     [InlineData("\"lamp.kdl\" \"--expect-violation\"", true, null, "lamp.kdl")]
     [InlineData("\"lamp.kdl\" \"--expect-violation\" \"stays-dark\"", true, "stays-dark", "lamp.kdl")]
     [InlineData("\"lamp.kdl\" \"--expect-violation\" \"-balance\"", true, "-balance", "lamp.kdl")]
+    [InlineData("\"lamp.kdl\" \"--expect-violation\" \"--no-overdraft\"", true, "--no-overdraft", "lamp.kdl")]
     [InlineData("\"lamp.kdl\" \"--expect-violation\" \"--out\" \"x\"", true, null, "lamp.kdl --out x")]
     [InlineData("\"lamp.kdl\" \"--out\" \"x\" \"--expect-violation\" \"stays-dark\"", true, "stays-dark", "lamp.kdl --out x")]
     public void A_check_that_expects_a_violation_keeps_the_flag_and_its_invariant_from_statewalk(string words, bool expects, string? invariant, string given)

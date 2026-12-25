@@ -52,8 +52,12 @@ public sealed record ModelCheck(string Command, ImmutableArray<string> Args, int
     public ImmutableArray<string> StatewalkArgs =>
         Args.IndexOf(ExpectViolation) is var at and >= 0 ? Args.RemoveRange(at, NamesInvariant(Args, at) ? 2 : 1) : Args;
 
+    /// <summary>The options of <c>statewalk check</c> and <c>statewalk tlc</c>.</summary>
+    private static readonly ImmutableArray<string> StatewalkOptions = ["--out", "--image", "--json"];
+
+    // Not "starts with --": a quoted invariant name may.
     private static bool NamesInvariant(ImmutableArray<string> args, int at) =>
-        at + 1 < args.Length && !args[at + 1].StartsWith("--", StringComparison.Ordinal);
+        at + 1 < args.Length && !StatewalkOptions.Contains(args[at + 1]);
 
     /// <summary>The node's test id. statewalk's keep their first spelling (<c>check order.kdl</c>) so history carries over.</summary>
     public string Id => Tool switch
