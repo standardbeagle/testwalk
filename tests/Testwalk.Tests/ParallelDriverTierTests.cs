@@ -107,7 +107,7 @@ public sealed class ParallelDriverTierTests
         Directory.CreateDirectory(ground.Tman);
         var (tman, admitted) = (Path.Combine(ground.Tman, "tman"), Path.Combine(ground.Root, "admitted"));
         File.WriteAllText(tman, $"#!/bin/sh\n[ \"$1\" = hold ] || exit 0\nsleep 2\n: > '{admitted}'\necho '{{\"event\":\"admitted\",\"id\":\"h1\"}}'\n");
-        File.SetUnixFileMode(tman, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(tman, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
 
         // The host stalls while the run is in tman's line, and never after.
         var output = await ground.Run(TimeProvider.System, new LivePressure(() => TimeSpan.FromSeconds(File.Exists(admitted) ? 2 : 0)), "--slots", "2");
