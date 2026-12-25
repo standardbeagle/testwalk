@@ -8,7 +8,6 @@
 model "kept"
 
 actor "runner" role="system"
-actor "host" role="host"
 
 machine "Notes" {
     state "Empty" initial=#true terminal=#true observe="the file names no proved test"
@@ -24,12 +23,12 @@ machine "Tree" {
     action "change" environment=#true {
         move from="Same" to="Changed"
         requires "(a is RunsA or a is CutA) and b is WaitsB"
-        roles "host"
+        roles "system"
     }
     action "changeBack" environment=#true {
         move from="Changed" to="Same"
         requires "b is WaitsB and not (test is Waiting)"
-        roles "host"
+        roles "system"
     }
 }
 
@@ -97,7 +96,7 @@ machine "RunA" {
     }
     action "cutA" environment=#true {
         move from="RunsA" to="CutA"
-        roles "host"
+        roles "system"
     }
     action "endA" {
         move from="RunsA" to="DoneA" {
