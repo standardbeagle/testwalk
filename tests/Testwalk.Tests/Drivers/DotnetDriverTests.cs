@@ -29,6 +29,8 @@ public sealed class DotnetDriverUnitTests
     public void A_vstest_result_without_a_duration_is_one_only_when_it_names_a_known_test()
     {
         Assert.Equal(("Skipped", "Ns.T.Later", ""), DotnetDriver.VstestLine("  Skipped Ns.T.Later", n => n == "Ns.T.Later"));
+        Assert.Equal(("Skipped", "Ns.T.Later [linux]", ""), DotnetDriver.VstestLine("  Skipped Ns.T.Later [linux]", n => n == "Ns.T.Later [linux]"));
+        Assert.Equal(("Passed", "Ns.T.Later", "3 ms"), DotnetDriver.VstestLine("  Passed Ns.T.Later [3 ms]", n => n == "Ns.T.Later"));
         Assert.Null(DotnetDriver.VstestLine("  Failed to connect", n => n == "Ns.T.Later"));
     }
 
@@ -120,7 +122,7 @@ public sealed class DotnetDriverTests
                 public void Differs()
                 {
                     output.WriteLine("captured text");
-                    Xunit.Assert.Equal("one\ntwo", "one\nthree");
+                    Xunit.Assert.Fail("Expected: one\n  Passed Old.Tests.TextTests.Differs\nActual: two");
                 }
 
                 [Xunit.Fact]

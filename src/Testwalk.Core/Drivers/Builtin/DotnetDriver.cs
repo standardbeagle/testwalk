@@ -90,7 +90,7 @@ public sealed partial class DotnetDriver : IBuiltinDriver
         ImmutableArray<string> output = _platform ? ["--output", "detailed", "--no-progress"] : ["--logger", "console;verbosity=normal"];
         var result = await ToolProcess.RunAsync(["dotnet", "test", .. Target(), .. noBuild, .. output, .. _flags, .. filter], _root, async line =>
         {
-            var m = _platform ? PlatformResult().Match(line) : VstestMatch(line, name => wanted.Contains(name) || _listed.Any(t => t.Id == name));
+            var m = _platform ? PlatformResult().Match(line) : VstestMatch(line, name => wanted.Contains(name) && !reported.Contains(name));
             if (m.Success)
             {
                 await Flush();
@@ -246,13 +246,12 @@ public sealed partial class DotnetDriver : IBuiltinDriver
         VstestMatch(line, known ?? (_ => false)) is { Success: true } m ? (m.Groups["word"].Value, m.Groups["name"].Value.Trim(), m.Groups["time"].Value) : null;
 
     // VSTest leaves the duration out when it is zero. Such a line reads like a message's own text ("  Failed to connect"),
-    // so it is a result only when it names a known test.
+    // so it is a result only when it names a test still awaited: never the failed one whose message is being read. Such a
+    // name may end in brackets of its own, so it is tried before the duration.
     private static Match VstestMatch(string line, Func<string, bool> known)
     {
-        var timed = VstestResult().Match(line);
-        if (timed.Success) return timed;
         var bare = VstestBareResult().Match(line);
-        return bare.Success && known(bare.Groups["name"].Value) ? bare : timed;
+        return bare.Success && known(bare.Groups["name"].Value) ? bare : VstestResult().Match(line);
     }
 
     [GeneratedRegex(@"^  (?<word>Passed|Failed|Skipped) (?<name>.+?)\s*$")]
