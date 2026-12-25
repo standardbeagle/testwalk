@@ -13,17 +13,21 @@ namespace Testwalk.Tests;
 public sealed class KeptRunTests
 {
     // t0 waits while the file `hold` is there; `bad` fails while the file `broken` is there. Every run request notes its ids.
+    // What `inputs-<test>` holds is what the driver names as that test's inputs.
     private const string Driver = """
         import json, os, sys, time
+        assert not os.environ.get("TMAN_RESTART")
         def send(o):
             sys.stdout.write(json.dumps(o) + "\n"); sys.stdout.flush()
+        def inputs(i):
+            return open("out/inputs-" + i).read() if os.path.exists("out/inputs-" + i) else None
         for line in sys.stdin:
             req = json.loads(line)
             op, rid = req["op"], req["id"]
             if op == "hello":
                 send({"id": rid, "op": "hello", "driver": "fake", "version": "1", "protocol": 1, "capabilities": ["list", "run", "parallel"]})
             elif op == "list":
-                send({"id": rid, "op": "list", "tests": [{"id": i, "repeats": i == TWICE} for i in ["t0", "t1", "t2", "t3", "t4", "bad"]]})
+                send({"id": rid, "op": "list", "tests": [{"id": i, "repeats": i == TWICE, "inputs": inputs(i)} for i in ["t0", "t1", "t2", "t3", "t4", "bad"]]})
             elif op == "run":
                 with open("out/runs", "a") as f:
                     f.write(" ".join(req["ids"]) + "\n")
@@ -102,6 +106,22 @@ public sealed class KeptRunTests
     }
 
     [Fact]
+    public async Task A_run_its_scheduler_starts_again_goes_on_without_being_asked_to()
+    {
+        using var ground = Ground();
+        var proved = await StopHalfWay(ground);
+        Assert.NotEmpty(proved);
+        File.Delete(Path.Combine(ground.Repo, "out/broken"));
+        ground.Restart = "1";
+
+        var output = await ground.Run("--slots", "2");
+
+        Assert.True(output.Exit == 0, output.ToString());
+        Assert.Equal(All.Except(proved), Ran(ground));
+        Assert.Equal(All.Length, TestRun.TestsRun(TestReport.Junit, ground.Caller));
+    }
+
+    [Fact]
     public async Task A_test_stopped_between_its_two_reports_is_not_proved()
     {
         using var ground = Ground("t1");
@@ -113,6 +133,28 @@ public sealed class KeptRunTests
         Assert.Equal(0, (await ground.Run("--slots", "2", "--resume")).Exit);
 
         Assert.Contains("t1", Ran(ground));
+    }
+
+    [Fact]
+    public async Task A_proved_test_whose_driver_names_other_inputs_now_runs_again_and_the_others_do_not()
+    {
+        using var ground = Ground();
+        foreach (var test in new[] { "t1", "t2", "t3" }) ground.Write($"out/inputs-{test}", "one");
+        var proved = await StopHalfWay(ground);
+        // The last one asked for may not have answered yet.
+        Assert.True(proved.Length >= 3, string.Join(' ', proved));
+        Assert.Contains("t1", proved);
+        Assert.Contains("t3", proved);
+        File.Delete(Path.Combine(ground.Repo, "out/broken"));
+        ground.Write("out/inputs-t1", "two");                         // others
+        File.Delete(Path.Combine(ground.Repo, "out/inputs-t2"));      // named then, not now
+        ground.Write("out/inputs-t4", "one");                         // named now, not then
+
+        var output = await ground.Run("--slots", "2", "--resume");
+
+        Assert.True(output.Exit == 0, output.ToString());
+        Assert.Equal(["bad", "t0", "t1", "t2", "t4"], Ran(ground));      // all but t3
+        Assert.Equal(All.Length, TestRun.TestsRun(TestReport.Junit, ground.Caller));
     }
 
     [Theory]

@@ -10,7 +10,8 @@ namespace Testwalk.Models;
 /// statewalk driver skeleton for the project's stack, and the tier lines that check the model on every run and drive
 /// the product through it on demand. A kw app gets its <c>kw check</c> and <c>kw verify</c> lines instead: its
 /// statechart is its model. Files that exist are kept; the test file is created, or the tiers appended to it, or,
-/// when it already has a <c>models</c> tier, printed for the reader to merge.
+/// when it already has a <c>models</c> tier, printed for the reader to merge. For Go, <c>--seams</c> adds the pause points
+/// a race model drives the code through: <c>internal/seams</c>, with the test that a normal build holds none of them.
 /// </summary>
 public static partial class ModelsInit
 {
@@ -19,16 +20,21 @@ public static partial class ModelsInit
     public static IEnumerable<string> Init(string repo, ImmutableArray<string> args)
     {
         string? stack = null, name = null;
+        var seams = false;
         for (var i = 0; i < args.Length; i++)
         {
             if (args[i] == "--name" && i + 1 < args.Length) name = args[++i];
+            else if (args[i] == "--seams") seams = true;
             else if (Stacks.Contains(args[i]) && stack is null) stack = args[i];
-            else throw new AdapterInitRefusedException($"init models takes a stack ({string.Join(", ", Stacks)}) and --name <entity>; '{args[i]}' is neither");
+            else throw new AdapterInitRefusedException($"init models takes a stack ({string.Join(", ", Stacks)}), --name <entity> and, for go, --seams; '{args[i]}' is none of them");
         }
         name ??= "item";
         if (!EntityName().IsMatch(name)) throw new AdapterInitRefusedException($"--name '{name}' is not an entity name: lower-case letters, digits and '-', starting with a letter");
         stack ??= Detect(repo) ?? throw new AdapterInitRefusedException(
             $"no stack found here (a .sln/.csproj, package.json, go.mod, CMakeLists.txt, Cargo.toml or a .kw app); name one: init models {string.Join("|", Stacks)}");
+
+        if (seams && stack != "go")
+            throw new AdapterInitRefusedException($"--seams writes Go pause points, and the stack here is {stack}" + (stack == "dotnet" ? "; for .NET they are the package Statewalk.Seams" : ""));
 
         var written = new List<string>();
         void Write(string relative, string content)
@@ -58,6 +64,8 @@ public static partial class ModelsInit
             Write("models/README.md", Templates.Readme(name));
             var (files, driver) = Templates.Driver(stack, name, machine);
             foreach (var (path, content) in files) Write(path, content);
+            if (seams)
+                foreach (var (path, content) in Templates.GoSeams()) Write(path, content);
             tiers = Templates.Tiers(name, driver);
         }
 
@@ -79,6 +87,11 @@ public static partial class ModelsInit
             written.Add($"next: statewalk check models/{name}.kdl, then statewalk gen models/{name}.kdl --out models/features (commit the features)");
             written.Add("then bind each action in the driver to the product's public surface; an unbound one answers unsupported, which statewalk reports as not checked, never as passed");
         }
+        if (seams)
+            written.Add("pause points: write `if seams.Enabled { seams.At(\"a.dotted.name\") }` between two steps that can race; internal/seams/seams.go says how a driver arms them, "
+                + "and internal/seams/absence_test.go fails when a normal build holds one (put your release's build flags there)");
+        else if (stack == "go")
+            written.Add("for a race model that stops the code between two steps: testwalk init models go --seams");
         written.Add("then: testwalk hook install, so each commit runs the checks it reaches (testwalk fast --staged)");
         return written;
     }

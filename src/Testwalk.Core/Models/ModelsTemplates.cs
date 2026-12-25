@@ -113,6 +113,18 @@ internal static class Templates
         _ => ([("models/driver/driver.py", Python(name, machine))], "python3 models/driver/driver.py"),
     };
 
+    /// <summary>The Go pause points: this assembly's Models/GoSeams files, for the repository's internal/seams.</summary>
+    public static IEnumerable<(string Path, string Content)> GoSeams()
+    {
+        const string prefix = "Testwalk.Models.GoSeams/";
+        var assembly = typeof(Templates).Assembly;
+        foreach (var name in assembly.GetManifestResourceNames().Where(n => n.StartsWith(prefix, StringComparison.Ordinal)).Order(StringComparer.Ordinal))
+        {
+            using var reader = new StreamReader(assembly.GetManifestResourceStream(name)!);
+            yield return ($"internal/seams/{name[prefix.Length..]}", reader.ReadToEnd());
+        }
+    }
+
     private const string Bind = "bind it to the product's public surface";
 
     private const string DotnetProject = """

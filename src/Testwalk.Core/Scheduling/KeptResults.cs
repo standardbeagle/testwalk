@@ -7,9 +7,10 @@ namespace Testwalk.Scheduling;
 
 /// <summary>
 /// A test proved by a run that was cut short: its tier and id, its seconds, how long that run's tier had taken by then
-/// (<paramref name="Wall"/>, what the tier's time budget must still count), the run, and when.
+/// (<paramref name="Wall"/>, what the tier's time budget must still count), the run, when, and the inputs its driver named for
+/// the test then (<see cref="Drivers.DriverTest.Inputs"/>).
 /// </summary>
-public sealed record KeptResult(string Tier, string Test, double? Seconds, double Wall, string Run, DateTimeOffset At)
+public sealed record KeptResult(string Tier, string Test, double? Seconds, double Wall, string Run, DateTimeOffset At, string? Inputs = null)
 {
     /// <summary>The run had less room than it could use, so <see cref="Wall"/> is no measure of the change.</summary>
     public bool Squeezed { get; init; }
@@ -22,6 +23,7 @@ public sealed record KeptResult(string Tier, string Test, double? Seconds, doubl
 /// <item>Only a pass is noted, after its test ended; a later result of the same test that is no pass strikes it out.</item>
 /// <item>The file is named by the run's inputs (<see cref="RunInputs"/>), so another tree, tool or selection has other notes.
 /// A note is written only once the tree was read again, after the test, and was still the one the run began with.</item>
+/// <item>A test whose driver names its inputs is gone on from only while they are the same; that comes on top of the key.</item>
 /// <item>One run has the notes at a time, by a lock that ends with its process; another runs everything.</item>
 /// <item>A run that came to its end, green or red, clears them: a suite run twice runs twice.</item>
 /// </list>
@@ -110,13 +112,13 @@ public sealed class KeptResults : IAsyncDisposable
     }
 
     /// <summary>Notes that <paramref name="test"/> passed; written with the next settling, which this starts when one is due.</summary>
-    public async Task PassedAsync(string tier, string test, double? seconds, TimeSpan wall, CancellationToken ct, bool squeezed = false)
+    public async Task PassedAsync(string tier, string test, double? seconds, TimeSpan wall, CancellationToken ct, bool squeezed = false, string? inputs = null)
     {
         bool due;
         lock (_gate)
         {
             if (Stopped is not null || _closed || _refuted.Contains((tier, test)) || _forgotten.Contains(tier)) return;
-            _pending[(tier, test)] = new KeptResult(tier, test, seconds, wall.TotalSeconds, _run, _time.GetUtcNow()) { Squeezed = squeezed };
+            _pending[(tier, test)] = new KeptResult(tier, test, seconds, wall.TotalSeconds, _run, _time.GetUtcNow(), inputs) { Squeezed = squeezed };
             due = _time.GetUtcNow() - _settled >= _settle;
         }
         if (due) await SettleAsync(ct);
@@ -194,7 +196,8 @@ public sealed class KeptResults : IAsyncDisposable
             }
             Append(ready.Select(r => new Line
             {
-                Tier = r.Value.Tier, Test = r.Value.Test, Seconds = r.Value.Seconds, Wall = r.Value.Wall, Run = r.Value.Run, At = r.Value.At, Squeezed = r.Value.Squeezed ? true : null,
+                Tier = r.Value.Tier, Test = r.Value.Test, Seconds = r.Value.Seconds, Wall = r.Value.Wall, Run = r.Value.Run, At = r.Value.At, Inputs = r.Value.Inputs,
+                Squeezed = r.Value.Squeezed ? true : null,
             }));
         }
         finally
@@ -301,7 +304,8 @@ public sealed class KeptResults : IAsyncDisposable
             }
             if (line is not { Tier: { } tier, Test: { } test }) break;
             if (line.Struck == true) kept.Remove((tier, test));
-            else if (line is { Run: { } run, At: { } at, Wall: { } wall }) kept[(tier, test)] = new KeptResult(tier, test, line.Seconds, wall, run, at) { Squeezed = line.Squeezed is true };
+            else if (line is { Run: { } run, At: { } at, Wall: { } wall })
+                kept[(tier, test)] = new KeptResult(tier, test, line.Seconds, wall, run, at, line.Inputs) { Squeezed = line.Squeezed is true };
             else break;
             end = stop + 1;
         }
@@ -317,6 +321,7 @@ public sealed class KeptResults : IAsyncDisposable
         public bool? Squeezed { get; init; }
         public string? Run { get; init; }
         public DateTimeOffset? At { get; init; }
+        public string? Inputs { get; init; }
         public bool? Struck { get; init; }
     }
 }

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Testwalk.Runs;
 
 namespace Testwalk.Batching;
 
@@ -21,10 +22,19 @@ public sealed record Room(double? Cores, double? MemMb, bool AtOnce)
 /// <c>{"cores": 4, "memMb": 2048, "now": false}</c>, each field optional. 0 cores or 0 MB is no room at all;
 /// anything above is at least one slot. No file is no limit. A file that cannot be read
 /// changes nothing: neither more room nor less is guessed.
+/// <para>
+/// While a run follows its file it says so beside it (<see cref="Follow"/>), so that a scheduler asks only those that would answer.
+/// </para>
 /// </summary>
 public sealed class RoomFile(string? path, TimeSpan? look = null)
 {
     public const string Variable = "TMAN_ROOM_FILE";
+
+    /// <summary>
+    /// Set (to anything) when the scheduler stopped this command to take its room back and now starts it again: the run goes on from
+    /// what the stopped one had proved, as with <c>--resume</c>, without the command having to be another.
+    /// </summary>
+    public const string RestartVariable = "TMAN_RESTART";
 
     private static readonly TimeSpan Look = TimeSpan.FromSeconds(1);
 
@@ -45,6 +55,30 @@ public sealed class RoomFile(string? path, TimeSpan? look = null)
     {
         if (path is null) await Task.Delay(Timeout.Infinite, ct);
         while (!Read()) await Task.Delay(look ?? Look, ct);
+    }
+
+    /// <summary>
+    /// Says that this process follows the file until the result is disposed: <c>{"pid": 123, "startTicks": 456}</c> in a file of the
+    /// same name with the extension <c>follows</c>. The start (clock ticks after boot, as in <c>/proc/&lt;pid&gt;/stat</c>) tells a later
+    /// process with the same pid apart, since a killed run leaves the file behind. Not being able to say so is no fault of the run:
+    /// it is then not asked for room, and <see cref="Following.Failed"/> has the reason.
+    /// </summary>
+    public Following Follow()
+    {
+        if (path is null || ProcFs.Stat(Environment.ProcessId) is not { } self) return new Following(null, "", null);
+        var said = JsonSerializer.Serialize(new { pid = self.Pid, startTicks = self.StartTime });
+        var follows = Path.ChangeExtension(path, "follows");
+        var temporary = $"{follows}.{self.Pid}.tmp";
+        try
+        {
+            File.WriteAllText(temporary, said);
+            File.Move(temporary, follows, overwrite: true);
+            return new Following(follows, said, null);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return new Following(null, "", e.Message);
+        }
     }
 
     private Room? Parse()
@@ -74,5 +108,22 @@ public sealed class RoomFile(string? path, TimeSpan? look = null)
         if (v.ValueKind != JsonValueKind.Number || v.GetDouble() < 0) return false;
         value = v.GetDouble();
         return true;
+    }
+}
+
+/// <summary>That this process follows its room file, said in <paramref name="path"/> until disposed. <see cref="Failed"/>: why it could not be said.</summary>
+public sealed class Following(string? path, string said, string? failed) : IDisposable
+{
+    public string? Failed => failed;
+
+    /// <summary>Takes the word back, unless another process has said since that it is the one that follows.</summary>
+    public void Dispose()
+    {
+        if (path is null) return;
+        try
+        {
+            if (File.ReadAllText(path) == said) File.Delete(path);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 }
