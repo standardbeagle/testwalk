@@ -26,6 +26,29 @@ public sealed class DotnetDriverUnitTests
     }
 
     [Fact]
+    public void A_vstest_result_without_a_duration_is_one_only_when_it_names_a_known_test()
+    {
+        Assert.Equal(("Skipped", "Ns.T.Later", ""), DotnetDriver.VstestLine("  Skipped Ns.T.Later", n => n == "Ns.T.Later"));
+        Assert.Equal(("Skipped", "Ns.T.Later [linux]", ""), DotnetDriver.VstestLine("  Skipped Ns.T.Later [linux]", n => n == "Ns.T.Later [linux]"));
+        Assert.Equal(("Passed", "Ns.T.Later", "3 ms"), DotnetDriver.VstestLine("  Passed Ns.T.Later [3 ms]", n => n == "Ns.T.Later"));
+        Assert.Null(DotnetDriver.VstestLine("  Failed to connect [ECONNREFUSED]"));
+        Assert.Null(DotnetDriver.VstestLine("  Failed to connect", n => n == "Ns.T.Later"));
+    }
+
+    [Theory]
+    [InlineData("  Error Message:", DotnetDriver.DetailLine.Keep)]
+    [InlineData("Expected: \"abc\"", DotnetDriver.DetailLine.Keep)]
+    [InlineData("", DotnetDriver.DetailLine.Keep)]
+    [InlineData("--- End of stack trace from previous location ---", DotnetDriver.DetailLine.Keep)]
+    [InlineData("[xUnit.net 00:00:00.31]     Ns.T.Other [FAIL]", DotnetDriver.DetailLine.Skip)]
+    [InlineData("  Standard Output Messages:", DotnetDriver.DetailLine.End)]
+    [InlineData("  Debug Traces Messages:", DotnetDriver.DetailLine.End)]
+    [InlineData("Test Run Failed.", DotnetDriver.DetailLine.End)]
+    [InlineData("Total tests: 2", DotnetDriver.DetailLine.End)]
+    public void A_vstest_failure_runs_to_its_captured_output_or_the_summary(string line, DotnetDriver.DetailLine read) =>
+        Assert.Equal(read, DotnetDriver.VstestDetail(line));
+
+    [Fact]
     public void The_testing_platform_is_read_from_the_nearest_global_json()
     {
         var root = Directory.CreateTempSubdirectory("testwalk-globaljson-");
@@ -70,6 +93,56 @@ public sealed class DotnetDriverTests
         Assert.Equal("ArithmeticTests.cs", Path.GetFileName(subtracts.GetProperty("file").GetString()));
         Assert.Equal(["Sample.Tests.ArithmeticTests.Flaky"], run.Of("flake").Select(e => e.GetProperty("test").GetString()));
         Assert.Contains(run.Lines, l => l.Contains("driver dotnet") && l.Contains("4 tests listed"));
+    }
+
+    // VSTest prints all but the first line of a message at column 0 (standardbeagle/testwalk#3).
+    [Fact]
+    public async Task A_vstest_failure_keeps_its_expected_and_actual_lines()
+    {
+        using var sample = new SampleGround("dotnet");
+        Directory.CreateDirectory(Path.Combine(sample.Repo, "Old.Tests"));
+        sample.Write("global.json", "{}");
+        sample.Write("Old.Tests/Old.Tests.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <TargetFramework>net10.0</TargetFramework>
+              </PropertyGroup>
+              <ItemGroup>
+                <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+                <PackageReference Include="xunit" Version="2.9.3" />
+                <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
+              </ItemGroup>
+            </Project>
+            """);
+        sample.Write("Old.Tests/TextTests.cs", """
+            namespace Old.Tests;
+
+            public class TextTests(Xunit.Abstractions.ITestOutputHelper output)
+            {
+                [Xunit.Fact]
+                public void Differs()
+                {
+                    output.WriteLine("captured text");
+                    Xunit.Assert.Fail("Expected: one\n  Passed Old.Tests.TextTests.Differs\nActual: two");
+                }
+
+                [Xunit.Fact]
+                public void Holds() { }
+            }
+            """);
+        sample.Write("testwalk.kdl", "tier \"unit\" {\n  driver \"dotnet\" \"Old.Tests\"\n  flake-retries 0\n}\n");
+
+        var run = await sample.RunAsync([]);
+
+        Assert.True(run.Exit == 1, run.ToString());
+        var failure = Assert.Single(run.Of("fail"));
+        Assert.Equal("Old.Tests.TextTests.Differs", failure.GetProperty("test").GetString());
+        var output = failure.GetProperty("output").GetString()!;
+        Assert.Contains("Expected:", output);
+        Assert.Contains("Actual:", output);
+        Assert.Contains("Stack Trace:", output);
+        Assert.DoesNotContain("Total tests", output);
+        Assert.DoesNotContain("captured text", output);
     }
 
     [Fact]

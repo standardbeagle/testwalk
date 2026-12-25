@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **A failed VSTest assertion keeps its Expected and Actual lines.** The `dotnet` driver ended a failure at the first
+  line that was not indented, and VSTest indents only the first line of a message, so the event and the report held
+  `Assert.Equal() Failure` and nothing of what differed. (#3)
+
 ## 0.2.7 (2026-12-22)
 
 - **Every run shows up in BeagleTerm's Checks panel**, however it was started, on a host that has BeagleTerm: a check per

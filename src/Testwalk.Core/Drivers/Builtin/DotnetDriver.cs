@@ -69,6 +69,7 @@ public sealed partial class DotnetDriver : IBuiltinDriver
         if (ids.IsEmpty) return (0, null);
         var wanted = ids.ToHashSet(StringComparer.Ordinal);
         var reported = new HashSet<string>(StringComparer.Ordinal);
+        var listed = _listed.Select(t => t.Id).ToHashSet(StringComparer.Ordinal);
         string? pending = null;
         var outcome = DriverOutcome.Pass;
         double? seconds = null;
@@ -90,7 +91,7 @@ public sealed partial class DotnetDriver : IBuiltinDriver
         ImmutableArray<string> output = _platform ? ["--output", "detailed", "--no-progress"] : ["--logger", "console;verbosity=normal"];
         var result = await ToolProcess.RunAsync(["dotnet", "test", .. Target(), .. noBuild, .. output, .. _flags, .. filter], _root, async line =>
         {
-            var m = (_platform ? PlatformResult() : VstestResult()).Match(line);
+            var m = _platform ? PlatformResult().Match(line) : VstestMatch(line, name => !reported.Contains(name) && (wanted.Contains(name) || listed.Contains(name)));
             if (m.Success)
             {
                 await Flush();
@@ -104,7 +105,16 @@ public sealed partial class DotnetDriver : IBuiltinDriver
                 return;
             }
             if (pending is null) return;
-            // A failure's lines follow it indented; anything else ends them.
+            if (!_platform)
+            {
+                switch (VstestDetail(line))
+                {
+                    case DetailLine.Keep: detail.AppendLine(line); break;
+                    case DetailLine.End: await Flush(); break;
+                }
+                return;
+            }
+            // Microsoft.Testing.Platform indents every line of a failure; anything else ends it.
             if (line.StartsWith("  ", StringComparison.Ordinal) && !line.TrimStart().StartsWith("from ", StringComparison.Ordinal)) detail.AppendLine(line);
             else if (!line.StartsWith("  ", StringComparison.Ordinal)) await Flush();
         }, ct);
@@ -229,12 +239,40 @@ public sealed partial class DotnetDriver : IBuiltinDriver
     /// A VSTest console result: the duration is the LAST bracket on the line, so a name holding an unclosed " ["
     /// (xUnit cuts a long theory name: <c>Foo(x: [10"···)</c>) stays whole.
     /// </summary>
-    [GeneratedRegex(@"^\s+(?<word>Passed|Failed|Skipped) (?<name>.+) \[(?<time>[^\[\]]*)\]\s*$")]
+    [GeneratedRegex(@"^\s+(?<word>Passed|Failed|Skipped) (?<name>.+) \[(?<time>(?:<\s*)?\d[\d.,]*\s*(?:ms|s|m|h)(?:\s+\d[\d.,]*\s*(?:ms|s|m|h))*)\]\s*$")]
     private static partial Regex VstestResult();
 
     /// <summary>A VSTest console line's outcome word, test name and duration text; null when the line is no result.</summary>
-    public static (string Word, string Name, string Time)? VstestLine(string line) =>
-        VstestResult().Match(line) is { Success: true } m ? (m.Groups["word"].Value, m.Groups["name"].Value.Trim(), m.Groups["time"].Value) : null;
+    public static (string Word, string Name, string Time)? VstestLine(string line, Func<string, bool>? known = null) =>
+        VstestMatch(line, known ?? (_ => false)) is { Success: true } m ? (m.Groups["word"].Value, m.Groups["name"].Value.Trim(), m.Groups["time"].Value) : null;
+
+    // VSTest leaves the duration out when it is zero. Such a line reads like a message's own text ("  Failed to connect"),
+    // so it is a result only when it names a test still awaited: never the failed one whose message is being read. Such a
+    // name may end in brackets of its own, so it is tried before the duration.
+    private static Match VstestMatch(string line, Func<string, bool> known)
+    {
+        var bare = VstestBareResult().Match(line);
+        return bare.Success && known(bare.Groups["name"].Value) ? bare : VstestResult().Match(line);
+    }
+
+    [GeneratedRegex(@"^  (?<word>Passed|Failed|Skipped) (?<name>.+?)\s*$")]
+    private static partial Regex VstestBareResult();
+
+    /// <summary>What a console line after a failed VSTest result is to that failure.</summary>
+    public enum DetailLine { Keep, Skip, End }
+
+    /// <summary>
+    /// VSTest indents only the first line of a message or a stack trace and prints the rest as the test wrote them
+    /// (xUnit's <c>Expected:</c> and <c>Actual:</c> at column 0), so a failure runs to the next result, to its captured
+    /// output or to the run's summary. The xUnit runner's own progress lines can come in between.
+    /// </summary>
+    public static DetailLine VstestDetail(string line) =>
+        line.StartsWith("[xUnit.net ", StringComparison.Ordinal) ? DetailLine.Skip
+        : VstestDetailEnd().IsMatch(line) ? DetailLine.End
+        : DetailLine.Keep;
+
+    [GeneratedRegex(@"^(?:  (?:Standard Output|Standard Error|Debug Traces|Additional Information) Messages:|Test Run (?:Successful|Failed|Aborted|Canceled)\b|The active test run was aborted|Total tests: |Test run for |Results File: |Attachments:)")]
+    private static partial Regex VstestDetailEnd();
 
     [GeneratedRegex(@"(?<n>\d+(?:\.\d+)?)\s*(?<u>ms|s|m|h)\b")]
     private static partial Regex DurationPart();
