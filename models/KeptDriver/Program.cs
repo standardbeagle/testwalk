@@ -39,8 +39,25 @@ sealed class KeptDriver : IDriverHandler
     private KeptResults? Open(string run, bool resume) =>
         KeptResults.Open(PathNow, run, resume, _tree, _ => Task.FromResult<string?>(_tree), settle: TimeSpan.FromHours(1));
 
+    // The order of a run's own calls (it notes nothing before it began or after its end) is this adapter's; who may have
+    // the notes, and what they name, is the product's answer below.
+    private bool InOrder(string action) => action switch
+    {
+        "change" => _tree == "same" && (_runA is "RunsA" or "CutA") && _runB == "WaitsB",
+        "changeBack" => _tree != "same" && _runB == "WaitsB" && _test != "Waiting",
+        "startA" => _runA == "WaitsA",
+        "pass" or "passOnOther" => _runA == "RunsA" && _test == "NotRun" && (_tree == "same") == (action == "pass"),
+        "settle" or "settleOnOther" => _runA == "RunsA" && _test == "Waiting" && (_tree == "same") == (action == "settle"),
+        "refute" => _runA == "RunsA" && (_test is "Waiting" or "Written"),
+        "cutA" or "endA" => _runA == "RunsA",
+        "takeSome" or "takeEmpty" or "beside" => _runA != "WaitsA" && _runB == "WaitsB",
+        "endB" => _runB is "UsesB" or "FreshB",
+        _ => true,
+    };
+
     public async Task<Reply> PerformAsync(Request r, CancellationToken ct)
     {
+        if (!InOrder(r.Action!)) return DriverHost.Refused("not-now");
         switch (r.Action)
         {
             case "change": _tree = "changed"; return DriverHost.Done();
@@ -73,9 +90,16 @@ sealed class KeptDriver : IDriverHandler
                 (_a, _runA) = (null, "DoneA");
                 return DriverHost.Done();
             case "takeSome" or "takeEmpty" or "beside":
-                var other = _tree != "same";
-                _b = Open("b", resume: true);
-                _runB = _b is null || (other && _b.Kept.IsEmpty) ? "AloneB" : _b.Kept.IsEmpty ? "FreshB" : "UsesB";
+                // Another tree's notes are another file: opened, and naming nothing, they are B's alone.
+                var b = Open("b", resume: true);
+                var (step, state) = b is null || (_tree != "same" && b.Kept.IsEmpty) ? ("beside", "AloneB")
+                    : b.Kept.IsEmpty ? ("takeEmpty", "FreshB") : ("takeSome", "UsesB");
+                if (step != r.Action)
+                {
+                    if (b is not null) await b.DisposeAsync();
+                    return DriverHost.Refused($"the notes say {step}");
+                }
+                (_b, _runB) = (b, state);
                 return DriverHost.Done();
             case "endB":
                 await _b!.EndedAsync();
