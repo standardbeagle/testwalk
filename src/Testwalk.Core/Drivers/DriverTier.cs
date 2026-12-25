@@ -36,6 +36,9 @@ public sealed record DriverTierRun(ProcessOutput Output, ImmutableArray<string> 
 
     /// <summary>How long it waited for tman to admit it: not the tier's own time.</summary>
     public TimeSpan Waited { get; init; }
+
+    /// <summary>The host's CPU stall (<see cref="ICpuPressure"/>) while it waited, which was not the tier's either.</summary>
+    public TimeSpan WaitedStall { get; init; }
 }
 
 /// <summary>
@@ -53,7 +56,7 @@ public sealed record DriverTierRun(ProcessOutput Output, ImmutableArray<string> 
 /// counted and handed to the caller as any JUnit tier is.
 /// </summary>
 public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions options, Notifier notifier, TextWriter lines, string run,
-    TimeProvider? time = null, ITman? tman = null, Func<string, string?>? environment = null)
+    TimeProvider? time = null, ITman? tman = null, Func<string, string?>? environment = null, ICpuPressure? pressure = null)
 {
     public const string ReportFile = "testwalk-driver.xml";
 
@@ -71,6 +74,8 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
     private long _started;
     private TimeSpan _keptWall;
     private TimeSpan _waited;
+    private TimeSpan _waitedStall;
+    private int _saidStopped;
 
     private string RunId => run;
 
@@ -138,7 +143,7 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
             // Tests that share a service (one served app, one database) ran one batch at a time before there were slots, and
             // may count on it: they do unless the tier says they are independent (`slots N`).
             var shares = configured is null && !tier.Needs.IsDefaultOrEmpty;
-            var opening = _time.GetTimestamp();
+            var (opening, stalled) = (_time.GetTimestamp(), pressure?.SomeTotal());
             await using var capacity = parallel && !shares
                 ? await TmanCapacity.OpenAsync(configured, environment ?? Environment.GetEnvironmentVariable, tman,
                     Environment.ProcessorCount, new Dictionary<string, string> { ["testwalk.run"] = run, ["testwalk.tier"] = tier.Name },
@@ -146,6 +151,7 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
                 : new FixedCapacity(new SlotPlan(1, !parallel ? "the driver runs one batch at a time"
                     : $"they share {string.Join(", ", tier.Needs.Select(n => n.ToString().ToLowerInvariant()))}; `slots N` runs them side by side"));
             _waited = _time.GetElapsedTime(opening);
+            _waitedStall = HostLoad.Stalled(stalled, pressure?.SomeTotal());
             var slots = capacity.Plan;
             IBatchRunner runner;
             if (parallel)
@@ -301,6 +307,7 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
             Kept = kept.Count,
             KeptWall = _keptWall,
             Waited = _waited,
+            WaitedStall = _waitedStall,
         };
     }
 
@@ -388,7 +395,13 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
             foreach (var e in whole.Where(e => wanted.Contains(e.Test) && e.Outcome == DriverOutcome.Pass)) await NoteAsync(e);
         lock (_gate) return new BatchEnd(reported, failed, flaked, output, why);
 
-        Task NoteAsync(DriverEvent e) => Kept!.PassedAsync(tier.Name, e.Test, e.Seconds, _keptWall + _time.GetElapsedTime(_started) - _waited, ct);
+        async Task NoteAsync(DriverEvent e)
+        {
+            await Kept!.PassedAsync(tier.Name, e.Test, e.Seconds, _keptWall + _time.GetElapsedTime(_started) - _waited, ct);
+            // Said when it happens: a run that is killed later has no other moment to say what --resume will not find.
+            if (Kept.Stopped is { } nothing && Interlocked.Exchange(ref _saidStopped, 1) == 0)
+                await _lines.WriteLineAsync($"{tier.Name}  passed tests are no longer kept for a next run: {nothing}");
+        }
     }
 
     /// <summary>Runs one piece of work in a slot; returns the driver's note and, when the work was voided, why.</summary>

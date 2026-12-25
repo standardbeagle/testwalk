@@ -100,6 +100,24 @@ public sealed class ParallelDriverTierTests
     }
 
     [Fact]
+    public async Task A_busy_wait_for_tman_does_not_loosen_the_tier_s_time_lines()
+    {
+        using var ground = Ground(Tests("pass", "pass"), "  budget \"60s\"\n");
+        ground.Tman = Path.Combine(ground.Root, "bin");
+        Directory.CreateDirectory(ground.Tman);
+        var (tman, admitted) = (Path.Combine(ground.Tman, "tman"), Path.Combine(ground.Root, "admitted"));
+        File.WriteAllText(tman, $"#!/bin/sh\n[ \"$1\" = hold ] || exit 0\nsleep 2\n: > '{admitted}'\necho '{{\"event\":\"admitted\",\"id\":\"h1\"}}'\n");
+        File.SetUnixFileMode(tman, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+
+        // The host stalls while the run is in tman's line, and never after.
+        var output = await ground.Run(TimeProvider.System, new LivePressure(() => TimeSpan.FromSeconds(File.Exists(admitted) ? 2 : 0)), "--slots", "2");
+
+        Assert.True(output.Exit == 0, output.ToString());
+        Assert.True(File.Exists(admitted), output.ToString());
+        Assert.Contains("load 1.00 (stall 0%)", output.Stderr);
+    }
+
+    [Fact]
     public async Task A_flake_retry_runs_in_another_process_and_the_test_is_labelled_a_flake()
     {
         using var ground = Ground(Tests("pass", "flaky"));

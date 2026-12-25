@@ -386,6 +386,7 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
             var keptWall = TimeSpan.Zero;
             // Waiting for a place on the machine is not the tier's own time.
             var waited = TimeSpan.Zero;
+            var waitedStall = TimeSpan.Zero;
             if (tier.Driver is { } driver)
             {
                 selection = request.Selection.IsEmpty ? TierSelection.None : TierSelection.Selected;
@@ -394,7 +395,7 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
                 var driverArgv = DriverArgv(resolved, request.Options);
                 // A batch's silence and the drain's window are real time, never the runner's (a test's fake clock).
                 var driven = await new Drivers.DriverTier(tier, resolved, request.Options, request.Notifier, lines, run, null,
-                        request.Tman, request.Environment)
+                        request.Tman, request.Environment, pressure)
                     {
                         // A tier judged by the requests its tests made needs every test's requests, which are not kept.
                         Kept = tier.RouteP95 is null && tier.PerCall is null && !tier.QueryCost ? kept : null,
@@ -402,7 +403,7 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
                     .RunAsync(processes, driverArgv, variables, request.Repo, reports, request.Selection, _history, ct);
                 output = driven.Output;
                 flakes = driven.Flakes;
-                (keptHere, keptWall, waited) = (driven.Kept, driven.KeptWall, driven.Waited);
+                (keptHere, keptWall, waited, waitedStall) = (driven.Kept, driven.KeptWall, driven.Waited, driven.WaitedStall);
                 _seen.AddRange(driven.Seen);
                 // The infrastructure ended it and no test failed: no verdict on the change, never a pass.
                 if (driven.Infrastructure is { } why && output.ExitCode == 0)
@@ -414,17 +415,19 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
                 var placeholders = WithBatchPlaceholders(values.Placeholders(reports));
                 var resolved = tier with { Models = [.. tier.Models.Select(m => m with { Args = [.. m.Args.Select(a => TierCommand.Replace(a, placeholders))] })] };
                 var modelled = await new Models.ModelsTier(resolved, request.Notifier, lines, run, request.Options.Slots, request.Tman,
-                        request.Environment)
+                        request.Environment, pressure)
                     .RunAsync(processes, variables, reports, request.Selection, Environment.GetEnvironmentVariable, ct, request.Repo);
                 output = modelled.Output;
-                waited = modelled.Waited;
+                (waited, waitedStall) = (modelled.Waited, modelled.WaitedStall);
                 _seen.AddRange(modelled.Seen);
             }
             else
                 output = await processes.RunAsync($"tier '{tier.Name}'", argv, variables, ct);
-            var wall = time.GetElapsedTime(started) + keptWall - waited;
-            if (wall < TimeSpan.Zero) wall = TimeSpan.Zero;
-            var load = HostLoad.Over(stalled, pressure.SomeTotal(), wall);
+            var ran = time.GetElapsedTime(started) - waited;
+            if (ran < TimeSpan.Zero) ran = TimeSpan.Zero;
+            var wall = ran + keptWall;
+            // The load on what ran here: a wait's stall over the run's time alone would excuse any time.
+            var load = HostLoad.Over(stalled + waitedStall, pressure.SomeTotal(), ran);
             ImmutableArray<TestCaseResult> cases = [];
             try
             {

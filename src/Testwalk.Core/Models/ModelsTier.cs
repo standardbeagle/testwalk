@@ -56,6 +56,9 @@ public sealed record ModelsTierRun(ProcessOutput Output, ImmutableArray<TestObse
 {
     /// <summary>How long it waited for tman to admit it: not the tier's own time.</summary>
     public TimeSpan Waited { get; init; }
+
+    /// <summary>The host's CPU stall while it waited, which was not the tier's either.</summary>
+    public TimeSpan WaitedStall { get; init; }
 }
 
 /// <summary>
@@ -73,7 +76,7 @@ public sealed record ModelsTierRun(ProcessOutput Output, ImmutableArray<TestObse
 /// <c>slots</c>.</para>
 /// </summary>
 public sealed class ModelsTier(TestTier tier, Notifier notifier, TextWriter lines, string run, int? slots = null,
-    Batching.ITman? tman = null, Func<string, string?>? runEnvironment = null)
+    Batching.ITman? tman = null, Func<string, string?>? runEnvironment = null, ICpuPressure? pressure = null)
 {
     public const string ReportFile = "testwalk-models.xml";
 
@@ -109,7 +112,7 @@ public sealed class ModelsTier(TestTier tier, Notifier notifier, TextWriter line
         // Models that share a service (one served app, one database) would drive it at once, and a driver's reset in one
         // would land in another's scenario: they run in turn unless the tier says they are independent (`slots N`).
         var shared = configured is null && !tier.Needs.IsDefaultOrEmpty;
-        var asked = TimeProvider.System.GetTimestamp();
+        var (asked, stalled) = (TimeProvider.System.GetTimestamp(), pressure?.SomeTotal());
         await using var capacity = groups.Count > 1 && !shared
             ? await Batching.TmanCapacity.OpenAsync(configured, runEnvironment ?? environment, tman, Environment.ProcessorCount,
                 new Dictionary<string, string> { ["testwalk.run"] = run, ["testwalk.tier"] = tier.Name },
@@ -118,6 +121,7 @@ public sealed class ModelsTier(TestTier tier, Notifier notifier, TextWriter line
                 ? $"they share {string.Join(", ", tier.Needs.Select(n => n.ToString().ToLowerInvariant()))}; `slots N` runs them side by side"
                 : "one model"));
         var waited = TimeProvider.System.GetElapsedTime(asked);
+        var waitedStall = HostLoad.Stalled(stalled, pressure?.SomeTotal());
         var slotCount = Math.Min(capacity.Plan.Slots, Math.Max(1, groups.Count));
         if (groups.Count > 1) await lines.WriteLineAsync($"{tier.Name}  {groups.Count} models, {slotCount} slots ({capacity.Plan.Why})");
         var root = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(reports)) ?? reports, "batches");
@@ -161,7 +165,7 @@ public sealed class ModelsTier(TestTier tier, Notifier notifier, TextWriter line
         var ran = results.OfType<GroupRun>().ToList();
         var cases = ran.SelectMany(r => r.Cases).ToList();
         ImmutableArray<TestObservation> seen = [.. cases.Select(c => new TestObservation(tier.Name, c.Id, null, c.Outcome == 'N' ? 'S' : c.Outcome, c.Seconds))];
-        if (stopped is not null) return new ModelsTierRun(stopped, seen) { Waited = waited };
+        if (stopped is not null) return new ModelsTierRun(stopped, seen) { Waited = waited, WaitedStall = waitedStall };
         WriteJunit(Path.Combine(reports, ReportFile), cases);
         var faults = ran.SelectMany(r => r.Faults).ToList();
         var exit = ran.Any(r => r.Failed) ? 1 : 0;
@@ -169,7 +173,7 @@ public sealed class ModelsTier(TestTier tier, Notifier notifier, TextWriter line
         if (exit == 0 && faults.Count > 0)
             throw new CheckUnreadableException($"{faults.Count} model check{(faults.Count == 1 ? "" : "s")} did not run, for a driver or tool fault "
                 + $"(never the product's): {string.Join("; ", faults.Take(5))}{(faults.Count > 5 ? $"; and {faults.Count - 5} more" : "")}");
-        return new ModelsTierRun(new ProcessOutput(exit, "", string.Concat(ran.Select(r => r.Log.ToString()))), seen) { Waited = waited };
+        return new ModelsTierRun(new ProcessOutput(exit, "", string.Concat(ran.Select(r => r.Log.ToString()))), seen) { Waited = waited, WaitedStall = waitedStall };
     }
 
     /// <summary>
