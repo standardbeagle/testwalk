@@ -23,6 +23,10 @@ internal static class ModelRun
         return string.Join('\n', lines[start..]);
     }
 
+    /// <summary>The invariants a <c>check --json</c> found broken, by name.</summary>
+    public static string[] Violated(string stdout) => [.. System.Text.Json.JsonDocument.Parse(Json(stdout)).RootElement.GetProperty("violations").EnumerateArray()
+        .Where(v => v.GetProperty("kind").GetString() == "invariant").Select(v => v.GetProperty("rule").GetString()!)];
+
     public static async Task<(int Exit, string Stdout, string Stderr)> Statewalk(string[] args)
     {
         var start = new ProcessStartInfo("statewalk") { RedirectStandardOutput = true, RedirectStandardError = true, WorkingDirectory = RepoFiles.Root };
