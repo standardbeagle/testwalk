@@ -184,6 +184,8 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
                 + $"{slots.Slots} slot{(slots.Slots == 1 ? "" : "s")} ({slots.Why})");
 
             var room = RoomFile.Find(environment ?? Environment.GetEnvironmentVariable);
+            using var following = room.Follow();
+            if (following.Failed is { } unsaid) await _lines.WriteLineAsync($"{tier.Name}  cannot say that it would give room back: {unsaid}");
             room.Read();
             var allowed = slots.Slots;
             var queue = new BatchQueue(batches) { Slots = room.Now.Fit(allowed, SlotCost.Driver) };
@@ -315,6 +317,7 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
             }
             finally
             {
+                following.Dispose();
                 await stop.CancelAsync();
                 if (running.Count > 0)
                 {
