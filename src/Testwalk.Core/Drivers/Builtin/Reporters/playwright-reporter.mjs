@@ -12,6 +12,8 @@ export default class TestwalkReporter {
       status: result.status,
       expected: test.expectedStatus,
       retry: result.retry,
+      // Playwright runs a failed test again up to test.retries times (its config's own retries): this try is then not yet the result.
+      again: result.status !== test.expectedStatus && result.status !== 'skipped' && result.status !== 'interrupted' && result.retry < test.retries,
       duration: result.duration / 1000,
       message: error ? String(error.message || '') : null,
       stack: error && error.stack ? String(error.stack) : null,

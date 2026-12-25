@@ -1,3 +1,4 @@
+using Testwalk.Drivers;
 using Testwalk.Drivers.Builtin;
 
 namespace Testwalk.Tests;
@@ -222,6 +223,52 @@ public sealed class PlaywrightDriverTests
         var tests = await driver.ListAsync(default);
 
         Assert.Equal([("both", true), ("twice", true), ("once", false)], tests.Select(t => (t.Name!, t.Repeats)));
+    }
+
+    [Fact]
+    public async Task A_try_Playwright_runs_again_is_not_the_test_s_result()
+    {
+        using var ground = RunnerGround.Create("");
+        // heals: fails, then passes. breaks: fails twice. cut: fails, and the run ends before its next try.
+        // half: heals in one project, and the other's failure has no next try either.
+        Tool(ground, "node_modules/.bin/playwright", """
+            #!/bin/sh
+            try() { printf '@@testwalk {"file":"%s/a.spec.ts","titles":["%s"],"project":"%s","status":"%s","expected":"passed","again":%s,"message":"%s"}\n' "$PWD" "$@"; }
+            case " $* " in
+              *" --list "*)
+                printf '{"config":{"rootDir":"%s"},"suites":[{"title":"a.spec.ts","file":"a.spec.ts","specs":[' "$PWD"
+                printf '{"title":"heals","file":"a.spec.ts"},{"title":"breaks","file":"a.spec.ts"},{"title":"cut","file":"a.spec.ts"},{"title":"half","file":"a.spec.ts"}]}]}'
+                ;;
+              *)
+                try heals one failed true "first try"
+                try heals one passed false ""
+                try breaks one failed true "first try"
+                try breaks one failed false "second try"
+                try cut one failed true "only try"
+                try cut one skipped false ""
+                try half one failed true "first try"
+                try half two failed true "other project"
+                try half one passed false ""
+                exit 1
+                ;;
+            esac
+            """);
+        var driver = new PlaywrightDriver();
+        await driver.StartAsync(ground.Repo, [], default);
+        var tests = await driver.ListAsync(default);
+        var events = new List<DriverEvent>();
+
+        await driver.RunAsync([.. tests.Select(t => t.Id)], Path.Combine(ground.Repo, "reports"), e =>
+        {
+            events.Add(e);
+            return Task.CompletedTask;
+        }, default);
+
+        string[] Of(string name) => [.. events.Where(e => e.Test == $"a.spec.ts > {name}").Select(e => $"{e.Outcome} {e.Message}".TrimEnd())];
+        Assert.Equal(["Pass"], Of("heals"));
+        Assert.Equal(["Fail second try"], Of("breaks"));
+        Assert.Equal(["Skip", "Fail only try"], Of("cut"));
+        Assert.Equal(["Pass", "Fail other project"], Of("half"));
     }
 
     private static void Tool(RunnerGround ground, string path, string script)
