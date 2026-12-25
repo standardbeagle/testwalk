@@ -54,6 +54,27 @@ public sealed class KeptResultsTests
     }
 
     [Fact]
+    public async Task A_tier_measured_again_keeps_nothing_of_its_first_measure_and_the_others_keep_theirs()
+    {
+        using var temp = new TempDir();
+        var path = Path.Combine(temp.Path, "k.jsonl");
+        await Note(path, "from before");
+        await using (var run = Open(path)!)
+        {
+            await run.PassedAsync("unit", "a", null, TimeSpan.Zero, CancellationToken.None);
+            await run.PassedAsync("e2e", "a", null, TimeSpan.Zero, CancellationToken.None);
+            await run.SettleAsync(CancellationToken.None);
+            await run.PassedAsync("unit", "waiting", null, TimeSpan.Zero, CancellationToken.None);
+            await run.ForgetAsync("unit");
+            await run.PassedAsync("unit", "a", null, TimeSpan.Zero, CancellationToken.None);
+            await run.SettleAsync(CancellationToken.None);
+        }
+
+        await using var kept = Open(path)!;
+        Assert.Equal([("e2e", "a")], kept.Kept.Select(k => (k.Tier, k.Test)));
+    }
+
+    [Fact]
     public async Task Old_notes_and_notes_nobody_asked_to_go_on_from_are_cleared()
     {
         using var temp = new TempDir();
@@ -79,6 +100,38 @@ public sealed class KeptResultsTests
             KeptResults.Prune(temp.Path, DateTimeOffset.UtcNow);
         }
         Assert.Equal(["held.jsonl", "young.jsonl"], Directory.GetFiles(temp.Path).Select(f => Path.GetFileName(f)!).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_change_inside_a_submodule_is_seen_whatever_git_is_told_to_ignore()
+    {
+        using var temp = new TempDir();
+        var (outer, inner) = (Path.Combine(temp.Path, "outer"), Path.Combine(temp.Path, "inner"));
+        void Git(string at, params string[] args)
+        {
+            var start = new ProcessStartInfo("git") { WorkingDirectory = at };
+            foreach (var arg in new[] { "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "-c", "protocol.file.allow=always" }.Concat(args)) start.ArgumentList.Add(arg);
+            using var git = Process.Start(start)!;
+            git.WaitForExit();
+            Assert.Equal(0, git.ExitCode);
+        }
+        foreach (var at in new[] { outer, inner })
+        {
+            Directory.CreateDirectory(at);
+            Git(at, "init", "-q");
+            File.WriteAllText(Path.Combine(at, "f"), "1");
+            Git(at, "add", "-A");
+            Git(at, "commit", "-q", "-m", "x");
+        }
+        Git(outer, "submodule", "--quiet", "add", inner, "sub");
+        Git(outer, "config", "-f", ".gitmodules", "submodule.sub.ignore", "all");
+        Git(outer, "add", "-A");
+        Git(outer, "commit", "-q", "-m", "sub");
+        Assert.NotNull(await RunInputs.TreeAsync(outer, CancellationToken.None));
+
+        File.WriteAllText(Path.Combine(outer, "sub", "f"), "2");
+
+        Assert.Null(await RunInputs.TreeAsync(outer, CancellationToken.None));
     }
 
     [Fact]

@@ -48,6 +48,7 @@ public sealed class KeptResults : IAsyncDisposable
     private readonly Dictionary<(string Tier, string Test), KeptResult> _pending = [];
     private readonly HashSet<(string Tier, string Test)> _written = [];
     private readonly HashSet<(string Tier, string Test)> _refuted = [];
+    private readonly HashSet<string> _forgotten = [];
     private readonly ImmutableArray<KeptResult> _kept;
     private DateTimeOffset _settled;
     private bool _closed;
@@ -110,7 +111,7 @@ public sealed class KeptResults : IAsyncDisposable
         bool due;
         lock (_gate)
         {
-            if (Stopped is not null || _closed || _refuted.Contains((tier, test))) return;
+            if (Stopped is not null || _closed || _refuted.Contains((tier, test)) || _forgotten.Contains(tier)) return;
             _pending[(tier, test)] = new KeptResult(tier, test, seconds, wall.TotalSeconds, _run, _time.GetUtcNow());
             due = _time.GetUtcNow() - _settled >= _settle;
         }
@@ -131,6 +132,28 @@ public sealed class KeptResults : IAsyncDisposable
                 written = _written.Remove((tier, test)) && !_closed;
             }
             if (written) Append([new Line { Struck = true, Tier = tier, Test = test }]);
+        }
+        finally
+        {
+            _one.Release();
+        }
+    }
+
+    /// <summary><paramref name="tier"/> is measured again: nothing its first measure proved stands, and nothing more of it is noted.</summary>
+    public async Task ForgetAsync(string tier)
+    {
+        await _one.WaitAsync(CancellationToken.None);
+        try
+        {
+            (string Tier, string Test)[] struck;
+            lock (_gate)
+            {
+                _forgotten.Add(tier);
+                foreach (var id in _pending.Keys.Where(k => k.Tier == tier).ToArray()) _pending.Remove(id);
+                struck = _closed ? [] : [.. _written.Where(w => w.Tier == tier)];
+                _written.ExceptWith(struck);
+            }
+            if (struck.Length > 0) Append(struck.Select(s => new Line { Struck = true, Tier = s.Tier, Test = s.Test }));
         }
         finally
         {
