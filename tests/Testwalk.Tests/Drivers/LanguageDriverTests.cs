@@ -227,7 +227,7 @@ public sealed class PlaywrightDriverTests
     private static void Tool(RunnerGround ground, string path, string script)
     {
         ground.Write(path, script);
-        File.SetUnixFileMode(Path.Combine(ground.Repo, path), UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(Path.Combine(ground.Repo, path), UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
     }
 }
 
