@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -296,6 +297,70 @@ public static class LedgerTeardown
         }
         if (ownRun && ProcFs.Descendants(Environment.ProcessId, bornSince: process.Pid).Any(member => member.ProcessGroup == process.Pid))
             ProcFs.Signal(-process.Pid, ProcFs.SigKill);
+    }
+
+    /// <summary>
+    /// SIGKILL to <paramref name="process"/>, its group and every process below it, those that made a session of
+    /// their own among them: what a stopped piece of work started holds its memory for as long as it lives, whatever
+    /// group it is in. They are stopped (SIGSTOP) until a listing finds no new one and all of them at a standstill, and
+    /// only then killed: a child forked after a listing would otherwise lose its parent, and with it the only sign of
+    /// whose it was. One whose parent had exited before is not below the process any more: the run's teardown finds that
+    /// one by its mark. A process that takes no signal from us (another user's) is not waited for, and none longer than
+    /// <see cref="StandstillWait"/>; whatever happens, what was stopped is killed.
+    /// </summary>
+    public static void KillTree(LedgerProcess process)
+    {
+        var below = new List<ProcStat>();
+        try
+        {
+            StopTree(process, below);
+        }
+        finally
+        {
+            // Children first: the kernel wakes a stopped process group when its parent's death orphans it.
+            // An unreadable stat is no sign that it is gone, and what we stopped keeps its pid until it is killed.
+            for (var i = below.Count - 1; i >= 0; i--)
+                if (ProcFs.Stat(below[i].Pid) is not { } now || now.StartTime == below[i].StartTime) ProcFs.Signal(below[i].Pid, ProcFs.SigKill);
+            KillGroup(process, ownRun: true);
+        }
+    }
+
+    private static readonly TimeSpan StandstillWait = TimeSpan.FromSeconds(2);
+
+    // Stops the process and all below it; each one that took the signal is in `below` as soon as it did, parents first.
+    private static void StopTree(LedgerProcess process, List<ProcStat> below)
+    {
+        if (!Stop(process.Pid, process.StartTime)) return;
+        var stopped = new HashSet<int>();
+        var refused = new HashSet<int>();
+        var since = Stopwatch.StartNew();
+        while (since.Elapsed < StandstillWait)
+        {
+            var again = Moves(ProcFs.Stat(process.Pid));
+            foreach (var stat in ProcFs.Descendants(process.Pid, bornSince: process.Pid))
+            {
+                if (stat.HasEnded || refused.Contains(stat.Pid)) continue;
+                if (stopped.Contains(stat.Pid))
+                {
+                    again |= Moves(stat);
+                }
+                else if (Stop(stat.Pid, stat.StartTime))
+                {
+                    stopped.Add(stat.Pid);
+                    below.Add(stat);
+                    again = true;
+                }
+                else
+                {
+                    refused.Add(stat.Pid);
+                }
+            }
+            if (!again) return;
+            Thread.Sleep(1);
+        }
+
+        static bool Stop(int pid, long startTime) => ProcFs.Stat(pid)?.StartTime == startTime && ProcFs.Signal(pid, ProcFs.SigStop);
+        static bool Moves(ProcStat? stat) => stat is { HasEnded: false, State: not ('T' or 't') };
     }
 
     /// <summary>Whether the runner that wrote <paramref name="record"/> is still the process it names.</summary>

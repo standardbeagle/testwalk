@@ -348,7 +348,7 @@ public sealed class DriverProcess : IAsyncDisposable
         }
         catch (OperationCanceledException)
         {
-            Kill();
+            KillTree();
             await _process.WaitForExitAsync(CancellationToken.None);
         }
         Kill();
@@ -360,9 +360,12 @@ public sealed class DriverProcess : IAsyncDisposable
 
     public void Kill() => LedgerTeardown.KillGroup(_recorded, ownRun: true);
 
+    // Stopped in the middle: what its tests started goes with it, in whatever session it is.
+    private void KillTree() => LedgerTeardown.KillTree(_recorded);
+
     public async ValueTask DisposeAsync()
     {
-        if (!_process.HasExited) Kill();
+        if (!_process.HasExited) KillTree();
         try { await _process.WaitForExitAsync(CancellationToken.None); } catch (InvalidOperationException) { }
         try { await _stderr; } catch (IOException) { }
         lock (_stderrFile) _stderrFile.Dispose();

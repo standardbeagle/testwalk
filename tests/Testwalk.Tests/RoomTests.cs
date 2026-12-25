@@ -144,7 +144,7 @@ public sealed class RoomRunTests
     // Every test notes that it began and that it ended. w0 and w1 wait while the file `hold` is there; r0 is reported twice,
     // passes the first time, waits in between, and fails the second time.
     private const string Driver = """
-        import json, os, sys, time
+        import json, os, subprocess, sys, time
         def send(o):
             sys.stdout.write(json.dumps(o) + "\n"); sys.stdout.flush()
         def note(w):
@@ -162,6 +162,8 @@ public sealed class RoomRunTests
                 assert os.environ["TMAN_ROOM_FILE"] == ""
                 for i in req["ids"]:
                     if i[0] == "r": send({"id": rid, "op": "event", "test": i, "outcome": "pass", "seconds": 1})
+                    if i[0] == "w" and os.path.exists("child"):
+                        note("child " + str(subprocess.Popen(["sh", "-c", open("child").read()], start_new_session=True, env={"PATH": os.environ["PATH"]}, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).pid))
                     note("begin " + i)
                     while i[0] in "wr" and os.path.exists("hold"): time.sleep(0.02)
                     note("end " + i)
@@ -235,6 +237,42 @@ public sealed class RoomRunTests
         Assert.Equal(parallel ? ["w0", "w1"] : ["w0"], Log(ground, "begin").GroupBy(i => i).Where(g => g.Count() == 2).Select(g => g.Key).Order(StringComparer.Ordinal));
         Assert.Equal(6, TestRun.TestsRun(TestReport.Junit, ground.Caller));
     }
+
+    // The child is a shell in a session of its own that goes on starting more, each in a session of its own too: what it
+    // starts while it is being stopped has to go as well. None holds the run's mark, so its teardown is not what ends them.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task What_a_stopped_test_started_in_a_session_of_its_own_gives_its_room_back_too(bool parallel)
+    {
+        using var ground = Ground(parallel);
+        var nap = $"120.{Random.Shared.Next(100_000_000, 1_000_000_000)}";
+        ground.Write("child", $"i=0; while [ $i -lt 400 ]; do setsid sleep {nap} & i=$((i+1)); sleep 0.01; done; wait");
+        var run = ground.Run("--slots", "2");
+        var shells = parallel ? 2 : 1;
+        await Until(run, () => Log(ground, "begin").Contains("w0") && (!parallel || Log(ground, "begin").Contains("w1")) && Living(nap).Length >= 5 * shells);
+        Assert.Equal(shells, Log(ground, "child").Length);
+
+        Say(ground, new { cores = 0, now = true });
+        await Until(run, () => AllDead(ground));
+        await Task.Delay(300);
+        Assert.True(Living(nap).Length == 0, $"{string.Join(", ", Living(nap))} still runs");
+        Assert.False(run.IsCompleted);
+        File.Delete(Path.Combine(ground.Repo, "child"));
+        File.Delete(Path.Combine(ground.Repo, "hold"));
+        File.Delete(ground.Room!);
+        var output = await run;
+
+        Assert.True(output.Exit == 0, output.ToString());
+        Assert.Equal(6, TestRun.TestsRun(TestReport.Junit, ground.Caller));
+    }
+
+    // Every process with the word in its command line, the shell that starts the sleeps among them.
+    private static int[] Living(string word) => [.. Testwalk.Runs.ProcFs.Pids().Where(pid =>
+    {
+        try { return File.ReadAllText($"/proc/{pid}/cmdline").Contains(word, StringComparison.Ordinal) && Testwalk.Runs.ProcFs.Stat(pid) is { HasEnded: false }; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
+    })];
 
     [Fact]
     public async Task A_test_that_comes_twice_and_was_stopped_between_the_two_is_not_taken_for_passed()

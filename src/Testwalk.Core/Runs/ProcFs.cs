@@ -29,6 +29,7 @@ public static class ProcFs
 {
     public const int SigKill = 9;
     public const int SigTerm = 15;
+    public const int SigStop = 19;
 
     // SIGKILL's bit in a /proc/<pid>/status signal mask (signal n is bit n-1).
     private const ulong KillBit = 1UL << (SigKill - 1);
