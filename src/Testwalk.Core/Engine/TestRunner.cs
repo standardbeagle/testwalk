@@ -387,6 +387,7 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
             // Waiting for a place on the machine is not the tier's own time.
             var waited = TimeSpan.Zero;
             var waitedStall = TimeSpan.Zero;
+            var squeezed = false;
             if (tier.Driver is { } driver)
             {
                 selection = request.Selection.IsEmpty ? TierSelection.None : TierSelection.Selected;
@@ -403,7 +404,7 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
                     .RunAsync(processes, driverArgv, variables, request.Repo, reports, request.Selection, _history, ct);
                 output = driven.Output;
                 flakes = driven.Flakes;
-                (keptHere, keptWall, waited, waitedStall) = (driven.Kept, driven.KeptWall, driven.Waited, driven.WaitedStall);
+                (keptHere, keptWall, waited, waitedStall, squeezed) = (driven.Kept, driven.KeptWall, driven.Waited, driven.WaitedStall, driven.Squeezed);
                 _seen.AddRange(driven.Seen);
                 // The infrastructure ended it and no test failed: no verdict on the change, never a pass.
                 if (driven.Infrastructure is { } why && output.ExitCode == 0)
@@ -440,7 +441,7 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
             var routes = tier.RouteP95 is null && tier.PerCall is null && !tier.QueryCost ? [] : RouteRecords.Read(variables[RoutesVariable]);
             // A tier that failed is judged by its failures; its bundle is judged on the run that passes.
             var bundle = tier.Bundle is { } limit && output.ExitCode == 0 ? BundleSize.Measure(request.Repo, limit) : null;
-            var judged = TierJudge.Judge(tier, selection, output, cases, routes, bundle, wall, load);
+            var judged = TierJudge.Judge(tier, selection, output, cases, routes, bundle, wall, load, squeezed);
             if (tier.Driver is null && tier.Models.IsEmpty) await ObserveAsync(tier, cases, request, ct);
             if (keptHere > 0)
                 judged = judged with
@@ -652,7 +653,9 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
         var busy = results.OfType<CheckResult.HostBusy>().FirstOrDefault();
         var wall = TimeSpan.FromTicks(tiers.Sum(t => t.Measure.Wall.Ticks));
         var times = new TierJudge.TimeLines(request.Plan.Tolerance, LoadOver(tiers), warnings);
-        if (request.Plan.Budget is { } budget && budget.Value * times.Factor is var line && wall > line
+        if (tiers.Any(t => t.Squeezed) && request.Plan.Budget is { } told && wall > told.Value * times.Factor)
+            times.Warn($"the tiers took {TierJudge.Seconds(wall)} together, over the run's budget of {told}; one had less room than it could use, so a warning");
+        else if (request.Plan.Budget is { } budget && budget.Value * times.Factor is var line && wall > line
             && times.Judge(wall / line, new Finding("budget", $"the tiers took {TierJudge.Seconds(wall)} together, over the run's budget of {budget}" + times.Scaled(TierJudge.Seconds(line)),
                 "make the slowest tier faster; each tier's line gives its wall clock")) is { } over)
             findings.Add(over);

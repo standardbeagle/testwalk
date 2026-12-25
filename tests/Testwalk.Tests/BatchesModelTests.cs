@@ -22,6 +22,25 @@ public sealed class BatchesModelTests
         Assert.True(JsonDocument.Parse(ModelRun.Json(stdout)).RootElement.GetProperty("ok").GetBoolean(), stdout);
     }
 
+    [Theory]
+    // Work given back for its room is counted as a void: a few requests would stop the box.
+    [InlineData("move from=\"In1\" to=\"Queued\" {", "move from=\"In1\" to=\"Queued\" {\n            effect machine=\"Box\" from=\"Open\" to=\"OneVoid\"", "a-void-was-a-void")]
+    // Work given back is dropped: tests nobody ran, in a run that looks whole.
+    [InlineData("move from=\"In1\" to=\"Queued\" {", "move from=\"In1\" to=\"Unrun\" {", "unrun-only-when-drained")]
+    public async Task Without_a_rule_the_check_finds_the_fault(string rule, string without, string invariant)
+    {
+        var text = await File.ReadAllTextAsync(Model);
+        Assert.Equal(2, text.Split(rule).Length);
+        using var temp = new TempDir();
+        var broken = System.IO.Path.Combine(temp.Path, "batches.kdl");
+        await File.WriteAllTextAsync(broken, text.Replace(rule, without, StringComparison.Ordinal));
+
+        var (exit, stdout, stderr) = await ModelRun.Statewalk(["check", broken, "--out", System.IO.Path.Combine(temp.Path, "out"), "--json"]);
+
+        Assert.True(exit != 0, stdout);
+        Assert.True(ModelRun.Violated(stdout).Contains(invariant), $"{stdout}\n{stderr}");
+    }
+
     [Fact]
     public async Task Every_generated_scenario_passes_through_the_real_queue()
     {

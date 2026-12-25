@@ -36,6 +36,14 @@
   tiers and selection) runs only the rest, says so in its result and names each such test in its report. Failed, skipped
   and flaky tests run again; a run that came to its end leaves nothing; tiers judged by their requests (`route-p95`,
   `per-call`, `query-cost`) run whole; the time already spent counts in the tier's budget. `--no-history` notes nothing.
+- **A running suite gives room back when it is asked.** A scheduler names a file in `TMAN_ROOM_FILE` and writes there what the
+  run may use now (`{"cores": 4, "memMb": 2048, "now": false}`). Between two pieces, or at once with `now`, the run goes on
+  in fewer slots, or waits in none; when it is given room again it goes on. What had reported stands, only the rest of a
+  piece stopped in the middle runs again, and none of it counts as a void. For driver tiers.
+  0 cores or 0 MB is no room; anything above is at least one slot. The time without room, or frozen, is not the tier's; a tier
+  that had less room than it could use is only warned about its budget, and not measured again.
+- **`batch-stall` counts only time the run really had**: a run that was frozen, or whose machine slept, is not taken for
+  silent when it goes on.
 - **The kept results are a statewalk model** (`models/kept.kdl`), driven through the real notes by `models/KeptDriver`.
 - **A failed VSTest assertion keeps its Expected and Actual lines.** The `dotnet` driver ended a failure at the first
   line that was not indented, and VSTest indents only the first line of a message, so the event and the report held

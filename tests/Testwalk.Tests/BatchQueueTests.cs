@@ -49,6 +49,56 @@ public sealed class BatchQueueTests
     }
 
     [Fact]
+    public void Work_given_back_returns_to_its_place_and_counts_towards_nothing()
+    {
+        var queue = new BatchQueue([B(0, "a", "b"), B(1, "c", "d"), B(2, "e")]) { Slots = 2 };
+        for (var i = 0; i < 5; i++)
+        {
+            queue.Take(0);
+            queue.Take(1);
+            Assert.Equal(["c", "d"], queue.Yield(1, Reported())!.Ids.ToArray());
+            Assert.Equal(["a", "b"], queue.Yield(0, Reported())!.Ids.ToArray());
+        }
+
+        Assert.False(queue.Drained);
+        Assert.Equal(0, queue.VoidCount);
+        Assert.Equal(["a", "b", "c", "d", "e"], queue.QueuedTests.ToArray());
+        queue.Take(0);
+        Assert.Equal(["b"], queue.Yield(0, Reported("a"))!.Ids.ToArray());
+        queue.Take(0);
+        Assert.Null(queue.Yield(0, Reported("b")));
+        Assert.Equal(["c", "d", "e"], queue.QueuedTests.ToArray());
+    }
+
+    [Fact]
+    public void A_retry_given_back_is_the_same_attempt_ahead_of_the_batches_even_after_a_stop()
+    {
+        var queue = new BatchQueue([B(0, "a"), B(1, "b")]) { Slots = 2 };
+        queue.Take(0);
+        queue.Take(1);
+        queue.Finish(0);
+        queue.Retry("a", 0, 1, 0);
+        queue.Stop();
+        Assert.Null(queue.Yield(1, Reported()));
+        Assert.Equal(1, queue.NotRunByStop);
+        Assert.Equal(1, queue.Take(1)!.Attempt);
+
+        var again = queue.Yield(1, Reported())!;
+
+        Assert.Equal((WorkKind.Retry, 1, 0), (again.Kind, again.Attempt, again.AvoidSlot));
+        Assert.False(queue.Finished);
+    }
+
+    [Fact]
+    public void With_no_slots_nothing_is_taken_and_the_run_is_not_over()
+    {
+        var queue = new BatchQueue([B(0, "a")]) { Slots = 0 };
+
+        Assert.Null(queue.Take(0));
+        Assert.False(queue.Finished);
+    }
+
+    [Fact]
     public void With_one_slot_the_remainder_runs_in_the_same_slot_again()
     {
         var queue = new BatchQueue([B(0, "a", "b")]) { Slots = 1 };

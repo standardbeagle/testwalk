@@ -9,7 +9,11 @@ namespace Testwalk.Scheduling;
 /// A test proved by a run that was cut short: its tier and id, its seconds, how long that run's tier had taken by then
 /// (<paramref name="Wall"/>, what the tier's time budget must still count), the run, and when.
 /// </summary>
-public sealed record KeptResult(string Tier, string Test, double? Seconds, double Wall, string Run, DateTimeOffset At);
+public sealed record KeptResult(string Tier, string Test, double? Seconds, double Wall, string Run, DateTimeOffset At)
+{
+    /// <summary>The run had less room than it could use, so <see cref="Wall"/> is no measure of the change.</summary>
+    public bool Squeezed { get; init; }
+}
 
 /// <summary>
 /// Every test that passes, noted on disk while the run goes on, so that a run which is stopped, killed or loses its
@@ -106,13 +110,13 @@ public sealed class KeptResults : IAsyncDisposable
     }
 
     /// <summary>Notes that <paramref name="test"/> passed; written with the next settling, which this starts when one is due.</summary>
-    public async Task PassedAsync(string tier, string test, double? seconds, TimeSpan wall, CancellationToken ct)
+    public async Task PassedAsync(string tier, string test, double? seconds, TimeSpan wall, CancellationToken ct, bool squeezed = false)
     {
         bool due;
         lock (_gate)
         {
             if (Stopped is not null || _closed || _refuted.Contains((tier, test)) || _forgotten.Contains(tier)) return;
-            _pending[(tier, test)] = new KeptResult(tier, test, seconds, wall.TotalSeconds, _run, _time.GetUtcNow());
+            _pending[(tier, test)] = new KeptResult(tier, test, seconds, wall.TotalSeconds, _run, _time.GetUtcNow()) { Squeezed = squeezed };
             due = _time.GetUtcNow() - _settled >= _settle;
         }
         if (due) await SettleAsync(ct);
@@ -190,7 +194,7 @@ public sealed class KeptResults : IAsyncDisposable
             }
             Append(ready.Select(r => new Line
             {
-                Tier = r.Value.Tier, Test = r.Value.Test, Seconds = r.Value.Seconds, Wall = r.Value.Wall, Run = r.Value.Run, At = r.Value.At,
+                Tier = r.Value.Tier, Test = r.Value.Test, Seconds = r.Value.Seconds, Wall = r.Value.Wall, Run = r.Value.Run, At = r.Value.At, Squeezed = r.Value.Squeezed ? true : null,
             }));
         }
         finally
@@ -297,7 +301,7 @@ public sealed class KeptResults : IAsyncDisposable
             }
             if (line is not { Tier: { } tier, Test: { } test }) break;
             if (line.Struck == true) kept.Remove((tier, test));
-            else if (line is { Run: { } run, At: { } at, Wall: { } wall }) kept[(tier, test)] = new KeptResult(tier, test, line.Seconds, wall, run, at);
+            else if (line is { Run: { } run, At: { } at, Wall: { } wall }) kept[(tier, test)] = new KeptResult(tier, test, line.Seconds, wall, run, at) { Squeezed = line.Squeezed is true };
             else break;
             end = stop + 1;
         }
@@ -310,6 +314,7 @@ public sealed class KeptResults : IAsyncDisposable
         public string? Test { get; init; }
         public double? Seconds { get; init; }
         public double? Wall { get; init; }
+        public bool? Squeezed { get; init; }
         public string? Run { get; init; }
         public DateTimeOffset? At { get; init; }
         public bool? Struck { get; init; }

@@ -1,0 +1,277 @@
+using System.Text.Json;
+using Microsoft.Extensions.Time.Testing;
+using Testwalk.Batching;
+using Testwalk.Config;
+using Testwalk.Reports;
+
+namespace Testwalk.Tests;
+
+/// <summary>What the room file says, and what a gap in the clock is.</summary>
+[Trait("Tier", "Unit")]
+public sealed class RoomTests
+{
+    private static readonly SlotCost Cost = new(2, 1000);
+
+    [Theory]
+    [InlineData("""{"cores": 4}""", 2)]
+    [InlineData("""{"memMb": 1999}""", 1)]
+    [InlineData("""{"cores": 100, "memMb": 100000}""", 8)]
+    [InlineData("""{"cores": 8, "memMb": 0}""", 0)]
+    [InlineData("""{"cores": 0}""", 0)]
+    [InlineData("""{"cores": 1}""", 1)]
+    [InlineData("""{"cores": 0.5, "memMb": 100}""", 1)]
+    [InlineData("""{}""", 8)]
+    public void The_room_is_what_fits_both_and_never_more_than_the_run_had(string said, int slots)
+    {
+        using var temp = new TempDir();
+        var path = System.IO.Path.Combine(temp.Path, "room");
+        File.WriteAllText(path, said);
+        var file = new RoomFile(path);
+        file.Read();
+
+        Assert.Equal(slots, file.Now.Fit(8, Cost));
+    }
+
+    [Fact]
+    public void A_file_that_cannot_be_read_changes_nothing_and_none_is_no_limit()
+    {
+        using var temp = new TempDir();
+        var path = System.IO.Path.Combine(temp.Path, "room");
+        var file = new RoomFile(path);
+        Assert.False(file.Read());
+        File.WriteAllText(path, """{"cores": 2, "now": true}""");
+        Assert.True(file.Read());
+        Assert.False(file.Read());
+
+        foreach (var broken in new[] { "", "{\"cores\":", "[]", """{"cores": "many"}""", """{"memMb": -1}""" })
+        {
+            File.WriteAllText(path, broken);
+            Assert.False(file.Read());
+            Assert.Equal(new Room(2, null, true), file.Now);
+        }
+        File.Delete(path);
+        Assert.True(file.Read());
+        Assert.Equal(Room.Unlimited, file.Now);
+    }
+
+    [Fact]
+    public async Task Time_the_process_did_not_have_is_counted_and_a_late_look_is_not()
+    {
+        var time = new FakeTimeProvider();
+        var stall = TimeSpan.Zero;
+        using var lost = new LostTime(time, new LivePressure(() => stall));
+        await Pass(TimeSpan.FromSeconds(3), 20);
+        stall += TimeSpan.FromSeconds(7);
+        await Pass(TimeSpan.FromSeconds(1), 5);
+        Assert.Equal((TimeSpan.Zero, TimeSpan.Zero), (lost.Total, lost.Stall));
+        stall += TimeSpan.FromMinutes(9);
+        await Pass(TimeSpan.FromHours(3), 1);
+        await Pass(TimeSpan.FromSeconds(1), 5);
+        Assert.InRange(lost.Total, TimeSpan.FromHours(3) - TimeSpan.FromSeconds(1), TimeSpan.FromHours(3) + TimeSpan.FromSeconds(5));
+        Assert.Equal(TimeSpan.FromMinutes(9), lost.Stall);
+
+        async Task Pass(TimeSpan step, int times)
+        {
+            for (var i = 0; i < times; i++)
+            {
+                time.Advance(step);
+                await Task.Delay(5);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task A_gap_in_the_clock_is_not_silence_and_silence_is()
+    {
+        var time = new FakeTimeProvider();
+        using var silence = new Silence(TimeSpan.FromMinutes(10), time);
+        await Pass(TimeSpan.FromHours(3), 1);
+        await Pass(TimeSpan.FromSeconds(1), 580);
+        Assert.False(silence.Token.IsCancellationRequested);
+        silence.Heard();
+        await Pass(TimeSpan.FromSeconds(1), 590);
+        Assert.False(silence.Token.IsCancellationRequested);
+        await Pass(TimeSpan.FromSeconds(1), 15);
+        Assert.True(silence.Token.IsCancellationRequested);
+
+        async Task Pass(TimeSpan step, int times)
+        {
+            for (var i = 0; i < times; i++)
+            {
+                time.Advance(step);
+                await Task.Delay(1);
+            }
+        }
+    }
+}
+
+/// <summary>A real run whose room is taken back and given again while it runs.</summary>
+[Trait("Tier", "Integration")]
+public sealed class RoomRunTests
+{
+    // Every test notes that it began and that it ended. w0 and w1 wait while the file `hold` is there; r0 is reported twice,
+    // passes the first time, waits in between, and fails the second time.
+    private const string Driver = """
+        import json, os, sys, time
+        def send(o):
+            sys.stdout.write(json.dumps(o) + "\n"); sys.stdout.flush()
+        def note(w):
+            with open("log", "a") as f: f.write(w + "\n")
+        tests = [{"id": i, "group": g} for i, g in [("a0", "a"), ("w0", "a"), ("b0", "b"), ("w1", "b"), ("c0", "c"), ("d0", "d")]]
+        if os.path.exists("twice"): tests = [{"id": "r0", "group": "r", "repeats": True}]
+        for line in sys.stdin:
+            req = json.loads(line)
+            op, rid = req["op"], req["id"]
+            if op == "hello":
+                send({"id": rid, "op": "hello", "driver": "fake", "version": "1", "protocol": 1, "capabilities": ["list", "run"] + PARALLEL})
+            elif op == "list":
+                send({"id": rid, "op": "list", "tests": tests})
+            elif op == "run":
+                assert os.environ["TMAN_ROOM_FILE"] == ""
+                for i in req["ids"]:
+                    if i[0] == "r": send({"id": rid, "op": "event", "test": i, "outcome": "pass", "seconds": 1})
+                    note("begin " + i)
+                    while i[0] in "wr" and os.path.exists("hold"): time.sleep(0.02)
+                    note("end " + i)
+                    send({"id": rid, "op": "event", "test": i, "outcome": "fail" if i[0] == "r" else "pass", "seconds": 15})
+                send({"id": rid, "op": "done", "exitCode": 0})
+            elif op == "bye":
+                break
+        """;
+
+    private static RunnerGround Ground(bool parallel = true, string plan = "", string tier = "")
+    {
+        var ground = RunnerGround.Create($"{plan}tier \"unit\" {{\n  driver-command \"python3\" \"driver.py\"\n{tier}}}\n");
+        ground.Write("driver.py", Driver.Replace("PARALLEL", parallel ? "[\"parallel\"]" : "[]"));
+        ground.Write("hold", "");
+        ground.Write("log", "");
+        ground.Room = Path.Combine(ground.Root, "room");
+        return ground;
+    }
+
+    private static void Say(RunnerGround ground, object room)
+    {
+        File.WriteAllText(ground.Room + ".new", JsonSerializer.Serialize(room));
+        File.Move(ground.Room + ".new", ground.Room!, overwrite: true);
+    }
+
+    private static string[] Log(RunnerGround ground, string word) =>
+        [.. ground.Read("log").Split('\n', StringSplitOptions.RemoveEmptyEntries).Where(l => l.StartsWith(word + " ", StringComparison.Ordinal)).Select(l => l[(word.Length + 1)..])];
+
+    private static async Task Until(Task run, Func<bool> what)
+    {
+        for (var i = 0; i < 1500 && !run.IsCompleted; i++)
+        {
+            if (what()) return;
+            await Task.Delay(20);
+        }
+        Assert.Fail($"never came; the run: {run.Status}");
+    }
+
+    private static bool AllDead(RunnerGround ground) => !System.Diagnostics.Process.GetProcessesByName("python3")
+        .Any(p => { try { return File.ReadAllText($"/proc/{p.Id}/cmdline").Contains("driver.py") && new FileInfo($"/proc/{p.Id}/cwd").LinkTarget == ground.Repo; } catch (Exception) { return false; } });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task All_room_taken_at_once_holds_no_process_and_only_what_had_not_reported_runs_again(bool parallel)
+    {
+        using var ground = Ground(parallel);
+        var run = ground.Run("--slots", "2");
+        await Until(run, () => Log(ground, "begin").Contains("w0") && (!parallel || Log(ground, "begin").Contains("w1")));
+
+        Say(ground, new { cores = 0, now = true });
+        await Until(run, () => AllDead(ground));
+        await Task.Delay(300);
+        Assert.False(run.IsCompleted);
+        Assert.True(AllDead(ground));
+        File.Delete(Path.Combine(ground.Repo, "hold"));
+        File.Delete(ground.Room!);
+        var output = await run;
+
+        Assert.True(output.Exit == 0, output.ToString());
+        Assert.Contains("YIELD ", output.Stderr);
+        Assert.Contains("ROOM 0 of ", output.Stderr);
+        Assert.DoesNotContain("VOID", output.Stderr);
+        // Each test ended once; only the ones stopped in the middle began twice.
+        Assert.Equal(["a0", "b0", "c0", "d0", "w0", "w1"], Log(ground, "end").Order(StringComparer.Ordinal));
+        Assert.Equal(parallel ? ["w0", "w1"] : ["w0"], Log(ground, "begin").GroupBy(i => i).Where(g => g.Count() == 2).Select(g => g.Key).Order(StringComparer.Ordinal));
+        Assert.Equal(6, TestRun.TestsRun(TestReport.Junit, ground.Caller));
+    }
+
+    [Fact]
+    public async Task A_test_that_comes_twice_and_was_stopped_between_the_two_is_not_taken_for_passed()
+    {
+        using var ground = Ground();
+        ground.Write("twice", "");
+        var run = ground.Run("--slots", "2");
+        await Until(run, () => Log(ground, "begin").Contains("r0"));
+
+        Say(ground, new { cores = 0, now = true });
+        await Until(run, () => AllDead(ground));
+        Assert.False(run.IsCompleted);
+        Assert.Empty(Log(ground, "end"));
+        File.Delete(Path.Combine(ground.Repo, "hold"));
+        File.Delete(ground.Room!);
+        var output = await run;
+
+        Assert.True(output.Exit == 1, output.ToString());
+        Assert.Contains("0 of 1 tests had reported, 1 queued again", output.Stderr);
+        Assert.NotEmpty(Log(ground, "end"));
+    }
+
+    [Fact]
+    public async Task Waiting_for_room_is_not_the_tier_s_time_and_a_squeezed_tier_is_not_measured_again()
+    {
+        using var ground = Ground(plan: "tolerance 1\n", tier: "  budget \"1s\"\n");
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        // The host stalls only while there is no room.
+        var idle = Path.Combine(ground.Root, "idle");
+        var run = ground.Run(TimeProvider.System, new LivePressure(() => TimeSpan.FromSeconds(File.Exists(idle) ? 4 : 0)), "--slots", "2");
+        await Until(run, () => Log(ground, "begin").Contains("w0") && Log(ground, "begin").Contains("w1"));
+        await Task.Delay(1500);
+        Say(ground, new { cores = 0, now = true });
+        await Until(run, () => AllDead(ground));
+        await Task.Delay(2000);
+        File.WriteAllText(idle, "");
+        await Task.Delay(2000);
+        File.Delete(Path.Combine(ground.Repo, "hold"));
+        File.Delete(ground.Room!);
+        var output = await run;
+
+        Assert.True(output.Exit == 0, output.ToString());
+        Assert.DoesNotContain("re-measuring", output.Stderr);
+        Assert.Contains("less room than it could use", output.Stderr);
+        Assert.Contains("load 1.00 (stall 0%)", output.Stderr);
+        Assert.Equal(6, Log(ground, "end").Length);
+        var summary = JsonDocument.Parse(File.ReadAllText(Path.Combine(ground.Caller, TestRun.SummaryFile))).RootElement;
+        var wall = summary.GetProperty("tiers")[0].GetProperty("wallSeconds").GetDouble();
+        Assert.InRange(wall, 0.1, clock.Elapsed.TotalSeconds - 3.5);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Room_taken_at_a_piece_s_end_lets_what_runs_come_to_its_end(bool parallel)
+    {
+        using var ground = Ground(parallel);
+        var run = ground.Run("--slots", "2");
+        await Until(run, () => Log(ground, "begin").Contains("w0") && (!parallel || Log(ground, "begin").Contains("w1")));
+
+        Say(ground, new { cores = 0, memMb = 0 });
+        await Task.Delay(1500);
+        File.Delete(Path.Combine(ground.Repo, "hold"));
+        await Until(run, () => AllDead(ground));
+        await Task.Delay(300);
+        Assert.False(run.IsCompleted);
+        Assert.Equal(parallel ? ["a0", "b0", "w0", "w1"] : ["a0", "w0"], Log(ground, "end").Order(StringComparer.Ordinal));
+        Say(ground, new { cores = 2 });
+        var output = await run;
+
+        Assert.True(output.Exit == 0, output.ToString());
+        Assert.DoesNotContain("YIELD", output.Stderr);
+        Assert.Contains(parallel ? "ROOM 1 of 2 slots" : "ROOM 1 of 1 slots", output.Stderr);
+        Assert.Equal(6, Log(ground, "begin").Length);
+        Assert.Equal(6, TestRun.TestsRun(TestReport.Junit, ground.Caller));
+    }
+}

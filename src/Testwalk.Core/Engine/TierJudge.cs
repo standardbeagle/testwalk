@@ -36,6 +36,9 @@ public sealed record TierVerdict(TestTier Tier, TierSelection Selection, TierMea
 
     public QueryCostReport? QueryCost { get; init; }
 
+    /// <summary>A scheduler gave it less room than it could use: how long it took is told, never held against the change.</summary>
+    public bool Squeezed { get; init; }
+
     public ImmutableArray<Finding> Disclosed { get; init; } = [];
 
     /// <summary>The tests that failed, as the tier's reports record them; named by its output alone when its reports did not read.</summary>
@@ -90,7 +93,7 @@ public static class TierJudge
     public const double BusyFactor = 1.25;
 
     public static TierVerdict Judge(TestTier tier, TierSelection selection, ProcessOutput output, ImmutableArray<TestCaseResult> cases,
-        ImmutableArray<RouteRecord> routes, BundleMeasure? bundle, TimeSpan wall, HostLoad? load)
+        ImmutableArray<RouteRecord> routes, BundleMeasure? bundle, TimeSpan wall, HostLoad? load, bool squeezed = false)
     {
         var failed = cases.Where(c => c.Outcome == TestOutcome.Failed).ToArray();
         var ran = cases.Where(c => c.Outcome != TestOutcome.Skipped).ToArray();
@@ -104,6 +107,7 @@ public static class TierJudge
             Load = load,
             Warnings = [.. warnings],
             QueryCost = queryCost?.Report,
+            Squeezed = squeezed,
             Disclosed = queryCost?.Disclosed ?? [],
             Failures = [.. failed],
         };
@@ -180,7 +184,9 @@ public static class TierJudge
                 "make the bundle smaller: split it, drop or replace a large dependency"));
         }
 
-        if (tier.Budget is { } budget && budget.Value * times.Factor is var line && wall > line
+        if (squeezed && tier.Budget is { } told && wall > told.Value * times.Factor)
+            times.Warn($"took {Seconds(wall)}, over its budget of {told}; it had less room than it could use, so a warning");
+        else if (tier.Budget is { } budget && budget.Value * times.Factor is var line && wall > line
             && times.Judge(wall / line, new Finding(tier.Name, $"took {Seconds(wall)}, over its budget of {budget}" + times.Scaled(Seconds(line)),
                 "make the tier faster; its reports name each test's duration")) is { } over)
             findings.Add(over);
