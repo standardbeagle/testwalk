@@ -26,6 +26,9 @@ public sealed record RunOptions(bool Schedule, bool FailFast, ImmutableArray<str
     /// <summary>Where this run notes each test that passes, and what it goes on from (<c>--resume</c>); null notes nothing.</summary>
     public Scheduling.KeptResults? Kept { get; init; }
 
+    /// <summary>Where the run tells its terminal how far it is; null tells none.</summary>
+    public Notify.ProgramStatus? Status { get; init; }
+
     /// <summary>The command that runs one test of a tier alone.</summary>
     public ImmutableArray<string> ReproFor(string tier, string test) => ["testwalk", "--tier", tier, "--select", test];
 

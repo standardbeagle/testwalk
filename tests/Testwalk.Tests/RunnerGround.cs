@@ -292,12 +292,16 @@ public sealed class RunnerGround : IDisposable
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(stop);
         deadline.CancelAfter(TimeSpan.FromSeconds(60));
         var (stdout, stderr) = (new StringWriter(), new StringWriter());
-        var exit = await TestCommand.RunAsync(args, Environment, Repo, time, pressure, stdout, stderr, deadline.Token);
+        var exit = await TestCommand.RunAsync(args, Environment, Repo, time, pressure, stdout, stderr, deadline.Token,
+            Terminal is { } told ? _ => told : null);
         return new RunnerOutput(exit, stdout.ToString(), stderr.ToString());
     }
 
     /// <summary>The file a scheduler would say this ground's runs' room in; null, no scheduler.</summary>
     public string? Room { get; set; }
+
+    /// <summary>What this ground's runs tell their terminal; null, they have none.</summary>
+    internal Notify.ProgramStatus? Terminal { get; set; }
 
     /// <summary>What a scheduler that starts a run again would set <c>TMAN_RESTART</c> to; null, it is a first start.</summary>
     public string? Restart { get; set; }

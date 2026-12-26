@@ -89,10 +89,14 @@ public sealed class KeptRunTests
         Assert.DoesNotContain("t0", proved);
         Assert.DoesNotContain("bad", proved);
         File.Delete(Path.Combine(ground.Repo, "out/broken"));
+        var told = new ToldStatus();
+        ground.Terminal = told;
 
         var output = await ground.Run("--slots", "2", "--resume");
 
         Assert.True(output.Exit == 0, output.ToString());
+        // What was kept is in the total and has its result from the start.
+        Assert.Equal(Enumerable.Range(proved.Length, All.Length - proved.Length + 1).Select(n => $"{n}/{All.Length}"), told.Counts("unit"));
         Assert.Equal(All.Except(proved), Ran(ground));
         Assert.Equal(All.Length, TestRun.TestsRun(TestReport.Junit, ground.Caller));
         Assert.Contains($"{proved.Length} of its tests passed in a run of the same inputs that was cut short", output.ToString());

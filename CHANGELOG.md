@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **A run tells the terminal how far it is** (OSC 7501), once it has run for a second: the tier and how many of its tests or model
+  checks have finished, then the result. Nothing is written when standard output is not a terminal
+  ([docs/scheduling.md](docs/scheduling.md#status-in-the-terminal)).
+- `OSC7577_TOKEN`, a secret of the terminal, is no longer passed on to builds, tests and drivers.
+
 ## 0.3.0 (2026-12-26)
 
 - **`testwalk kills <folder>`: which test catches which fault.** It reads the reports of runs made with and without

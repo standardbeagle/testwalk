@@ -181,6 +181,21 @@ public sealed class ModelsTierTests
     }
 
     [Fact]
+    public async Task The_terminal_is_told_how_many_of_the_checks_have_ended()
+    {
+        using var ground = RunnerGround.Create("tier \"models\" {\n  kw \"check\" \"a.kw\"\n  kw \"check\" \"b.kw\"\n  kw \"check\" \"c.kw\"\n  slots 2\n  build \"chmod\" \"+x\" \"built-kw\"\n  env \"TESTWALK_KW\" \"{repo}/built-kw\"\n}\n");
+        foreach (var model in new[] { "a", "b", "c" }) ground.Write($"{model}.kw", "");
+        ground.Write("built-kw", "#!/bin/sh\nexit 0\n");
+        var told = new ToldStatus();
+        ground.Terminal = told;
+
+        var output = await ground.Run();
+
+        Assert.True(output.Exit == 0, output.ToString());
+        Assert.Equal(["0/3", "1/3", "2/3", "3/3"], told.Counts("models"));
+    }
+
+    [Fact]
     public async Task A_tiers_own_env_names_the_kw_it_runs()
     {
         using var sample = new SampleGround("models");

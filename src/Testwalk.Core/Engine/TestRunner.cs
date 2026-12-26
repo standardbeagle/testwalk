@@ -181,6 +181,7 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
             if (interrupted is null && result is CheckResult.Pass or CheckResult.Fail or CheckResult.Vacuous) await kept.EndedAsync();
             else await SettleKeptAsync(request);
         }
+        request.Options.Status?.Ended(result, interrupted is not null);
         return result;
     }
 
@@ -227,6 +228,7 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
             variables[BrowserStore.SkipCollectionVariable] = "1";
         }
         if (!request.Plan.Builds.IsEmpty) _checks.BuildsStarted();
+        if (!request.Plan.Builds.IsEmpty) request.Options.Status?.Working("building");
         var all = new System.Text.StringBuilder();
         foreach (var build in request.Plan.Builds)
         {
@@ -286,6 +288,7 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
             {
                 var tier = request.Tiers[i];
                 _checks.TierStarted(tier);
+                request.Options.Status?.Working($"{tier.Name}: starting");
                 if (tier.Playwright is { } project && browsers.Add(project)
                     && !await PrepareBrowserAsync(request, project, run, processes, setup, ct))
                 {
@@ -365,6 +368,7 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
         foreach (var (name, value) in tier.Env) variables[name] = TierCommand.Replace(value, WithBatchPlaceholders(values.Placeholders(reports)));
         var stalled = pressure.SomeTotal();
         var started = time.GetTimestamp();
+        request.Options.Status?.Working($"{tier.Name}: running");
         try
         {
             ProcessOutput output;
@@ -400,6 +404,7 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
                     {
                         // A tier judged by the requests its tests made needs every test's requests, which are not kept.
                         Kept = tier.RouteP95 is null && tier.PerCall is null && !tier.QueryCost ? kept : null,
+                        Progress = Progress("tests"),
                     }
                     .RunAsync(processes, driverArgv, variables, request.Repo, reports, request.Selection, _history, ct);
                 output = driven.Output;
@@ -417,6 +422,9 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
                 var resolved = tier with { Models = [.. tier.Models.Select(m => m with { Args = [.. m.Args.Select(a => TierCommand.Replace(a, placeholders))] })] };
                 var modelled = await new Models.ModelsTier(resolved, request.Notifier, lines, run, request.Options.Slots, request.Tman,
                         request.Environment, pressure)
+                    {
+                        Progress = Progress("model checks"),
+                    }
                     .RunAsync(processes, variables, reports, request.Selection, Environment.GetEnvironmentVariable, ct, request.Repo);
                 output = modelled.Output;
                 (waited, waitedStall, squeezed) = (modelled.Waited, modelled.WaitedStall, modelled.Squeezed);
@@ -463,6 +471,10 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
         {
             return Unmeasured(tier, selection, time.GetElapsedTime(started), new CheckResult.Unreadable($"tier '{tier.Name}': {e.Message}"));
         }
+
+        Action<int, int>? Progress(string what) => request.Options.Status is { } status
+            ? (finished, total) => status.Working($"{tier.Name}: {finished} of {total} {what}", total == 0 ? null : (int)(100L * finished / total))
+            : null;
     }
 
     /// <summary>

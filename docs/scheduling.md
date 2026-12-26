@@ -191,6 +191,20 @@ A hook that fails is named once on stderr and turned off for the run; it never f
 The reproduction command is the driver's own when it gives one (`go test -run ^TestSub$ ./calc`), else
 `testwalk --tier <tier> --select <test>`.
 
+## Status in the terminal
+
+A run tells the terminal it is in what it is doing ([OSC 7501](https://www.superlogical.com/rex/docs/build/program-status)) once it has run
+for a second: `working` with the tier and, for a driver or models tier, how many of its tests or checks have finished, then
+
+- `done` with the result. Failed tests are a result: `3 failed, 397 passed`.
+- `error` when there is no verdict: a driver that died, a missing service, a busy host. The reason is in the run's own output only.
+- `idle` when it was stopped (Ctrl-C, SIGTERM).
+
+Tests kept from a run that was cut short count as finished from the start, and a test that runs again counts once. The reports go to `/dev/tty`, and
+only when standard output is a terminal: a pipe, a file or a CI log never holds one.
+
+testwalk does not pass on `OSC7577_TOKEN`, a secret the terminal gives to the program it starts.
+
 ## BeagleTerm's Checks panel
 
 On a host with [BeagleTerm](https://github.com/standardbeagle/beagle-term), every run shows up in its Checks panel, with

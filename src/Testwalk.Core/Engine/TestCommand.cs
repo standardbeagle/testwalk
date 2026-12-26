@@ -28,8 +28,10 @@ public static class TestCommand
         "       testwalk init models [dotnet|ts|go|cpp|rust|kw] [--name <entity>] [--seams]\n" +
         "       testwalk services up|status";
 
+    /// <param name="tellTerminal">Begins the reports to the terminal, once there is a run; null tells no terminal.</param>
     public static async Task<int> RunAsync(IReadOnlyList<string> args, Func<string, string?> environment, string workingDirectory,
-        TimeProvider time, ICpuPressure pressure, TextWriter stdout, TextWriter stderr, CancellationToken ct)
+        TimeProvider time, ICpuPressure pressure, TextWriter stdout, TextWriter stderr, CancellationToken ct,
+        Func<string, Notify.ProgramStatus>? tellTerminal = null)
     {
         if (args.Count > 0 && args[0] == "driver")
         {
@@ -176,6 +178,7 @@ public static class TestCommand
             await stderr.WriteLineAsync($"testwalk fast: {string.Join(", ", tiers.Select(t => t.Models.IsEmpty ? t.Name : $"{t.Name} ({string.Join(", ", t.Models.Select(m => m.Id))})"))}");
         }
         if (tiers.IsEmpty) return await UsageAsync(stderr, "every tier is named-only; name the ones to run with --tier");
+        var status = tellTerminal?.Invoke("starting");
         // Before the builds: a host without a service the tiers need cannot run them, however long the builds take.
         foreach (var service in ServiceSetup.Needed(plan, tiers))
         {
@@ -183,6 +186,7 @@ public static class TestCommand
             var major = service == TestService.Postgres ? plan.Postgres!.Major : plan.Keycloak!.Major;
             var missing = new CheckResult.Missing(
                 $"this host has no {TestPlanFile.NameOf(service)} {major} test service ({servicesFile} names none); run `{ServicesCommand.UpCommand}`");
+            status?.Ended(missing, stopped: false);
             await stdout.WriteLineAsync(CheckCli.Render(Noun, missing));
             return CheckExitCodes.For(missing);
         }
@@ -206,6 +210,7 @@ public static class TestCommand
             catch (DockerException e)
             {
                 var unready = new CheckResult.Unreadable($"a test service this run needs could not be started: {e.Message}");
+                status?.Ended(unready, stopped: false);
                 await stdout.WriteLineAsync(CheckCli.Render(Noun, unready));
                 return CheckExitCodes.For(unready);
             }
@@ -237,7 +242,7 @@ public static class TestCommand
             ? await OpenKeptAsync(home, workingDirectory, tierNames is null ? [] : tiers.Select(t => t.Name), selection,
                 flags.Resume || environment("TESTWALK_RESUME") == "1" || environment(Batching.RoomFile.RestartVariable) is { Length: > 0 }, environment, stderr, ct)
             : null;
-        options = options with { Kept = kept };
+        options = options with { Kept = kept, Status = status };
         var result = await new TestRunner(time, stderr, pressure).RunAsync(
             new TestRunRequest(plan, tiers, selection, workingDirectory, ledgers, reports, held, services, BrowsersPath: BrowserStore.StoreUnder(home))
             {
@@ -247,6 +252,7 @@ public static class TestCommand
                 Environment = environment,
                 Checks = checks,
             }, ct);
+        status?.Ended(result, stopped: false);     // the runner told it already, unless it never began
         await stdout.WriteLineAsync(CheckCli.Render(Noun, result));
         return CheckExitCodes.For(result);
     }

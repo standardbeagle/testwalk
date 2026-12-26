@@ -1,0 +1,31 @@
+// What the terminal shows of a run (ProgramStatus). A timer writes the state; the command's end can come before its first
+// tick, and a tick that had already begun can come after the end.
+//   statewalk check program-status.kdl
+// ProgramStatusModelTests lets a tick write after the end, and the check must then fail.
+// The driver (ProgramStatusDriver/) drives the real ProgramStatus.
+model "program-status"
+actor "command" role="system"
+
+machine "Status" {
+    state "Quiet" initial=#true description="nothing was written yet"
+    state "Working"
+    state "Result" terminal=#true
+    state "Silent" terminal=#true description="over before the first tick: nothing is ever written"
+    state "BackToWork" description="'working' was written after the end, and the result is gone"
+    instance "status"
+
+    action "tick" {
+        move from="Quiet" to="Working"
+        move from="Working" to="Working"
+        move from="Result" to="Result"
+        move from="Silent" to="Silent"
+        roles "system"
+    }
+    action "finish" {
+        move from="Quiet" to="Silent"
+        move from="Working" to="Result"
+        roles "system"
+    }
+}
+
+invariant "the-end-is-the-end" "count(Status, BackToWork) == 0"

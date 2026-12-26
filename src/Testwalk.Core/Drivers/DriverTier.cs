@@ -75,6 +75,10 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
     /// <summary>Where each test that passes is noted, and what the tier goes on from; null keeps nothing.</summary>
     public KeptResults? Kept { get; init; }
 
+    /// <summary>Told how many of the tier's tests have finished, and of how many: those kept from a run that was cut short are in both, and a test that runs again counts once.</summary>
+    public Action<int, int>? Progress { get; init; }
+
+    private readonly HashSet<string> _finished = new(StringComparer.Ordinal);
     private long _started;
     private TimeSpan _keptWall;
     private TimeSpan _waited;
@@ -138,6 +142,7 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
                     order = [.. order.Where(o => !kept.ContainsKey(o.Test.Id))];
                     await _lines.WriteLineAsync($"{tier.Name}  {kept.Count} tests passed in a run that was cut short and are not run again; {order.Length} to go");
                 }
+                lock (_gate) Finished(kept.Keys, byId);
                 batches = BatchPlan.Cut(order, BatchTarget(tier, options));
                 await _lines.WriteLineAsync($"{tier.Name}  driver {hello.Driver} {hello.Version}: {listed.Length} tests listed, {order.Length} to run"
                     + (options.Schedule ? "  " + string.Join(", ", order.GroupBy(o => o.Bucket).Select(g => $"{g.Key.ToString().ToLowerInvariant()} {g.Count()}")) : ""));
@@ -277,7 +282,11 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
                         }
                         var missing = byId[id];
                         var e = new DriverEvent(id, DriverOutcome.Fail, null, $"driver {hello.Driver} never reported this test", null, []);
-                        lock (_gate) results[id] = new Result(missing, e);
+                        lock (_gate)
+                        {
+                            results[id] = new Result(missing, e);
+                            Finished([id], byId);
+                        }
                         await notifier.PublishAsync(Event("fail", missing, e), ct);
                         final.Add(id);
                     }
@@ -387,6 +396,13 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
     /// <summary>How one piece of work ended: the tests it reported, those that failed, the one a retry labelled a flake, the driver's note, its void, and whether it was stopped for its room.</summary>
     private sealed record BatchEnd(HashSet<string> Reported, List<string> Failed, string? Flaked, string? Output, string? Void, bool Yielded = false);
 
+    // Under _gate. A test that may be reported again has finished when its piece has; a driver may also report one nobody asked for.
+    private void Finished(IEnumerable<string> tests, Dictionary<string, DriverTest> byId)
+    {
+        _finished.UnionWith(tests.Where(byId.ContainsKey));
+        Progress?.Invoke(_finished.Count, byId.Count);
+    }
+
     // Runs one piece of work in its slot: each event recorded and told as it comes. A driver may report one id more than once
     // (a test built for two frameworks): any failure wins, a retry is judged when its piece ends, and until then a pass of an
     // id that may come again proves nothing. `yield` stops it where it is: what is proved by then stands.
@@ -420,6 +436,7 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
                 if (again) open.Add(e.Test);
                 else open.Remove(e.Test);
                 results[e.Test] = new Result(test, e);
+                if (!again) Finished([e.Test], byId);
                 if (e.Outcome == DriverOutcome.Fail && wanted.Contains(e.Test)) failed.Add(e.Test);
             }
             if (Kept is not null && !again && wanted.Contains(e.Test))
@@ -447,6 +464,7 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
         {
             if (!came) reported.ExceptWith(open);
             whole = came ? [.. open.Select(i => worst[i])] : [];
+            if (came) Finished(open, byId);
             if (item.Kind == WorkKind.Retry && came)
             {
                 foreach (var e in worst.Values.Where(e => wanted.Contains(e.Test)))

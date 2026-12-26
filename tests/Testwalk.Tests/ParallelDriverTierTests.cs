@@ -61,6 +61,7 @@ public sealed class ParallelDriverTierTests
                     ev = {"id": rid, "op": "event", "test": i, "outcome": out, "seconds": t.get("seconds", 0.01)}
                     if out == "fail": ev["message"] = i + " broke"
                     send(ev)
+                    if "also" in t: send({"id": rid, "op": "event", "test": t["also"], "outcome": "pass", "seconds": 0.01})
                 done = {"id": rid, "op": "done", "exitCode": 0}
                 if void: done["void"] = void
                 send(done)
@@ -115,6 +116,22 @@ public sealed class ParallelDriverTierTests
         Assert.True(output.Exit == 0, output.ToString());
         Assert.True(File.Exists(admitted), output.ToString());
         Assert.Contains("load 1.00 (stall 0%)", output.Stderr);
+    }
+
+    [Fact]
+    public async Task The_terminal_counts_a_test_once_however_often_it_runs()
+    {
+        // b passes when it runs again; c's driver dies between its two reports, so c has not
+        // finished until it ran again; and with a the driver reports a test nobody asked for.
+        using var ground = Ground("""{"tests":[{"id":"a","outcome":"pass","also":"x"},{"id":"b","outcome":"flaky"},{"id":"c","repeats":true,"says":[["pass","dies"],["pass","pass"]]},{"id":"d","outcome":"pass"}]}""");
+        var told = new ToldStatus();
+        ground.Terminal = told;
+
+        var output = await ground.Run("--slots", "1", "--no-schedule");
+
+        Assert.True(output.Exit == 0, output.ToString());
+        Assert.Contains("VOID", output.Stderr);
+        Assert.Equal(["0/4", "1/4", "2/4", "3/4", "4/4"], told.Counts("unit"));
     }
 
     [Fact]
