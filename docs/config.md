@@ -999,6 +999,23 @@ and with no product failure the tier is `unreadable`, naming them.
 `tman.run` label. `--select` matches the tests' ids. A models tier takes no `run`, `select`, `driver` or
 `reports` other than `junit`; statewalk must be on PATH.
 
+`--expect-violation` on a `check` or `tlc` node marks a model that must break: a copy with its protection taken out, kept
+to show that the model can see the defect.
+
+```kdl
+tier "races" {
+  statewalk "check" "models/order.kdl"
+  statewalk "check" "models/unprotected/*.kdl" "--expect-violation"
+  statewalk "tlc" "models/unprotected/order.kdl" "--expect-violation" "no-lost-cancel"
+}
+```
+
+The node passes while statewalk reports a broken invariant, and fails once the model holds, naming the model. The word
+after the flag, if there is one, names the invariant that must break, as the model spells it. Breaking only another
+one then fails the node. TLC stops at the first violation it finds, so in a model that breaks several, a `tlc`
+node may report another than the one named; `check` reports them all. A deadlock or a truncated exploration is never the
+expected violation. A model that does not load still fails the node, and a fault is still `unreadable`.
+
 Race models (each thread or process a machine, each atomic step an action) are driven through the real code with
 pause points: see [Finding races with pause points](races.md).
 

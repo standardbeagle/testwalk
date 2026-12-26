@@ -5,6 +5,9 @@
 - **`testwalk kills <folder>`: which test catches which fault.** It reads the reports of runs made with and without
   faults (and what `statewalk explain --json` said of their traces), ranks the tests by the faults only they catch and
   then by faults added per second, and measures the ranking by leaving out one fault at a time. It runs and deletes nothing.
+- **`--expect-violation` on `statewalk "check"` and `statewalk "tlc"` nodes**: the node passes while the model breaks an
+  invariant and fails once it holds, so a model with its protection taken out runs beside the protected one. A word
+  after the flag names the invariant that must break. A deadlock or a truncated exploration does not count (#11, #21).
 - **A driver tier runs in batches sized by time, not one per bucket.** The failure-first order is cut into batches of
   about `batch-target` (default 20 s; `--batch-target` on the command line) from the history's seconds per test; a
   bucket boundary still ends a batch, and a test with no history counts as long. A driver may list a `group` per test

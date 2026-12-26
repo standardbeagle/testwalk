@@ -94,21 +94,23 @@ invariant no-lost-kill broken: start → killHeld → read s1 → runnerWrites �
 ```
 
 Run both variants in the models tier. The protected one must pass, and the unprotected one must keep failing, which
-`tlc --expect-violation` (for TLA+) and a check that expects a violation express:
+`--expect-violation` says, with the invariant that must break after it (a `tlc` node for a TLA+ module takes the flag
+alone):
 
 ```kdl
 tier "races" {
   named-only
   statewalk "check" "models/race-outcome.kdl"
   statewalk "tlc" "models/race-outcome.kdl"
-  tlc "models/unprotected/RaceOutcome.tla" "--expect-violation"
+  statewalk "check" "models/unprotected/race-outcome.kdl" "--expect-violation" "no-lost-kill"
   statewalk "gen" "models/race-outcome.kdl" "--out" ".statewalk/race-outcome"
   build "dotnet" "build" "tests/Statewalk/Driver" "-p:StatewalkSeams=true"
   statewalk "run" "models/race-outcome.kdl" ".statewalk/race-outcome" "--driver" "dotnet run --no-build --project tests/Statewalk/Driver"
 }
 ```
 
-When the unprotected variant stops failing, the model has drifted from the bug and no longer guards against it.
+When the unprotected variant stops breaking its invariant, the node fails: the model has drifted from the bug and no
+longer guards against it.
 
 ## 3. Drive each interleaving through the real code
 
