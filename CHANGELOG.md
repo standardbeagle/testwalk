@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 (2026-12-26)
 
 - **`testwalk kills <folder>`: which test catches which fault.** It reads the reports of runs made with and without
   faults (and what `statewalk explain --json` said of their traces), ranks the tests by the faults only they catch and
