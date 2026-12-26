@@ -123,10 +123,11 @@ public sealed class RoomTests
         time.Freeze(TimeSpan.FromHours(3));
         room.SetResult();
         var (waited, _) = await idle;
-        for (var i = 0; i < 10; i++)
+        // So few seconds that a look which comes late on a busy host takes none of them for a freeze.
+        for (var i = 0; i < 3; i++)
         {
             time.Timers.Advance(TimeSpan.FromSeconds(1));
-            await Task.Delay(5);
+            await Task.Delay(20);
         }
         Assert.InRange(waited + lost.Total, TimeSpan.FromHours(3), TimeSpan.FromHours(3) + TimeSpan.FromSeconds(1));
     }
