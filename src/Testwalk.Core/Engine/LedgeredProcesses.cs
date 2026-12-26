@@ -38,6 +38,9 @@ public sealed class LedgeredProcesses(RunLedger ledger, string setsid, string wo
     /// <summary>How long a killed process may take to be gone (one that waits for a disk, say) before the cancel is thrown all the same.</summary>
     private static readonly TimeSpan EndWait = TimeSpan.FromSeconds(2);
 
+    /// <summary>For a test: runs once a cancel has killed the command's tree and before anything is told of the cancel.</summary>
+    internal Action? Killed { get; init; }
+
     /// <summary>
     /// Runs <paramref name="argv"/> in the repository with this process's environment, less every
     /// <c>TESTWALK_TEST_*</c> variable it inherited, plus colour off (<see cref="PlainOutput"/>), then <paramref name="variables"/>, output bounded, and returns what it printed once it and every
@@ -64,6 +67,7 @@ public sealed class LedgeredProcesses(RunLedger ledger, string setsid, string wo
             try
             {
                 if (recorded is not null) below = LedgerTeardown.KillTree(recorded);
+                Killed?.Invoke();
             }
             finally
             {
