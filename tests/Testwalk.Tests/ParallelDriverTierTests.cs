@@ -118,6 +118,21 @@ public sealed class ParallelDriverTierTests
     }
 
     [Fact]
+    public async Task The_terminal_counts_a_test_once_however_often_it_runs()
+    {
+        // b passes when it runs again; c's driver dies between its two reports, and d's before it reports: both go back to the queue.
+        using var ground = Ground("""{"tests":[{"id":"a","outcome":"pass"},{"id":"b","outcome":"flaky"},{"id":"c","repeats":true,"says":[["pass","dies"],["pass","pass"]]},{"id":"d","outcome":"crash-once"}]}""");
+        var told = new ToldStatus();
+        ground.Terminal = told;
+
+        var output = await ground.Run("--slots", "1", "--no-schedule");
+
+        Assert.True(output.Exit == 0, output.ToString());
+        Assert.Contains("VOID", output.Stderr);
+        Assert.Equal(["0/4", "1/4", "2/4", "3/4", "2/4", "3/4", "4/4"], told.Counts("unit"));
+    }
+
+    [Fact]
     public async Task A_flake_retry_runs_in_another_process_and_the_test_is_labelled_a_flake()
     {
         using var ground = Ground(Tests("pass", "flaky"));

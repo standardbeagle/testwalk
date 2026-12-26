@@ -112,6 +112,12 @@ public sealed class ModelsTier(TestTier tier, Notifier notifier, TextWriter line
 {
     public const string ReportFile = "testwalk-models.xml";
 
+    /// <summary>Told how many of the tier's nodes have ended, and of how many; one that is stopped for its room and runs again counts once.</summary>
+    public Action<int, int>? Progress { get; init; }
+
+    private readonly Lock _told = new();
+    private int _ended, _nodes;
+
     private sealed record Case(string Id, char Outcome, double? Seconds, string? Message, string? Output, ImmutableArray<string> Repro);
 
     /// <summary>One model's nodes (its gen, check, tlc and run, in the file's order): one batch, run in one slot.</summary>
@@ -166,6 +172,8 @@ public sealed class ModelsTier(TestTier tier, Notifier notifier, TextWriter line
         // A model's nodes stay together and in order (a run reads what its gen wrote); the models run side by side.
         var groups = tier.Models.Where(picked.Contains).GroupBy(m => m.Model, StringComparer.Ordinal)
             .Select((g, i) => new Group(i, g.Key, [.. g])).ToList();
+        _nodes = groups.Sum(g => g.Checks.Length);
+        Progress?.Invoke(0, _nodes);
         var configured = slots ?? tier.Slots;
         // Models that share a service (one served app, one database) would drive it at once, and a driver's reset in one
         // would land in another's scenario: they run in turn unless the tier says they are independent (`slots N`).
@@ -413,6 +421,8 @@ public sealed class ModelsTier(TestTier tier, Notifier notifier, TextWriter line
                     File.Move(staged, published, overwrite: true);
                     result.Lines.AppendLine($"{tier.Name}  coverage: {coverage}");
                 }
+                // Told in order, or a smaller count could be the last one said.
+                lock (_told) Progress?.Invoke(++_ended, _nodes);
             }
             return true;
         }
