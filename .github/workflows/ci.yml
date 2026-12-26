@@ -1,27 +1,9 @@
 name: ci
 
+# What every push to a pull request runs, a few minutes: the build (warnings are errors) and the tests that start no
+# service, sample or model. The rest of the suite runs once, at the merge (merge.yml).
 on:
-  push:
-    branches: [main]
-    # every change but .github/ and docs; this workflow's own file still runs it (workflow lint gates the rest)
-    paths:
-      - "**"
-      - "!.github/**"
-      - "!docs/**"
-      - "!**/*.md"
-      - ".github/scripts/**"
-      - ".github/actions/**"
-      - ".github/workflows/ci.yml"
   pull_request:
-    # every change but .github/ and docs; this workflow's own file still runs it (workflow lint gates the rest)
-    paths:
-      - "**"
-      - "!.github/**"
-      - "!docs/**"
-      - "!**/*.md"
-      - ".github/scripts/**"
-      - ".github/actions/**"
-      - ".github/workflows/ci.yml"
   workflow_dispatch:
 
 permissions:
@@ -29,75 +11,20 @@ permissions:
 
 concurrency:
   group: ci-${{ github.ref }}
-  # A newer push to a pull request replaces its older run; every commit on main is checked to the end.
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: true
 
 jobs:
-  test:
-    # A fork's pull request runs on a GitHub-hosted runner; everything else on the project's self-hosted
-    # runners. See "CI runners" in CONTRIBUTING.md: the runners' job-started hook is what keeps a fork off
-    # them, since a pull request can edit this file.
-    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && 'ubuntu-latest' || fromJSON('["self-hosted", "Linux", "X64"]') }}
-    timeout-minutes: 40
+  quick:
+    name: build + fast tests
+    # GitHub's machine: it needs none of the self-hosted runners' services, so it doesn't wait for one.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
-      - uses: actions/setup-go@v5
-        with:
-          go-version: '1.24'
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-      - name: host tools
-        # The models tier's tests need statewalk on PATH, at the pin in .github/scripts/pin-statewalk.sh.
-        run: |
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-          echo "$HOME/.dotnet/tools" >> "$GITHUB_PATH"
-          # cargo (the cargo driver) is rustup's, in ~/.cargo/bin.
-          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
-          export PATH="$HOME/.local/bin:$HOME/.dotnet/tools:$PATH"
-          .github/scripts/pin-statewalk.sh
       - name: build
         run: dotnet build Testwalk.slnx -c Release
-      - name: host test services
-        # The runner's integration tests run on the host's shared Postgres 18 and Keycloak 26, as on a dev host.
-        run: dotnet run --project src/Testwalk -c Release --no-build -- services up
       - name: test
-        run: dotnet test Testwalk.slnx -c Release --no-build --logger "console;verbosity=normal"
-
-  kits:
-    # Every starter kit under templates/ runs whole through the testwalk this change builds.
-    # kw is installed only on build3's runners; every other kit runs on whichever org runner is free.
-    runs-on: ${{ matrix.kit == 'kw' && fromJSON('["self-hosted", "Linux", "X64", "buildhost3"]') || fromJSON('["self-hosted", "Linux", "X64"]') }}
-    timeout-minutes: 40
-    strategy:
-      fail-fast: false
-      matrix:
-        kit: [go, cpp, dotnet-react, kw]
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: '10.0.x'
-      - uses: actions/setup-go@v5
-        with:
-          go-version: '1.24'
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-      - name: host tools
-        # statewalk, tman and kw live in the runner user's ~/.local/bin, ~/.dotnet/tools and ~/.cargo/bin; statewalk at
-        # the pin in .github/scripts/pin-statewalk.sh.
-        run: |
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-          echo "$HOME/.dotnet/tools" >> "$GITHUB_PATH"
-          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
-          export PATH="$HOME/.local/bin:$HOME/.dotnet/tools:$PATH"
-          .github/scripts/pin-statewalk.sh
-      - name: build testwalk
-        run: dotnet build src/Testwalk -c Release
-      - name: run the kit
-        working-directory: templates/${{ matrix.kit }}
-        run: dotnet ../../src/Testwalk/bin/Release/net10.0/testwalk.dll --no-history
+        run: dotnet test tests/Testwalk.Tests -c Release --no-build --filter "Tier!=Integration&Tier!=Smoke" --logger "console;verbosity=normal"
