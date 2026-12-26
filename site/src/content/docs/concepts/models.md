@@ -11,7 +11,8 @@ those orders can be generated from it and run.
 The **models tier** checks a model of those lifecycles, then drives the real app through each transition and
 each pair of transitions the model allows, each reached by the shortest route from the start, and through refusal
 probes that try actions the model forbids. After each step it asks the app what
-state it is in and compares. A mismatch fails with the shortest path that reproduces it.
+state it is in and compares. A mismatch fails the scenario, and statewalk can replay the
+model's shortest path to see whether it recurs.
 
 ```kdl
 tier "models" {
