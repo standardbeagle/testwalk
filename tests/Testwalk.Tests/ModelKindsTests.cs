@@ -174,6 +174,40 @@ public sealed class TlcOutputTests
         Assert.Contains("-noGenerateSpecTE", argv);
         Assert.Equal(["-config", "Proto_bug.cfg", "-deadlock", "Proto.tla"], argv[^4..].ToArray());
     }
+
+    [Theory]
+    [InlineData(null, "1024m", "-Xmx512m")]
+    [InlineData("3g", "3072m", "-Xmx1536m")]
+    public void The_containers_memory_is_limited_and_Javas_heap_is_half_of_it(string? size, string limit, string heap)
+    {
+        var check = new ModelCheck("tlc", size is null ? ["Proto.tla"] : ["Proto.tla", "--memory", size], 3) { Tool = ModelCheck.Tlc };
+        var argv = TlcContainer.Plan(check, "/repo", "/jar").DockerArgv("run-7");
+
+        Assert.Equal((limit, limit), (argv[argv.IndexOf("--memory") + 1], argv[argv.IndexOf("--memory-swap") + 1]));
+        Assert.Equal(heap, argv[argv.IndexOf("java") + 1]);
+        Assert.Equal("Proto.tla", argv[^1]);
+        Assert.DoesNotContain(size ?? "-", argv);
+    }
+
+    [Theory]
+    [InlineData("1536m", 1536)]
+    [InlineData("2G", 2048)]
+    [InlineData("255m", null)]
+    [InlineData("2", null)]
+    [InlineData("-2g", null)]
+    [InlineData("4000000g", null)]
+    [InlineData("", null)]
+    public void A_size_is_a_number_of_megabytes_or_gigabytes(string text, int? mb) => Assert.Equal(mb, TlcContainer.ReadMemory(text));
+
+    [Theory]
+    [InlineData("TLC2 Version 2.19\nError: Java ran out of memory.  Running Java with a larger memory allocation pool\n", 1)]
+    [InlineData("TLC2 Version 2.19\nProgress(9): 1,000 states generated\n", 137)]
+    public void A_run_that_was_short_of_memory_is_a_fault_and_never_the_specs(string output, int exit)
+    {
+        var verdict = TlcOutput.Read(output, exit);
+        Assert.Contains("--memory", verdict.Fault);
+        Assert.Null(verdict.Refused);
+    }
 }
 
 [Trait("Tier", "Unit")]

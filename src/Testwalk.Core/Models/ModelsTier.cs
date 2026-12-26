@@ -53,7 +53,7 @@ public sealed record ModelCheck(string Command, ImmutableArray<string> Args, int
         Args.IndexOf(ExpectViolation) is var at and >= 0 ? Args.RemoveRange(at, NamesInvariant(Args, at) ? 2 : 1) : Args;
 
     /// <summary>The options of <c>statewalk check</c> and <c>statewalk tlc</c>.</summary>
-    private static readonly ImmutableArray<string> StatewalkOptions = ["--out", "--image", "--json"];
+    private static readonly ImmutableArray<string> StatewalkOptions = ["--out", "--image", "--memory", "--json"];
 
     // Not "starts with --": a quoted invariant name may.
     private static bool NamesInvariant(ImmutableArray<string> args, int at) =>

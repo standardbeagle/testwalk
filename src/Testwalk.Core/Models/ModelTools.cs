@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -12,11 +13,27 @@ namespace Testwalk.Models;
 /// jar is statewalk's cached <c>tla2tools</c>, fetched once when no run has fetched it yet.
 /// </summary>
 public sealed record TlcContainer(string SpecDirectory, string Module, string Config, string Image, string Workers,
-    ImmutableArray<string> TlcOptions, string Jar)
+    ImmutableArray<string> TlcOptions, string Jar, int MemoryMb = TlcContainer.DefaultMemoryMb)
 {
     public const string DefaultImage = "eclipse-temurin:21-jre";
     public const string ToolsVersion = "1.8.0";
     public static string ToolsUrl => $"https://github.com/tlaplus/tlaplus/releases/download/v{ToolsVersion}/tla2tools.jar";
+
+    /// <summary>
+    /// What a TLC container may use, in MB: the heap gets half, so Java's own memory beside it has room. Without a limit
+    /// Java takes a quarter of the machine, whatever TLC needs. Measured on models of 137,000 and 239,000 states: 324 and
+    /// 804 MB with a heap of 512; what TLC cannot keep in memory it writes to its disk.
+    /// </summary>
+    public const int DefaultMemoryMb = 1024, LeastMemoryMb = 256;
+
+    /// <summary><c>1536m</c> or <c>2g</c> in MB; null when it is neither, or less than Java and TLC start with.</summary>
+    public static int? ReadMemory(string text)
+    {
+        var unit = text.Length > 0 ? char.ToLowerInvariant(text[^1]) : ' ';
+        if (unit is not ('m' or 'g') || !int.TryParse(text[..^1], NumberStyles.None, CultureInfo.InvariantCulture, out var n)) return null;
+        var mb = unit == 'g' ? n * 1024L : n;
+        return mb is >= LeastMemoryMb and <= int.MaxValue ? (int)mb : null;
+    }
 
     /// <summary>The line the shell prints with the container's exit, which is TLC's own.</summary>
     public const string ExitMark = "@@testwalk-tlc-exit ";
@@ -39,7 +56,7 @@ public sealed record TlcContainer(string SpecDirectory, string Module, string Co
     }
 
     /// <summary>The node's own words that testwalk reads; every other word after the module goes to TLC.</summary>
-    public static readonly ImmutableArray<string> Options = ["--config", "--image", "--workers"];
+    public static readonly ImmutableArray<string> Options = ["--config", "--image", "--workers", "--memory"];
 
     /// <summary>Where the jar is kept: statewalk's cache, which both tools share.</summary>
     public static string JarPath(string home) => Path.Combine(home, ".cache", "statewalk", $"tla2tools-{ToolsVersion}.jar");
@@ -59,6 +76,7 @@ public sealed record TlcContainer(string SpecDirectory, string Module, string Co
     {
         var spec = Path.GetFullPath(check.Model, repo);
         string? config = null, image = null, workers = null;
+        var memory = DefaultMemoryMb;
         var rest = ImmutableArray.CreateBuilder<string>();
         for (var i = 1; i < check.Args.Length; i++)
         {
@@ -67,6 +85,7 @@ public sealed record TlcContainer(string SpecDirectory, string Module, string Co
                 case "--config": config = check.Args[++i]; break;
                 case "--image": image = check.Args[++i]; break;
                 case "--workers": workers = check.Args[++i]; break;
+                case "--memory": memory = ReadMemory(check.Args[++i]) ?? throw new ArgumentException(MemoryRule(check.Args[i])); break;
                 case ModelCheck.ExpectViolation: break;
                 default: rest.Add(check.Args[i]); break;
             }
@@ -75,8 +94,10 @@ public sealed record TlcContainer(string SpecDirectory, string Module, string Co
         var directory = Path.GetDirectoryName(spec)!;
         // A config named on the node is relative to the repository, like the module; it must sit beside the module.
         var cfg = config is null ? module + ".cfg" : Path.GetRelativePath(directory, Path.GetFullPath(config, repo));
-        return new TlcContainer(directory, module, cfg, image ?? DefaultImage, workers ?? "1", rest.ToImmutable(), jar);
+        return new TlcContainer(directory, module, cfg, image ?? DefaultImage, workers ?? "1", rest.ToImmutable(), jar, memory);
     }
+
+    public static string MemoryRule(string text) => $"tlc --memory takes a size like 1536m or 2g, at least {LeastMemoryMb}m, not '{text}'";
 
     /// <summary>The caller as <c>uid:gid</c>, on Linux; null elsewhere.</summary>
     public static string? CallerUser() => OperatingSystem.IsLinux() ? $"{geteuid()}:{getegid()}" : null;
@@ -96,8 +117,9 @@ public sealed record TlcContainer(string SpecDirectory, string Module, string Co
         // As the caller, never root: nothing the container writes is the caller's to be unable to remove.
         if (CallerUser() is { } user) argv.AddRange("--user", user, "-e", "HOME=/tmp");
         argv.AddRange("--rm", "--network", "none", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
+            "--memory", $"{MemoryMb}m", "--memory-swap", $"{MemoryMb}m",
             "-v", $"{SpecDirectory}:/spec:ro", "-v", $"{Jar}:/opt/tla2tools.jar:ro", "-w", "/spec",
-            Image, "java", "-XX:+UseParallelGC", "-cp", "/opt/tla2tools.jar", "tlc2.TLC",
+            Image, "java", $"-Xmx{MemoryMb / 2}m", "-XX:+UseParallelGC", "-cp", "/opt/tla2tools.jar", "tlc2.TLC",
             "-workers", Workers, "-metadir", "/tmp/tlc", "-noGenerateSpecTE", "-config", Config);
         argv.AddRange(TlcOptions);
         argv.Add(Module + ".tla");
@@ -166,6 +188,9 @@ public static partial class TlcOutput
         // docker could not run the container (125), or the command in it (126, 127); or TLC never started.
         if (exitCode is 125 or 126 or 127 || !output.Contains("TLC2 Version", StringComparison.Ordinal))
             return new([], null, Excerpt(output), summary);
+        // The heap was full, or the container was killed at its limit: neither says anything about the spec.
+        if (exitCode == 137 || OutOfMemory().IsMatch(output))
+            return new([], null, $"TLC ran out of memory: give the node more with --memory (default {TlcContainer.DefaultMemoryMb}m)", summary);
         if (Refusal().Match(output) is { Success: true } r) return new([], r.Value.Trim(), null, summary);
         if (lines.FirstOrDefault(l => l.StartsWith("Error:", StringComparison.Ordinal)) is { } error) return new([], error, null, summary);
         return new([], null, $"TLC exited {exitCode} without a verdict: {Excerpt(output)}", summary);
@@ -177,6 +202,9 @@ public static partial class TlcOutput
     // and several in the plural ("Temporal properties were violated.").
     [GeneratedRegex(@"^Error: (?<what>(?:Invariant|Action property|Assumption) .*|Deadlock reached.*|Temporal propert(?:y \S+ was|ies were) violated.*)$")]
     private static partial Regex Finding();
+
+    [GeneratedRegex("ran out of memory|OutOfMemoryError", RegexOptions.IgnoreCase)]
+    private static partial Regex OutOfMemory();
 
     [GeneratedRegex(@"^State (?<n>\d+): (?<action>.*)$")]
     private static partial Regex StateHeader();

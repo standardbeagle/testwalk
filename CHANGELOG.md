@@ -7,6 +7,9 @@
   ([docs/scheduling.md](docs/scheduling.md#status-in-the-terminal)).
 - `OSC7577_TOKEN`, a secret of the terminal, is no longer passed on to builds, tests and drivers.
 
+- **A `tlc` node limits TLC's memory: 1024 MB by default, half of it Java's heap; `"--memory" "2g"` gives it more.** Java took up to a
+  quarter of the machine before, so models running side by side could fill it. A run that needs more is `unreadable` and says so.
+
 ## 0.3.0 (2026-12-26)
 
 - **`testwalk kills <folder>`: which test catches which fault.** It reads the reports of runs made with and without
