@@ -60,6 +60,10 @@
 - **`testwalk init models go --seams` writes Go pause points** into the project's `internal/seams`: the guarded
   `seams.At` call, `Arm`, `Settle` and `Release` for a driver built with `-tags statewalk`, and a test that builds the
   module's programs and fails when a normal build holds a point's name or a symbol of the package. (#20)
+- **What a driver leaves running no longer holds up the run or the next batch.** A process that a test left behind in a
+  session of its own and that holds the driver's stderr is waited for 5 s at most, then ended with the run; before, the
+  run waited for as long as it lived. What a crashed driver left in its process group is killed before the next batch
+  starts, not at the run's end.
 
 ## 0.2.7 (2026-12-22)
 

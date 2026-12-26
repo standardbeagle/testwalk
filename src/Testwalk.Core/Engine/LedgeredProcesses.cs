@@ -352,8 +352,7 @@ public sealed class DriverProcess : IAsyncDisposable
             await _process.WaitForExitAsync(CancellationToken.None);
         }
         Kill();
-        await _stderr;
-        lock (_stderrFile) _stderrFile.Dispose();
+        await StderrEndedAsync();
         _scan(Stderr());
         return _process.ExitCode;
     }
@@ -365,11 +364,37 @@ public sealed class DriverProcess : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-        if (!_process.HasExited) KillTree();
+        // One that ended by itself, a crash among them, may have left its tool running in its group.
+        if (_process.HasExited) Kill();
+        else KillTree();
         try { await _process.WaitForExitAsync(CancellationToken.None); } catch (InvalidOperationException) { }
-        try { await _stderr; } catch (IOException) { }
-        lock (_stderrFile) _stderrFile.Dispose();
+        try { await StderrEndedAsync(); } catch (IOException) { }
         _process.Dispose();
+    }
+
+    private static readonly TimeSpan StderrWait = TimeSpan.FromSeconds(5);
+
+    // The driver and its group are gone, so its stderr ends now, unless a process that left the group holds it open. That
+    // one is found by the run's mark at the teardown, which a wait for it here would never let come.
+    private async Task StderrEndedAsync()
+    {
+        lock (_stderrFile)
+        {
+            if (!_stderrFile.CanWrite) return;
+        }
+        try
+        {
+            await _stderr.WaitAsync(StderrWait);
+        }
+        catch (TimeoutException)
+        {
+            lock (_stderrFile) _stderrFile.Write("\ntestwalk: a process that left the driver's group still holds its stderr; it ends with the run\n"u8);
+            _ = _stderr.ContinueWith(static read => read.Exception, TaskContinuationOptions.OnlyOnFaulted);
+        }
+        finally
+        {
+            lock (_stderrFile) _stderrFile.Dispose();
+        }
     }
 
     private async Task DrainAsync(Stream stream)
