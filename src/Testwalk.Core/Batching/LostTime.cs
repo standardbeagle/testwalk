@@ -13,6 +13,9 @@ public sealed class LostTime : IDisposable
     private readonly CancellationTokenSource _done = new();
     private readonly TimeProvider _time;
     private readonly ICpuPressure? _pressure;
+    private readonly Lock _gate = new();
+    private long _last;
+    private TimeSpan? _stalled;
     private long _ticks;
     private long _stall;
     private int _disposed;
@@ -20,6 +23,7 @@ public sealed class LostTime : IDisposable
     public LostTime(TimeProvider time, ICpuPressure? pressure = null)
     {
         (_time, _pressure) = (time, pressure);
+        (_last, _stalled) = (time.GetTimestamp(), pressure?.SomeTotal());
         _ = WatchAsync(_done.Token);
     }
 
@@ -28,29 +32,53 @@ public sealed class LostTime : IDisposable
     /// <summary>The host's CPU stall in that time.</summary>
     public TimeSpan Stall => TimeSpan.FromTicks(Interlocked.Read(ref _stall));
 
+    /// <summary>
+    /// Waits for <paramref name="change"/> with nothing running, and says how long that was and how much the host stalled in it,
+    /// less what is counted as lost already. How <paramref name="change"/> ended is its owner's to see.
+    /// </summary>
+    public async Task<(TimeSpan Time, TimeSpan Stall)> IdleAsync(Task change)
+    {
+        LookNow();
+        var (since, lost, stalled, lostStall) = (_time.GetTimestamp(), Total, _pressure?.SomeTotal(), Stall);
+        await Task.WhenAny(change);
+        // A freeze that ended with the change is counted here, and not once more by the next look.
+        LookNow();
+        var time = _time.GetElapsedTime(since) - (Total - lost);
+        var stall = HostLoad.Stalled(stalled, _pressure?.SomeTotal()) - (Stall - lostStall);
+        return (time > TimeSpan.Zero ? time : TimeSpan.Zero, stall > TimeSpan.Zero ? stall : TimeSpan.Zero);
+    }
+
     private async Task WatchAsync(CancellationToken done)
     {
         try
         {
-            var (last, stalled) = (_time.GetTimestamp(), _pressure?.SomeTotal());
             while (true)
             {
                 await Task.Delay(Look, _time, done);
-                var now = _time.GetTimestamp();
-                var gap = _time.GetElapsedTime(last, now);
-                last = now;
-                // A busy host is late by a little; that is the tier's own time.
-                var stalledNow = _pressure?.SomeTotal();
-                if (gap > Look * 5)
-                {
-                    Interlocked.Add(ref _ticks, (gap - Look).Ticks);
-                    Interlocked.Add(ref _stall, HostLoad.Stalled(stalled, stalledNow).Ticks);
-                }
-                stalled = stalledNow;
+                LookNow();
             }
         }
         catch (OperationCanceledException)
         {
+        }
+    }
+
+    // Each stretch of the clock is looked at once, by whoever looks first.
+    private void LookNow()
+    {
+        lock (_gate)
+        {
+            var now = _time.GetTimestamp();
+            var gap = _time.GetElapsedTime(_last, now);
+            _last = now;
+            // A busy host is late by a little; that is the tier's own time.
+            var stalledNow = _pressure?.SomeTotal();
+            if (gap > Look * 5)
+            {
+                Interlocked.Add(ref _ticks, (gap - Look).Ticks);
+                Interlocked.Add(ref _stall, HostLoad.Stalled(_stalled, stalledNow).Ticks);
+            }
+            _stalled = stalledNow;
         }
     }
 

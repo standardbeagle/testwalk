@@ -5,6 +5,7 @@
   </Folder>
   <Folder Name="/models/">
     <Project Path="models/BatchesDriver/BatchesDriver.csproj" />
+    <Project Path="models/GiveWayDriver/GiveWayDriver.csproj" />
     <Project Path="models/KeptDriver/KeptDriver.csproj" />
   </Folder>
   <Folder Name="/tests/">

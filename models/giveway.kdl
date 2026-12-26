@@ -1,0 +1,123 @@
+// What becomes of one model's commands in a models tier when a scheduler takes the run's room and gives it back, as
+// src/Testwalk.Core/Models/ModelsTier.cs does it: two commands, run in order; the first can be stopped in the middle, the second
+// runs a container and comes to its end. Room taken: no further command begins. Taken at once: the first is stopped too, and runs
+// again whole. The next command begins by itself, when the one before has ended and there is room.
+//   statewalk check giveway.kdl
+// Each rule is needed: GiveWayModelTests takes one away at a time, and the check must then fail.
+// Which model's turn it is, in which slot, is batches.kdl.
+// The driver (GiveWayDriver/) drives the real ModelsTier, with a script for the tool.
+model "giveway"
+
+actor "runner" role="system"
+
+machine "Room" {
+    state "Enough" initial=#true terminal=#true observe="there is room"
+    state "Gone" terminal=#true observe="no room, from the next command on"
+    state "GoneNow" terminal=#true observe="no room, at once"
+    instance "room"
+
+    action "take" environment=#true {
+        move from="Enough" to="Gone"
+        requires "not (container is Ended)"
+        roles "system"
+    }
+    action "takeNow" environment=#true {
+        move from="Enough" to="GoneNow" {
+            effect machine="Plain" from="Runs" to="Stopped"
+        }
+        move from="Gone" to="GoneNow" {
+            effect machine="Plain" from="Runs" to="Stopped"
+        }
+        requires "not (container is Ended)"
+        roles "system"
+    }
+    // What was stopped, or had not begun, begins by itself.
+    action "give" environment=#true {
+        move from="Gone" to="Enough"
+        move from="GoneNow" to="Enough" {
+            effect machine="Plain" from="Stopped" to="Runs"
+        }
+        requires "not (plain is Ended)"
+        roles "system"
+    }
+    action "giveForTheNext" environment=#true {
+        move from="Gone" to="Enough" {
+            effect machine="Container" from="Waits" to="Runs"
+            effect machine="Box" from="Down" to="Up"
+        }
+        move from="GoneNow" to="Enough" {
+            effect machine="Container" from="Waits" to="Runs"
+            effect machine="Box" from="Down" to="Up"
+        }
+        requires "plain is Ended and not (container is Ended)"
+        roles "system"
+    }
+}
+
+machine "Plain" {
+    state "Runs" initial=#true observe="its process lives"
+    state "Stopped" observe="its process was killed in the middle; it is to run again"
+    state "Ended" terminal=#true observe="came to its end, and is not run again"
+    instance "plain"
+
+    action "end" {
+        move from="Runs" to="Ended" {
+            effect machine="OwnEnd" from="No" to="Yes"
+            effect machine="Container" from="Waits" to="Runs"
+            effect machine="Box" from="Down" to="Up"
+        }
+        requires "room is Enough"
+        roles "system"
+    }
+    action "endWithoutRoom" {
+        move from="Runs" to="Ended" {
+            effect machine="OwnEnd" from="No" to="Yes"
+        }
+        requires "not (room is Enough)"
+        roles "system"
+    }
+}
+
+machine "OwnEnd" {
+    state "No" initial=#true observe="the first command has not ended by itself"
+    state "Yes" terminal=#true observe="it has"
+    instance "ownEnd"
+}
+
+machine "Container" {
+    state "Waits" initial=#true observe="the command that runs a container has not begun"
+    state "Runs" observe="its process lives"
+    state "Ended" terminal=#true observe="came to its end"
+    instance "container"
+
+    action "endContainer" {
+        move from="Runs" to="Ended" {
+            effect machine="Box" from="Up" to="Down"
+            effect machine="Report" from="None" to="Whole"
+        }
+        roles "system"
+    }
+}
+
+machine "Box" {
+    state "Down" initial=#true terminal=#true observe="no container"
+    state "Up" observe="a container that only its command's own end takes down"
+    instance "box"
+}
+
+machine "Report" {
+    state "None" initial=#true observe="the tier goes on"
+    state "Whole" terminal=#true observe="the tier has ended: each command passed, once"
+    instance "report"
+}
+
+// Room taken at once holds no command but one that runs a container.
+invariant "no-room-holds-no-plain-command" "room is GoneNow => not (plain is Runs)"
+// An exit that the kill gave a command is no answer: only a command that ended by itself has one.
+invariant "only-its-own-end-counts" "plain is Ended => ownEnd is Yes"
+// The commands run in order.
+invariant "in-order" "not (container is Waits) => plain is Ended"
+// No container is left without the command that waits for it.
+invariant "a-container-has-its-command" "box is Up => container is Runs"
+// The tier ends with every command's answer.
+invariant "ends-whole" "report is Whole => (plain is Ended and container is Ended)"

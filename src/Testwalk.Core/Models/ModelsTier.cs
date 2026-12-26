@@ -54,8 +54,11 @@ public sealed record ModelCheck(string Command, ImmutableArray<string> Args, int
 /// <summary>What a models tier's run produced: the output a judge reads, and the results to remember.</summary>
 public sealed record ModelsTierRun(ProcessOutput Output, ImmutableArray<TestObservation> Seen)
 {
-    /// <summary>How long it waited for tman to admit it: not the tier's own time.</summary>
+    /// <summary>How long it waited to be admitted, had no room to run in, or was frozen: not the tier's own time.</summary>
     public TimeSpan Waited { get; init; }
+
+    /// <summary>It had fewer slots than it could have used for a while, so its time says nothing about the change.</summary>
+    public bool Squeezed { get; init; }
 
     /// <summary>The host's CPU stall while it waited, which was not the tier's either.</summary>
     public TimeSpan WaitedStall { get; init; }
@@ -74,9 +77,14 @@ public sealed record ModelsTierRun(ProcessOutput Output, ImmutableArray<TestObse
 /// (<c>{batch.dir}</c>, <c>{batch}</c>, <c>TMPDIR</c>, <c>TESTWALK_BATCH</c>); the models run side by side, as many as the
 /// slots (<see cref="Batching.TmanCapacity"/>), except that a tier that needs a service runs them in turn unless it names
 /// <c>slots</c>.</para>
+/// <para>A scheduler that wants room back says so in the <see cref="Batching.RoomFile"/>: a model in a slot past the room stops
+/// before its next node, or where it is when asked at once, and goes on from there when there is room; the node that was
+/// stopped runs again whole. The queue is a driver tier's (<see cref="Batching.BatchQueue"/>,
+/// models/batches.kdl); what becomes of one model's commands is models/giveway.kdl.</para>
 /// </summary>
 public sealed class ModelsTier(TestTier tier, Notifier notifier, TextWriter lines, string run, int? slots = null,
-    Batching.ITman? tman = null, Func<string, string?>? runEnvironment = null, ICpuPressure? pressure = null)
+    Batching.ITman? tman = null, Func<string, string?>? runEnvironment = null, ICpuPressure? pressure = null,
+    Batching.RoomFile? roomFile = null)
 {
     public const string ReportFile = "testwalk-models.xml";
 
@@ -94,6 +102,32 @@ public sealed class ModelsTier(TestTier tier, Notifier notifier, TextWriter line
         public readonly List<string> Faults = [];
         public bool Failed;
         public ProcessOutput? StoppedByTman;
+
+        /// <summary>The node to run next: past the last when all have ended, else where a group that gave its room back goes on.</summary>
+        public int Next;
+        public Batching.BatchPlace? Place;
+    }
+
+    /// <summary>How a running group is asked for its room: before its next node, or where it is.</summary>
+    private sealed class GiveWay : IDisposable
+    {
+        private readonly CancellationTokenSource _between = new(), _now = new();
+
+        public CancellationToken Between => _between.Token;
+
+        public CancellationToken Now => _now.Token;
+
+        public async Task AskAsync(bool atOnce)
+        {
+            await _between.CancelAsync();
+            if (atOnce) await _now.CancelAsync();
+        }
+
+        public void Dispose()
+        {
+            _between.Dispose();
+            _now.Dispose();
+        }
     }
 
     // Shared by the groups: one fetch of TLC's jar, one write of the coverage directory's .gitignore.
@@ -112,7 +146,7 @@ public sealed class ModelsTier(TestTier tier, Notifier notifier, TextWriter line
         // Models that share a service (one served app, one database) would drive it at once, and a driver's reset in one
         // would land in another's scenario: they run in turn unless the tier says they are independent (`slots N`).
         var shared = configured is null && !tier.Needs.IsDefaultOrEmpty;
-        var (asked, stalled) = (TimeProvider.System.GetTimestamp(), pressure?.SomeTotal());
+        var (opening, stalled) = (TimeProvider.System.GetTimestamp(), pressure?.SomeTotal());
         await using var capacity = groups.Count > 1 && !shared
             ? await Batching.TmanCapacity.OpenAsync(configured, runEnvironment ?? environment, tman, Environment.ProcessorCount,
                 new Dictionary<string, string> { ["testwalk.run"] = run, ["testwalk.tier"] = tier.Name },
@@ -120,52 +154,105 @@ public sealed class ModelsTier(TestTier tier, Notifier notifier, TextWriter line
             : new Batching.FixedCapacity(new Batching.SlotPlan(1, shared
                 ? $"they share {string.Join(", ", tier.Needs.Select(n => n.ToString().ToLowerInvariant()))}; `slots N` runs them side by side"
                 : "one model"));
-        var waited = TimeProvider.System.GetElapsedTime(asked);
+        var waited = TimeProvider.System.GetElapsedTime(opening);
         var waitedStall = HostLoad.Stalled(stalled, pressure?.SomeTotal());
-        var slotCount = Math.Min(capacity.Plan.Slots, Math.Max(1, groups.Count));
-        if (groups.Count > 1) await lines.WriteLineAsync($"{tier.Name}  {groups.Count} models, {slotCount} slots ({capacity.Plan.Why})");
+        var allowed = Math.Min(capacity.Plan.Slots, Math.Max(1, groups.Count));
+        if (groups.Count > 1) await lines.WriteLineAsync($"{tier.Name}  {groups.Count} models, {allowed} slots ({capacity.Plan.Why})");
         var root = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(reports)) ?? reports, "batches");
-        var results = new GroupRun?[groups.Count];
-        var running = new Dictionary<Task<GroupRun>, Group>();
-        var next = 0;
+        using var lost = new Batching.LostTime(TimeProvider.System, pressure);
+        var room = roomFile ?? Batching.RoomFile.Find(runEnvironment ?? environment);
+        using var following = room.Follow();
+        if (following.Failed is { } unsaid) await lines.WriteLineAsync($"{tier.Name}  cannot say that it would give room back: {unsaid}");
+        room.Read();
+        var results = groups.Select(_ => new GroupRun()).ToArray();
+        var queue = new Batching.BatchQueue(groups.Select(Piece)) { Slots = room.Now.Fit(allowed, Batching.SlotCost.Model) };
+        var running = new Dictionary<Task, (Task<bool> Ended, Group Group, int Slot, GiveWay Way)>();
+        var squeezed = false;
         ProcessOutput? stopped = null;
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var asked = room.ChangedAsync(stop.Token);
+        if (queue.Slots < allowed) await SayRoomAsync();
         try
         {
-            while (next < groups.Count || running.Count > 0)
+            while (true)
             {
-                while (stopped is null && next < groups.Count && running.Count < slotCount)
+                if (queue.Slots < Math.Min(allowed, queue.QueuedCount + queue.RunningCount)) squeezed = true;
+                for (var slot = 0; slot < queue.Slots; slot++)
+                    if (queue.Take(slot) is { } item)
+                    {
+                        var (group, way) = (groups[item.Batch], new GiveWay());
+                        var task = RunGroupAsync(group, results[group.Index], way, processes, variables, reports, environment, root, repo, stop.Token);
+                        running[task] = (task, group, slot, way);
+                    }
+                if (queue.Finished) break;
+                if (running.Count == 0 && queue.Slots > 0) throw new InvalidOperationException($"{queue.QueuedCount} models are queued and no slot takes them");
+                if (running.Count == 0)
                 {
-                    var group = groups[next++];
-                    running[RunGroupAsync(group, processes, variables, reports, environment, root, repo, stop.Token)] = group;
+                    // No room at all: the time until there is some is not the tier's.
+                    var (idle, idleStall) = await lost.IdleAsync(asked);
+                    waited += idle;
+                    waitedStall += idleStall;
                 }
-                if (running.Count == 0) break;
-                var done = await Task.WhenAny(running.Keys);
-                var finished = running[done];
-                running.Remove(done);
-                var result = await done;
-                results[finished.Index] = result;
-                await lines.WriteAsync(result.Lines.ToString());
-                // tman stopped a node: no answer, and the exit goes to the judge, which reads it as tman's. What runs finishes.
-                stopped ??= result.StoppedByTman;
+                var first = await Task.WhenAny([.. running.Keys, asked]);
+                if (first == asked)
+                {
+                    await asked;
+                    asked = room.ChangedAsync(stop.Token);
+                    queue.Slots = room.Now.Fit(allowed, Batching.SlotCost.Model);
+                    await SayRoomAsync();
+                    // The last models, when they fit in the room, may stay in the slots they have: nothing else will be taken up.
+                    if (queue.QueuedCount > 0 || running.Count > queue.Slots)
+                        foreach (var r in running.Values.Where(r => r.Slot >= queue.Slots)) await r.Way.AskAsync(room.Now.AtOnce);
+                    continue;
+                }
+                var (ending, finished, at, gave) = running[first];
+                running.Remove(first);
+                var whole = await ending;
+                gave.Dispose();
+                var result = results[finished.Index];
+                if (whole)
+                {
+                    queue.Finish(at);
+                    await lines.WriteAsync(result.Lines.ToString());
+                    // tman stopped a node: no answer, and the exit goes to the judge, which reads it as tman's. What runs finishes.
+                    if (stopped is null && result.StoppedByTman is { } byTman)
+                    {
+                        stopped = byTman;
+                        queue.Stop();
+                    }
+                }
+                else
+                {
+                    queue.Yield(at, ImmutableHashSet<string>.Empty);
+                    await lines.WriteLineAsync($"{tier.Name}  YIELD {finished.Model} (slot {at + 1}): its room was asked for; "
+                        + $"{result.Next} of {finished.Checks.Length} commands had ended, the rest is queued again");
+                }
                 if (groups.Count > 1)
-                    slotCount = Math.Max(1, await capacity.AdjustAsync(groups.Count - next, running.Count, ct));
+                {
+                    allowed = Math.Clamp(await capacity.AdjustAsync(queue.QueuedCount, queue.RunningCount, ct), 1, groups.Count);
+                    queue.Slots = room.Now.Fit(allowed, Batching.SlotCost.Model);
+                }
             }
         }
         finally
         {
+            following.Dispose();
             // One group's fault ends the tier: none of the others outlives it, or starts its next node after the teardown.
+            await stop.CancelAsync();
             if (running.Count > 0)
             {
-                await stop.CancelAsync();
                 try { await Task.WhenAll(running.Keys); }
                 catch (Exception) { }
             }
+            // A model that gave its room back and was not taken up again still has its directory.
+            foreach (var left in results) left.Place?.Remove();
         }
-        var ran = results.OfType<GroupRun>().ToList();
+        waited += lost.Total;
+        waitedStall += lost.Stall;
+        var ran = results;
         var cases = ran.SelectMany(r => r.Cases).ToList();
         ImmutableArray<TestObservation> seen = [.. cases.Select(c => new TestObservation(tier.Name, c.Id, null, c.Outcome == 'N' ? 'S' : c.Outcome, c.Seconds))];
-        if (stopped is not null) return new ModelsTierRun(stopped, seen) { Waited = waited, WaitedStall = waitedStall };
+        if (stopped is not null) return new ModelsTierRun(stopped, seen) { Waited = waited, WaitedStall = waitedStall, Squeezed = squeezed };
         WriteJunit(Path.Combine(reports, ReportFile), cases);
         var faults = ran.SelectMany(r => r.Faults).ToList();
         var exit = ran.Any(r => r.Failed) ? 1 : 0;
@@ -173,24 +260,45 @@ public sealed class ModelsTier(TestTier tier, Notifier notifier, TextWriter line
         if (exit == 0 && faults.Count > 0)
             throw new CheckUnreadableException($"{faults.Count} model check{(faults.Count == 1 ? "" : "s")} did not run, for a driver or tool fault "
                 + $"(never the product's): {string.Join("; ", faults.Take(5))}{(faults.Count > 5 ? $"; and {faults.Count - 5} more" : "")}");
-        return new ModelsTierRun(new ProcessOutput(exit, "", string.Concat(ran.Select(r => r.Log.ToString()))), seen) { Waited = waited, WaitedStall = waitedStall };
+        return new ModelsTierRun(new ProcessOutput(exit, "", string.Concat(ran.Select(r => r.Log.ToString()))), seen) { Waited = waited, WaitedStall = waitedStall, Squeezed = squeezed };
+
+        Task SayRoomAsync() => lines.WriteLineAsync($"{tier.Name}  ROOM {queue.Slots} of {allowed} slots now"
+            + (queue.Slots == 0 ? $": waiting for room with {queue.QueuedCount} models to go" : ""));
     }
+
+    private static Batching.Batch Piece(Group group) =>
+        new(group.Index, Bucket.Rest, [new ScheduledTest(new Drivers.DriverTest(group.Model), Bucket.Rest, 0, 0)], 0);
+
+    /// <summary>
+    /// Whether the node runs a container. Ending the command that started one does not end the container, which would hold its memory
+    /// while the scheduler took that for given back: such a node comes to its end.
+    /// </summary>
+    private static bool HoldsContainer(ModelCheck check) =>
+        (check.Tool, check.Command) is (ModelCheck.Tlc, _) or (ModelCheck.Statewalk, "tlc") or (ModelCheck.Kw, "verify");
 
     /// <summary>
     /// One model's nodes in order, in a batch directory of their own (<c>{batch}</c>, <c>{batch.dir}</c> in their
-    /// arguments, <c>TMPDIR</c> and <c>TESTWALK_BATCH</c> in their environment), removed when they end.
+    /// arguments, <c>TMPDIR</c> and <c>TESTWALK_BATCH</c> in their environment), removed when they end. False when it gave
+    /// its room back (<paramref name="way"/>) before its last node: what had ended stands in <paramref name="result"/>, which
+    /// the next call goes on from, in the same directory; a node stopped in the middle runs again from its start.
     /// </summary>
-    private async Task<GroupRun> RunGroupAsync(Group group, LedgeredProcesses processes, IReadOnlyDictionary<string, string> tierVariables,
+    private async Task<bool> RunGroupAsync(Group group, GroupRun result, GiveWay way, LedgeredProcesses processes, IReadOnlyDictionary<string, string> tierVariables,
         string reports, Func<string, string?> environment, string root, string repo, CancellationToken ct)
     {
         await Task.Yield();
-        var result = new GroupRun();
-        var place = Batching.BatchPlace.Make(root, run, tier.Name, $"m{group.Index}");
+        var place = result.Place ??= Batching.BatchPlace.Make(root, run, tier.Name, $"m{group.Index}");
+        var yielded = false;
         var variables = place.Variables(tierVariables);
         try
         {
-            foreach (var node in group.Checks)
+            for (; result.Next < group.Checks.Length; result.Next++)
             {
+                if (way.Between.IsCancellationRequested)
+                {
+                    yielded = true;
+                    return false;
+                }
+                var node = group.Checks[result.Next];
                 var check = node with { Args = [.. node.Args.Select(place.Fill)] };
                 var id = check.Id;
                 List<Case> found;
@@ -211,14 +319,33 @@ public sealed class ModelsTier(TestTier tier, Notifier notifier, TextWriter line
                         {
                             _jar.Release();
                         }
+                        // The fetch may have taken a while, and a container that has started comes to its end.
+                        if (way.Between.IsCancellationRequested)
+                        {
+                            yielded = true;
+                            return false;
+                        }
                     }
                     var (argv, repro) = Command(check, reports, name => variables.TryGetValue(name, out var set) ? set : environment(name), repo);
-                    var output = await processes.RunAsync($"tier '{tier.Name}' {check.Tool} {check.Command}", argv, variables, ct);
+                    var before = place.InTemp();
+                    using var either = CancellationTokenSource.CreateLinkedTokenSource(HoldsContainer(check) ? CancellationToken.None : way.Now, ct);
+                    ProcessOutput output;
+                    try
+                    {
+                        output = await processes.RunAsync($"tier '{tier.Name}' {check.Tool} {check.Command}", argv, variables, either.Token);
+                    }
+                    catch (OperationCanceledException) when (way.Now.IsCancellationRequested && !ct.IsCancellationRequested)
+                    {
+                        foreach (var left in new[] { place.Forget(before), ForgetReports(reports, check) })
+                            if (left is not null) result.Lines.AppendLine($"{tier.Name}  {left}");
+                        yielded = true;
+                        return false;
+                    }
                     result.Log.AppendLine(output.Stderr.TrimEnd());
                     if (TmanExit.Judge(output.ExitCode, output.Printed) is not null)
                     {
                         result.StoppedByTman = output;
-                        return result;
+                        return true;
                     }
                     found = check.Tool switch
                     {
@@ -263,16 +390,38 @@ public sealed class ModelsTier(TestTier tier, Notifier notifier, TextWriter line
                     result.Lines.AppendLine($"{tier.Name}  coverage: {coverage}");
                 }
             }
-            return result;
+            return true;
         }
         finally
         {
-            if (place.Remove() is { } why) result.Lines.AppendLine($"{tier.Name}  {why}");
+            if (!yielded && place.Remove() is { } why) result.Lines.AppendLine($"{tier.Name}  {why}");
         }
     }
 
     /// <summary>Where statewalk writes a run node's coverage: this run's own reports, so no other writer shares the path.</summary>
     private static string RunCoverage(string reports, ModelCheck check) => Path.Combine(reports, $"statewalk-coverage-{check.Slot}.json");
+
+    /// <summary>
+    /// Removes what statewalk may have written beside the tier's reports before its command was stopped: half a coverage file must not
+    /// be published as the next try's. The reason when it could not.
+    /// </summary>
+    public static string? ForgetReports(string reports, ModelCheck check)
+    {
+        try
+        {
+            File.Delete(RunCoverage(reports, check));
+            var exports = Exports(reports, check);
+            if (Directory.Exists(exports)) Directory.Delete(exports, recursive: true);
+            return null;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return $"could not clear what the stopped {check.Id} wrote: {e.Message}";
+        }
+    }
+
+    /// <summary>Where statewalk's check and tlc write their exports, unless the node says where.</summary>
+    private static string Exports(string reports, ModelCheck check) => Path.Combine(reports, $"statewalk-{check.Slot}");
 
     /// <summary>Where a models tier's coverage goes, relative to the repository; it ignores itself in git.</summary>
     public const string CoverageRoot = ".testwalk";
@@ -338,7 +487,7 @@ public sealed class ModelsTier(TestTier tier, Notifier notifier, TextWriter line
                 ImmutableArray<string> argv = ["statewalk", check.Command, .. check.Args, "--json"];
                 // check and tlc write their exports; they go beside the tier's reports, never into the repository.
                 if (check.Command is "check" or "tlc" && !check.Args.Contains("--out"))
-                    argv = [.. argv, "--out", Path.Combine(reports, $"statewalk-{check.Slot}")];
+                    argv = [.. argv, "--out", Exports(reports, check)];
                 // run writes statewalk's coverage beside this run's own reports, never straight into the repository, where
                 // another run in the same checkout may write the same model's; it is published to
                 // .testwalk/coverage/<tier>/<model>.json once the node is done.

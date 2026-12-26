@@ -205,12 +205,9 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
             async Task WaitForRoomAsync(Task change)
             {
                 if (runner is SharedDriver idle) await idle.EndAsync(atOnce: false);
-                var (since, frozen, stall0, lostStall) = (_time.GetTimestamp(), lost.Total, pressure?.SomeTotal(), lost.Stall);
-                await Task.WhenAny(change);
-                var idleFor = _time.GetElapsedTime(since) - (lost.Total - frozen);
-                if (idleFor > TimeSpan.Zero) _waited += idleFor;
-                var idleStall = HostLoad.Stalled(stall0, pressure?.SomeTotal()) - (lost.Stall - lostStall);
-                if (idleStall > TimeSpan.Zero) _waitedStall += idleStall;
+                var (idleFor, idleStall) = await lost.IdleAsync(change);
+                _waited += idleFor;
+                _waitedStall += idleStall;
             }
             try
             {

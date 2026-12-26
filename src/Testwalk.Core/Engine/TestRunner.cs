@@ -419,7 +419,7 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
                         request.Environment, pressure)
                     .RunAsync(processes, variables, reports, request.Selection, Environment.GetEnvironmentVariable, ct, request.Repo);
                 output = modelled.Output;
-                (waited, waitedStall) = (modelled.Waited, modelled.WaitedStall);
+                (waited, waitedStall, squeezed) = (modelled.Waited, modelled.WaitedStall, modelled.Squeezed);
                 _seen.AddRange(modelled.Seen);
             }
             else
