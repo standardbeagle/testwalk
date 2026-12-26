@@ -60,8 +60,11 @@ public sealed class ProgramStatusTests
     {
         public readonly ManualResetEventSlim Writing = new(), GoOn = new();
 
+        public int Begun;
+
         public override void Write(ReadOnlySpan<byte> buffer)
         {
+            Interlocked.Increment(ref Begun);
             Writing.Set();
             GoOn.Wait(TimeSpan.FromSeconds(30));
             base.Write(buffer);
@@ -75,13 +78,29 @@ public sealed class ProgramStatusTests
         var status = new ProgramStatus(terminal, "starting", timed: false);
         var tick = Task.Run(status.Tick);
         Assert.True(terminal.Writing.Wait(TimeSpan.FromSeconds(30)));
-        var end = Task.Run(() => status.Done("over"));
+        using var ending = new ManualResetEventSlim();
+        var end = Task.Run(() =>
+        {
+            ending.Set();
+            status.Done("over");
+        });
+        Assert.True(ending.Wait(TimeSpan.FromSeconds(30)));
         await Task.Delay(200);
         Assert.False(end.IsCompleted);
+        Assert.Equal(1, terminal.Begun);
         terminal.GoOn.Set();
         await Task.WhenAll(tick, end);
 
         Assert.Equal(["working", "done"], Reports(terminal).Select(r => r.State));
+    }
+
+    [Fact]
+    public void A_run_that_is_over_at_once_writes_nothing()
+    {
+        var terminal = new MemoryStream();
+        new ProgramStatus(terminal, "starting").Done("400 tests passed");
+
+        Assert.Empty(terminal.ToArray());
     }
 
     [Fact]
@@ -101,14 +120,14 @@ public sealed class ProgramStatusTests
         { "pass", CheckResult.Pass.Clean with { Tests = Tests(400, 0, 0) }, false, "done", "400 tests passed" },
         { "skipped", CheckResult.Pass.Clean with { Tests = Tests(400, 0, 2) }, false, "done", "400 tests passed, 2 skipped" },
         { "failed tests", Fail("unit") with { Tests = Tests(397, 3, 0) }, false, "done", "3 failed, 397 passed" },
-        { "failed otherwise", Fail("build") with { Tests = Tests(0, 0, 0) }, false, "done", "failed: build: broke" },
-        { "vacuous", new CheckResult.Vacuous("no test"), false, "done", "nothing was tested: no test" },
-        { "unreadable", new CheckResult.Unreadable("the driver died"), false, "error", "the driver died" },
+        { "failed otherwise", Fail("build") with { Tests = Tests(0, 0, 0) }, false, "done", "failed, and not on a test" },
+        { "vacuous", new CheckResult.Vacuous("no test"), false, "done", "nothing was tested" },
+        { "unreadable", new CheckResult.Unreadable("the driver died"), false, "error", "no verdict" },
         { "stopped by its user", new CheckResult.Unreadable("the run was stopped"), true, "idle", "stopped" },
-        { "a result before the stop", CheckResult.Pass.Clean with { Tests = Tests(4, 0, 0) }, true, "done", "4 tests passed" },
-        { "stopped by tman", new CheckResult.Stopped(124, "timeout"), false, "error", "timeout" },
-        { "missing", new CheckResult.Missing("no setsid"), false, "error", "no setsid" },
-        { "busy", new CheckResult.HostBusy([], "a busy host"), false, "error", "a busy host" },
+        { "stopped, and something survived", Fail("leak") with { Tests = Tests(4, 0, 0) }, true, "idle", "stopped" },
+        { "stopped by tman", new CheckResult.Stopped(124, "timeout"), false, "error", "no verdict: tman stopped it" },
+        { "missing", new CheckResult.Missing("no setsid"), false, "error", "a tool or service is missing" },
+        { "busy", new CheckResult.HostBusy([], "a busy host"), false, "error", "no verdict: the host was too busy" },
     };
 
     private static CheckResult Fail(string where) => new CheckResult.Fail([new Finding(where, "broke", "mend it")]);
@@ -132,7 +151,7 @@ public sealed class ProgramStatusTests
 [Trait("Tier", "Integration")]
 public sealed class ProgramStatusTerminalTests
 {
-    // `a` passes, then `b` takes three seconds and fails. Notes whether it was given the terminal's secret.
+    // `a` passes, then `b` waits for the file `go` and fails. Notes whether it was given the terminal's secret.
     private const string Driver = """
         import json, os, sys, time
         def send(o):
@@ -147,14 +166,14 @@ public sealed class ProgramStatusTerminalTests
                 send({"id": rid, "op": "list", "tests": [{"id": "a"}, {"id": "b"}]})
             elif op == "run":
                 for i in req["ids"]:
-                    if i == "b": time.sleep(3)
+                    while i == "b" and not os.path.exists("go"): time.sleep(0.02)
                     send({"id": rid, "op": "event", "test": i, "outcome": "fail" if i == "b" else "pass", "seconds": 0.01, "message": "broke"})
                 send({"id": rid, "op": "done", "exitCode": 0})
             elif op == "bye":
                 break
         """;
 
-    private static async Task<(int Exit, string Terminal)> InTerminal(RunnerGround ground, string redirect)
+    private static async Task<(int Exit, string Terminal)> InTerminal(RunnerGround ground, string redirect, string? until = null)
     {
         ground.Write("driver.py", Driver);
         var testwalk = $"dotnet exec --runtimeconfig \"{WorktrackProcess.Stem}.runtimeconfig.json\" --depsfile \"{WorktrackProcess.Stem}.deps.json\" \"{WorktrackProcess.Stem}.dll\"";
@@ -172,7 +191,14 @@ public sealed class ProgramStatusTerminalTests
         try
         {
             var stderr = script.StandardError.ReadToEndAsync(limit.Token);
-            var stdout = await script.StandardOutput.ReadToEndAsync(limit.Token);
+            if (until is null) ground.Write("go", "");
+            var stdout = new StringBuilder();
+            var some = new char[4096];
+            for (int n; (n = await script.StandardOutput.ReadAsync(some, limit.Token)) > 0;)
+            {
+                stdout.Append(some, 0, n);
+                if (until is not null && !ground.Exists("go") && stdout.ToString().Contains(until, StringComparison.Ordinal)) ground.Write("go", "");
+            }
             await script.WaitForExitAsync(limit.Token);
             return (script.ExitCode, stdout + await stderr);
         }
@@ -190,7 +216,7 @@ public sealed class ProgramStatusTerminalTests
         if (!OperatingSystem.IsLinux()) return;
         using var ground = Ground();
 
-        var (exit, terminal) = await InTerminal(ground, "");
+        var (exit, terminal) = await InTerminal(ground, "", until: "progress=50");
 
         Assert.True(exit == 1, terminal);
         var reports = ProgramStatusTests.Reports(terminal);
@@ -210,7 +236,7 @@ public sealed class ProgramStatusTerminalTests
 
         Assert.True(exit == 1, terminal + ground.Read("piped"));
         Assert.Contains("\"failed\":1", ground.Read("piped"));
-        Assert.DoesNotContain("7501", ground.Read("piped"));
-        Assert.DoesNotContain("7501", terminal);
+        Assert.DoesNotContain("\e]7501;", ground.Read("piped"));
+        Assert.DoesNotContain("\e]7501;", terminal);
     }
 }

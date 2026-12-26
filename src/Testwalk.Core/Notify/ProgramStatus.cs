@@ -53,24 +53,24 @@ public class ProgramStatus : IDisposable
         }
     }
 
-    /// <summary>The run's answer: a verdict on the tests is <c>done</c>, whatever it is; no verdict is <c>error</c>.</summary>
+    /// <summary>
+    /// The run's answer: a verdict on the tests is <c>done</c>, whatever it is; no verdict is <c>error</c>. Its reasons can quote what
+    /// a program printed, so they stay in the run's own output.
+    /// </summary>
+    /// <param name="stopped">Somebody stopped the run, whatever its teardown found after that.</param>
     public void Ended(CheckResult result, bool stopped)
     {
         int Count(string name) => result.Tests?[name]?.GetValue<int>() ?? 0;
         var (passed, failed, skipped) = (Count("passed"), Count("failed"), Count("skipped"));
         var also = skipped > 0 ? $", {skipped} skipped" : "";
-        switch (result)
-        {
-            case CheckResult.Pass: Done($"{passed} tests passed{also}"); break;
-            case CheckResult.Fail when failed > 0: Done($"{failed} failed, {passed} passed{also}"); break;
-            case CheckResult.Fail f: Done($"failed: {f.Findings[0].Path}: {f.Findings[0].Message}"); break;
-            case CheckResult.Vacuous v: Done($"nothing was tested: {v.Reason}"); break;
-            case CheckResult.Unreadable when stopped: Stopped(); break;
-            case CheckResult.Unreadable u: Failed(u.Reason); break;
-            case CheckResult.Missing m: Failed(m.Reason); break;
-            case CheckResult.HostBusy b: Failed(b.Reason); break;
-            case CheckResult.Stopped s: Failed(s.Reason); break;
-        }
+        if (stopped) Stopped();
+        else if (result is CheckResult.Pass) Done($"{passed} tests passed{also}");
+        else if (result is CheckResult.Fail) Done(failed > 0 ? $"{failed} failed, {passed} passed{also}" : "failed, and not on a test");
+        else if (result is CheckResult.Vacuous) Done("nothing was tested");
+        else if (result is CheckResult.Missing) Failed("a tool or service is missing");
+        else if (result is CheckResult.HostBusy) Failed("no verdict: the host was too busy");
+        else if (result is CheckResult.Stopped) Failed("no verdict: tman stopped it");
+        else Failed("no verdict");
     }
 
     /// <summary>What the command is doing now, and how far it is (0 to 100) where that is known.</summary>

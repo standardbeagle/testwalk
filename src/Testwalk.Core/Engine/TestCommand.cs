@@ -178,6 +178,7 @@ public static class TestCommand
             await stderr.WriteLineAsync($"testwalk fast: {string.Join(", ", tiers.Select(t => t.Models.IsEmpty ? t.Name : $"{t.Name} ({string.Join(", ", t.Models.Select(m => m.Id))})"))}");
         }
         if (tiers.IsEmpty) return await UsageAsync(stderr, "every tier is named-only; name the ones to run with --tier");
+        var status = tellTerminal?.Invoke("starting");
         // Before the builds: a host without a service the tiers need cannot run them, however long the builds take.
         foreach (var service in ServiceSetup.Needed(plan, tiers))
         {
@@ -185,12 +186,12 @@ public static class TestCommand
             var major = service == TestService.Postgres ? plan.Postgres!.Major : plan.Keycloak!.Major;
             var missing = new CheckResult.Missing(
                 $"this host has no {TestPlanFile.NameOf(service)} {major} test service ({servicesFile} names none); run `{ServicesCommand.UpCommand}`");
+            status?.Ended(missing, stopped: false);
             await stdout.WriteLineAsync(CheckCli.Render(Noun, missing));
             return CheckExitCodes.For(missing);
         }
 
         if (TestAdapters.Stale(workingDirectory) is { } stale) return await UsageAsync(stderr, stale);
-        var status = tellTerminal?.Invoke("starting");
 
         // Also before the builds: a shared service stopped because nothing used it is started now, and the
         // run waits for its health check rather than failing its tiers on a refused connection. Without
@@ -251,7 +252,7 @@ public static class TestCommand
                 Environment = environment,
                 Checks = checks,
             }, ct);
-        status?.Ended(result, ct.IsCancellationRequested);
+        status?.Ended(result, stopped: false);     // the runner told it already, unless it never began
         await stdout.WriteLineAsync(CheckCli.Render(Noun, result));
         return CheckExitCodes.For(result);
     }

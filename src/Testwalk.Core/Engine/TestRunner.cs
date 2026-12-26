@@ -181,6 +181,7 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
             if (interrupted is null && result is CheckResult.Pass or CheckResult.Fail or CheckResult.Vacuous) await kept.EndedAsync();
             else await SettleKeptAsync(request);
         }
+        request.Options.Status?.Ended(result, interrupted is not null);
         return result;
     }
 

@@ -26,6 +26,11 @@ catch (OperationCanceledException) when (stop.IsCancellationRequested)
     await Console.Error.WriteLineAsync("testwalk: stopped (SIGINT or SIGTERM) before it finished");
     return Testwalk.Reports.CheckCli.StoppedExit;
 }
+catch
+{
+    status?.Failed("testwalk itself failed");
+    throw;
+}
 finally
 {
     status?.Dispose();
