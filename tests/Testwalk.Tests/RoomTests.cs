@@ -113,6 +113,41 @@ public sealed class RoomTests
     }
 
     [Fact]
+    public async Task A_freeze_that_ends_with_the_wait_for_room_is_counted_once()
+    {
+        var time = new FrozenTime();
+        using var lost = new LostTime(time);
+        var room = new TaskCompletionSource();
+        var idle = lost.IdleAsync(room.Task);
+        // Thawed, the process sees the room before its next look at the clock is due.
+        time.Freeze(TimeSpan.FromHours(3));
+        room.SetResult();
+        var (waited, _) = await idle;
+        for (var i = 0; i < 10; i++)
+        {
+            time.Timers.Advance(TimeSpan.FromSeconds(1));
+            await Task.Delay(5);
+        }
+        Assert.InRange(waited + lost.Total, TimeSpan.FromHours(3), TimeSpan.FromHours(3) + TimeSpan.FromSeconds(1));
+    }
+
+    // A clock that goes on while no timer fires, as for a process that is frozen.
+    private sealed class FrozenTime : TimeProvider
+    {
+        private TimeSpan _frozen;
+
+        public FakeTimeProvider Timers { get; } = new();
+
+        public void Freeze(TimeSpan time) => _frozen += time;
+
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+
+        public override long GetTimestamp() => Timers.GetUtcNow().UtcTicks + _frozen.Ticks;
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period) => Timers.CreateTimer(callback, state, dueTime, period);
+    }
+
+    [Fact]
     public async Task A_gap_in_the_clock_is_not_silence_and_silence_is()
     {
         var time = new FakeTimeProvider();
@@ -356,21 +391,24 @@ public sealed class RoomRunTests
 public sealed class RoomModelsTests
 {
     // Notes that a command began and ended. The one the file `hold` names waits while the file is there, with a child in a session of
-    // its own, and with a directory that must not be there when it begins. The one the file `fail` names fails.
+    // its own, and with a directory that must not be there when it begins. The one the file `fail` names fails. With a file `wipe`
+    // each removes its temporary directory.
     private const string Kw = """
         #!/bin/sh
         cmd=$3 model=$5
         [ -z "$TMAN_ROOM_FILE" ] || exit 8
         echo "begin $cmd $model" >> log
         mkdir "$TMPDIR/mine" || exit 7
-        if [ "$(cat hold 2>/dev/null)" = "$cmd" ]; then
+        [ ! -e wipe ] || rm -r "$TMPDIR"
+        hold=$(cat hold 2>/dev/null)
+        if [ "$hold" = "$cmd" ] || [ "$hold" = "$cmd $model" ]; then
           setsid sleep NAP &
           child=$!
           echo "held $cmd $model" >> log
           while [ -e hold ]; do sleep 0.05; done
           kill $child
         fi
-        rmdir "$TMPDIR/mine"
+        [ -e wipe ] || rmdir "$TMPDIR/mine"
         echo "end $cmd $model" >> log
         [ "$(cat fail 2>/dev/null)" != "$cmd $model" ]
         """;
@@ -463,6 +501,57 @@ public sealed class RoomModelsTests
         Assert.Equal(All(), Sorted(ground, "begin"));
         Assert.Equal(All(), Sorted(ground, "end"));
         Assert.Equal(5, TestRun.TestsRun(TestReport.Junit, ground.Caller));
+    }
+
+    [Fact]
+    public async Task A_command_that_removes_its_temporary_directory_leaves_the_next_one_another()
+    {
+        using var ground = Ground(Nap(), "none");
+        ground.Write("wipe", "");
+        ground.Room = null;
+
+        var output = await ground.Run();
+
+        Assert.True(output.Exit == 0, output.ToString());
+        Assert.Equal(All(), Sorted(ground, "end"));
+    }
+
+    [Fact]
+    public async Task The_last_model_goes_on_in_the_slot_it_has_when_it_fits_in_the_room()
+    {
+        var nap = Nap();
+        using var ground = Ground(nap, "conform b.kw");
+        var run = ground.Run();
+        await RoomRunTests.Until(run, () => RoomRunTests.Log(ground, "held").Length == 1 && RoomRunTests.Log(ground, "end").Length == 4);
+        await Task.Delay(500);
+
+        RoomRunTests.Say(ground, new { cores = 1, now = true });
+        await Task.Delay(2500);
+        Assert.NotEmpty(RoomRunTests.Living(nap));
+        File.Delete(Path.Combine(ground.Repo, "hold"));
+        var output = await run;
+
+        Assert.True(output.Exit == 0, output.ToString());
+        Assert.Contains("ROOM 1 of 2 slots", output.Stderr);
+        Assert.Empty(Twice(ground));
+        Assert.Equal(5, TestRun.TestsRun(TestReport.Junit, ground.Caller));
+    }
+
+    [Fact]
+    public void What_a_stopped_command_wrote_beside_the_reports_is_not_the_next_try_s()
+    {
+        using var temp = new TempDir();
+        var (mine, other) = (new Testwalk.Models.ModelCheck("run", ["a.kdl"], 3), new Testwalk.Models.ModelCheck("run", ["b.kdl"], 4));
+        foreach (var check in new[] { mine, other })
+        {
+            File.WriteAllText(System.IO.Path.Combine(temp.Path, $"statewalk-coverage-{check.Slot}.json"), "{");
+            Directory.CreateDirectory(System.IO.Path.Combine(temp.Path, $"statewalk-{check.Slot}", "out"));
+        }
+
+        Assert.Null(Testwalk.Models.ModelsTier.ForgetReports(temp.Path, mine));
+        Assert.Null(Testwalk.Models.ModelsTier.ForgetReports(temp.Path, mine));
+
+        Assert.Equal(["statewalk-4", "statewalk-coverage-4.json"], Directory.GetFileSystemEntries(temp.Path).Select(System.IO.Path.GetFileName).Order(StringComparer.Ordinal));
     }
 
     // Ending `docker run` leaves its container: a command that runs one is let go to its end.

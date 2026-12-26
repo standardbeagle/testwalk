@@ -79,10 +79,12 @@ public sealed record ModelsTierRun(ProcessOutput Output, ImmutableArray<TestObse
 /// <c>slots</c>.</para>
 /// <para>A scheduler that wants room back says so in the <see cref="Batching.RoomFile"/>: a model in a slot past the room stops
 /// before its next node, or where it is when asked at once, and goes on from there when there is room; the node that was
-/// stopped runs again whole. The queue is a driver tier's (<see cref="Batching.BatchQueue"/>, models/batches.kdl).</para>
+/// stopped runs again whole. The queue is a driver tier's (<see cref="Batching.BatchQueue"/>,
+/// models/batches.kdl); what becomes of one model's commands is models/giveway.kdl.</para>
 /// </summary>
 public sealed class ModelsTier(TestTier tier, Notifier notifier, TextWriter lines, string run, int? slots = null,
-    Batching.ITman? tman = null, Func<string, string?>? runEnvironment = null, ICpuPressure? pressure = null)
+    Batching.ITman? tman = null, Func<string, string?>? runEnvironment = null, ICpuPressure? pressure = null,
+    Batching.RoomFile? roomFile = null)
 {
     public const string ReportFile = "testwalk-models.xml";
 
@@ -158,7 +160,7 @@ public sealed class ModelsTier(TestTier tier, Notifier notifier, TextWriter line
         if (groups.Count > 1) await lines.WriteLineAsync($"{tier.Name}  {groups.Count} models, {allowed} slots ({capacity.Plan.Why})");
         var root = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(reports)) ?? reports, "batches");
         using var lost = new Batching.LostTime(TimeProvider.System, pressure);
-        var room = Batching.RoomFile.Find(runEnvironment ?? environment);
+        var room = roomFile ?? Batching.RoomFile.Find(runEnvironment ?? environment);
         using var following = room.Follow();
         if (following.Failed is { } unsaid) await lines.WriteLineAsync($"{tier.Name}  cannot say that it would give room back: {unsaid}");
         room.Read();
@@ -174,7 +176,7 @@ public sealed class ModelsTier(TestTier tier, Notifier notifier, TextWriter line
         {
             while (true)
             {
-                if (queue.Slots < allowed) squeezed = true;
+                if (queue.Slots < Math.Min(allowed, queue.QueuedCount + queue.RunningCount)) squeezed = true;
                 for (var slot = 0; slot < queue.Slots; slot++)
                     if (queue.Take(slot) is { } item)
                     {
@@ -198,7 +200,9 @@ public sealed class ModelsTier(TestTier tier, Notifier notifier, TextWriter line
                     asked = room.ChangedAsync(stop.Token);
                     queue.Slots = room.Now.Fit(allowed, Batching.SlotCost.Model);
                     await SayRoomAsync();
-                    foreach (var r in running.Values.Where(r => r.Slot >= queue.Slots)) await r.Way.AskAsync(room.Now.AtOnce);
+                    // The last models, when they fit in the room, may stay in the slots they have: nothing else will be taken up.
+                    if (queue.QueuedCount > 0 || running.Count > queue.Slots)
+                        foreach (var r in running.Values.Where(r => r.Slot >= queue.Slots)) await r.Way.AskAsync(room.Now.AtOnce);
                     continue;
                 }
                 var (ending, finished, at, gave) = running[first];
@@ -225,7 +229,7 @@ public sealed class ModelsTier(TestTier tier, Notifier notifier, TextWriter line
                 }
                 if (groups.Count > 1)
                 {
-                    allowed = Math.Max(1, await capacity.AdjustAsync(queue.QueuedCount, queue.RunningCount, ct));
+                    allowed = Math.Clamp(await capacity.AdjustAsync(queue.QueuedCount, queue.RunningCount, ct), 1, groups.Count);
                     queue.Slots = room.Now.Fit(allowed, Batching.SlotCost.Model);
                 }
             }
@@ -315,6 +319,12 @@ public sealed class ModelsTier(TestTier tier, Notifier notifier, TextWriter line
                         {
                             _jar.Release();
                         }
+                        // The fetch may have taken a while, and a container that has started comes to its end.
+                        if (way.Between.IsCancellationRequested)
+                        {
+                            yielded = true;
+                            return false;
+                        }
                     }
                     var (argv, repro) = Command(check, reports, name => variables.TryGetValue(name, out var set) ? set : environment(name), repo);
                     var before = place.InTemp();
@@ -326,7 +336,8 @@ public sealed class ModelsTier(TestTier tier, Notifier notifier, TextWriter line
                     }
                     catch (OperationCanceledException) when (way.Now.IsCancellationRequested && !ct.IsCancellationRequested)
                     {
-                        if (place.Forget(before) is { } left) result.Lines.AppendLine($"{tier.Name}  {left}");
+                        foreach (var left in new[] { place.Forget(before), ForgetReports(reports, check) })
+                            if (left is not null) result.Lines.AppendLine($"{tier.Name}  {left}");
                         yielded = true;
                         return false;
                     }
@@ -389,6 +400,28 @@ public sealed class ModelsTier(TestTier tier, Notifier notifier, TextWriter line
 
     /// <summary>Where statewalk writes a run node's coverage: this run's own reports, so no other writer shares the path.</summary>
     private static string RunCoverage(string reports, ModelCheck check) => Path.Combine(reports, $"statewalk-coverage-{check.Slot}.json");
+
+    /// <summary>
+    /// Removes what statewalk may have written beside the tier's reports before its command was stopped: half a coverage file must not
+    /// be published as the next try's. The reason when it could not.
+    /// </summary>
+    public static string? ForgetReports(string reports, ModelCheck check)
+    {
+        try
+        {
+            File.Delete(RunCoverage(reports, check));
+            var exports = Exports(reports, check);
+            if (Directory.Exists(exports)) Directory.Delete(exports, recursive: true);
+            return null;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return $"could not clear what the stopped {check.Id} wrote: {e.Message}";
+        }
+    }
+
+    /// <summary>Where statewalk's check and tlc write their exports, unless the node says where.</summary>
+    private static string Exports(string reports, ModelCheck check) => Path.Combine(reports, $"statewalk-{check.Slot}");
 
     /// <summary>Where a models tier's coverage goes, relative to the repository; it ignores itself in git.</summary>
     public const string CoverageRoot = ".testwalk";
@@ -454,7 +487,7 @@ public sealed class ModelsTier(TestTier tier, Notifier notifier, TextWriter line
                 ImmutableArray<string> argv = ["statewalk", check.Command, .. check.Args, "--json"];
                 // check and tlc write their exports; they go beside the tier's reports, never into the repository.
                 if (check.Command is "check" or "tlc" && !check.Args.Contains("--out"))
-                    argv = [.. argv, "--out", Path.Combine(reports, $"statewalk-{check.Slot}")];
+                    argv = [.. argv, "--out", Exports(reports, check)];
                 // run writes statewalk's coverage beside this run's own reports, never straight into the repository, where
                 // another run in the same checkout may write the same model's; it is published to
                 // .testwalk/coverage/<tier>/<model>.json once the node is done.

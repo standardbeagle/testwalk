@@ -306,9 +306,9 @@ public static class LedgerTeardown
     /// only then killed: a child forked after a listing would otherwise lose its parent, and with it the only sign of
     /// whose it was. One whose parent had exited before is not below the process any more: the run's teardown finds that
     /// one by its mark. A process that takes no signal from us (another user's) is not waited for, and none longer than
-    /// <see cref="StandstillWait"/>; whatever happens, what was stopped is killed.
+    /// <see cref="StandstillWait"/>; whatever happens, what was stopped is killed. Returns the processes below it that it killed.
     /// </summary>
-    public static void KillTree(LedgerProcess process)
+    public static IReadOnlyList<ProcStat> KillTree(LedgerProcess process)
     {
         var below = new List<ProcStat>();
         try
@@ -323,6 +323,7 @@ public static class LedgerTeardown
                 if (ProcFs.Stat(below[i].Pid) is not { } now || now.StartTime == below[i].StartTime) ProcFs.Signal(below[i].Pid, ProcFs.SigKill);
             KillGroup(process, ownRun: true);
         }
+        return below;
     }
 
     private static readonly TimeSpan StandstillWait = TimeSpan.FromSeconds(2);

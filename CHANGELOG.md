@@ -53,6 +53,8 @@
   that had less room than it could use is only warned about its budget, and not measured again. While a tier follows the file
   it says so beside it, in a file with the extension `follows` (`{"pid": 123, "startTicks": 456}`), so that only a run that
   would answer is asked.
+- **What becomes of a model's commands when its room is taken is a statewalk model** (`models/giveway.kdl`), driven through the
+  real models tier by `models/GiveWayDriver`.
 - **A piece stopped in the middle takes with it all that its tests started**, a process in a session of its own too (a server a
   test runs with `setsid`). Before, only its process group ended, and the rest held its memory until the run's end.
 - **`batch-stall` counts only time the run really had**: a run that was frozen, or whose machine slept, is not taken for

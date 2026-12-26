@@ -42,7 +42,7 @@ public sealed class LedgeredProcesses(RunLedger ledger, string setsid, string wo
     /// Runs <paramref name="argv"/> in the repository with this process's environment, less every
     /// <c>TESTWALK_TEST_*</c> variable it inherited, plus colour off (<see cref="PlainOutput"/>), then <paramref name="variables"/>, output bounded, and returns what it printed once it and every
     /// process it left in its group are gone. A cancel ends it with everything below it, a session of its own or not
-    /// (<see cref="LedgerTeardown.KillTree"/>), and is thrown once it has ended. A program the host lacks is
+    /// (<see cref="LedgerTeardown.KillTree"/>), and is thrown once they have ended, whatever exit the kill gave the command. A program the host lacks is
     /// <see cref="CheckToolMissingException"/>, found as a shell standing in the repository would.
     /// <paramref name="label"/> names it to the credentials scan (<c>tier 'unit'</c>), never by its
     /// argv, which may carry a secret.
@@ -58,11 +58,12 @@ public sealed class LedgeredProcesses(RunLedger ledger, string setsid, string wo
             Exited: _ => LedgerTeardown.KillGroup(recorded!, ownRun: true));
         // The tree goes first, while the command still stands above it: once that is dead nothing says whose its children were.
         using var kill = new CancellationTokenSource();
+        IReadOnlyList<ProcStat> below = [];
         await using var stopped = ct.Register(() =>
         {
             try
             {
-                if (recorded is not null) LedgerTeardown.KillTree(recorded);
+                if (recorded is not null) below = LedgerTeardown.KillTree(recorded);
             }
             finally
             {
@@ -74,16 +75,22 @@ public sealed class LedgeredProcesses(RunLedger ledger, string setsid, string wo
         {
             output = await BoundedProcess.RunAsync(workingDirectory, gated, BoundedProcess.DefaultMaxOutputBytes, kill.Token,
                 [CheckCli.InputVariable, Runs.EarlierNames.Of(CheckCli.InputVariable)!, .. InheritedContract()], Runs.EarlierNames.WithEarlier(PlainOutput.Under(variables)).ToImmutableDictionary(), hooks);
+            // The kill is seen as an exit before the cancel is, now and then: an exit we gave it is no answer of the command's.
+            await stopped.DisposeAsync();
+            kill.Token.ThrowIfCancellationRequested();
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
+            await stopped.DisposeAsync();
             var since = Stopwatch.StartNew();
-            while (recorded is not null && since.Elapsed < EndWait && ProcFs.Stat(recorded.Pid) is { HasEnded: false } now && now.StartTime == recorded.StartTime)
+            while (since.Elapsed < EndWait && ((recorded is not null && Lives(recorded.Pid, recorded.StartTime)) || below.Any(p => Lives(p.Pid, p.StartTime))))
                 await Task.Delay(10, CancellationToken.None);
             throw;
         }
         scan.Text($"the output of {label}", output.Stdout + "\n" + output.Stderr);
         return output;
+
+        static bool Lives(int pid, long startTime) => ProcFs.Stat(pid) is { HasEnded: false } now && now.StartTime == startTime;
     }
 
     /// <summary>
