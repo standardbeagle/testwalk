@@ -388,6 +388,8 @@ public static partial class TestPlanFile
                 for (var i = 1; i < words.Length; i++)
                     if (Models.TlcContainer.Options.Contains(words[i]) && ++i >= words.Length)
                         throw new TestPlanRefusedException(child.Line, $"tlc {words[i - 1]} needs a value");
+                    else if (words[i - 1] == "--memory" && Models.TlcContainer.ReadMemory(words[i]) is null)
+                        throw new TestPlanRefusedException(child.Line, Models.TlcContainer.MemoryRule(words[i]));
                 models.Add(new Models.ModelCheck("tlc", words, child.Line) { Tool = Models.ModelCheck.Tlc });
                 continue;
             }

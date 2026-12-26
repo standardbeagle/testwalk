@@ -1097,7 +1097,7 @@ TLC runs in a container as statewalk's does (`eclipse-temurin:21-jre` and statew
 fetched once): the module's directory mounted read-only so modules it extends beside it are found, TLC's state on
 the container's own disk, no network, no capabilities, `--rm`, and the label `tman.run=<the run>`; outside a tman
 run the container is started inside one. `--config` names the config (default: the module's name, `.cfg`, beside
-it), `--workers` TLC's workers (default 1), `--image` another image; every other word goes to TLC (`-deadlock`).
+it), `--workers` TLC's workers (default 1), `--image` another image, `--memory` what the container may use (`2g`; default `1024m`, half of it Java's heap); every other word goes to TLC (`-deadlock`).
 Each config is its own test (`tlc DaemonProtocol.tla (DaemonProtocol_install.cfg)`). A violation fails it with
 its shortest trace; a spec TLC cannot parse fails it naming why; a container that never ran is `unreadable`.
 `--expect-violation` marks a config that pins a known defect (an as-built model): it passes while TLC finds the

@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **A `tlc` node limits TLC's memory: 1024 MB by default, half of it Java's heap; `"--memory" "2g"` gives it more.** Java took up to a
+  quarter of the machine before, so models running side by side could fill it. A run that needs more is `unreadable` and says so.
+
 ## 0.4.0 (2026-12-26)
 
 - **A run tells the terminal how far it is** (OSC 7501), once it has run for a second: the tier and how many of its tests or model
