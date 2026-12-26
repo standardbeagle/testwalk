@@ -21,6 +21,7 @@ public static class TestCommand
         "       testwalk fast [--staged] [--all] [--base <ref>] [--tier <name>,...] [options]   (the checks a change reaches)\n" +
         "       testwalk hook install|uninstall   (a git pre-commit hook running `testwalk fast --staged`)\n" +
         "       testwalk history [--tier <name>] [--json]\n" +
+        "       testwalk kills <folder> [--json]   (which test catches which fault, from reports of runs with and without one)\n" +
         "       testwalk driver dotnet|go|gtest|ctest|vitest|playwright|cargo   (serves the driver protocol on stdin/stdout)\n" +
         "       testwalk reap\n" +
         "       testwalk init dotnet|ts\n" +
@@ -103,6 +104,8 @@ public static class TestCommand
 
         if (args.Count > 0 && args[0] == "history")
             return await Scheduling.HistoryCommand.RunAsync([.. args.Skip(1)], workingDirectory, home, stdout, stderr, ct);
+        if (args.Count > 0 && args[0] == "kills")
+            return await Ranking.KillsCommand.RunAsync([.. args.Skip(1)], workingDirectory, stdout, stderr);
 
         string[]? tierNames = null;
         var selection = ImmutableArray<string>.Empty;
