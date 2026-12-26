@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.0 (2026-12-26)
 
 - **A run tells the terminal how far it is** (OSC 7501), once it has run for a second: the tier and how many of its tests or model
   checks have finished, then the result. Nothing is written when standard output is not a terminal
