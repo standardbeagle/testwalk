@@ -95,10 +95,11 @@ check, `testwalk build`, with the compiler's errors. `bctl check list --repo .` 
 - A run is listed under the checkout it ran in, so a git worktree's runs are under the worktree and not the main checkout.
 - A setup step that fails (a service, a browser, the server) fails the check of the tier it was for. What only the run as a
   whole finds, such as its budget, is told on the last tier.
-- The reporting never changes the run: not its output, its verdict or its exit. A call is given 5 s; after the first
-  one that fails, the run makes no more.
+- The reporting never changes the run: not its output, its verdict or its exit. A call is given 5 s. A
+  BeagleTerm that does not answer the first is not asked again; one that did answer is given up at the second failure.
 - A run that is stopped ends its check as cancelled. One that is killed (`SIGKILL`) cannot; the next run on the host, or
-  `testwalk reap`, does it.
+  `testwalk reap`, does it, and so for a check whose end BeagleTerm did not answer. Its id is kept in the run's ledger
+  (`~/.local/state/testwalk/test-runs`) until BeagleTerm shows the check no longer.
 - `TESTWALK_CHECKS=off` turns it off, and `TESTWALK_CHECKS=verbose` says on stderr why BeagleTerm could not be told. A testwalk
   started by a test of another run reports nothing.
 - What is sent has the run's secrets taken out, as its own answer has. BeagleTerm keeps 200 diagnostics and 100

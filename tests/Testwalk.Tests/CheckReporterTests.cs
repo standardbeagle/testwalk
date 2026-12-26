@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Microsoft.Extensions.Time.Testing;
 using Testwalk.Engine;
 using Testwalk.Reports;
 
@@ -22,6 +23,7 @@ internal sealed class FakeBeagleTerm
             dir="${0%/*}"
             IFS= read -r record || :
             {{before}}
+            [ "$2" = list ] && { echo '{"runs":[]}'; exit 0; }
             printf '{"id":"chk-%s","args":"%s","got":%s}\n' "$$" "$*" "$record" >> "$dir/records"
             echo "{\"id\":\"chk-$$\"}"
             """);
@@ -189,7 +191,7 @@ public sealed class CheckReporterTests
     {
         using var ground = RunnerGround.Create(RunnerGround.Tier("unit"));
         ground.Cases("unit", "a passed 0.1");
-        var beagleterm = FakeBeagleTerm.In(ground, "case \"$record\" in *'\"id\"'*) echo not-found >&2; exit 1;; esac");
+        var beagleterm = FakeBeagleTerm.In(ground, Forgets);
 
         await ground.Run();
 
@@ -240,6 +242,158 @@ public sealed class CheckReporterTests
         Assert.Empty(Directory.GetFiles(ground.Ledgers));
     }
 
+    private const string Dead = """{"run":"dead","runner":{"pid":1,"startTime":0},"repo":"/r","resources":[{"kind":"directory","path":"/nonexistent/testwalk"}],"checks":["chk-9"]}""";
+
+    [Fact]
+    public async Task AReapThatCannotTellBeagleTermLeavesTheChecksToTheNext()
+    {
+        using var ground = RunnerGround.Create(RunnerGround.Tier("unit"));
+        FakeBeagleTerm.In(ground, "echo no daemon >&2; exit 1");
+        Directory.CreateDirectory(ground.Ledgers);
+        var ledger = Path.Combine(ground.Ledgers, "dead.json");
+        File.WriteAllText(ledger, Dead);
+
+        var first = await ground.Run("reap");
+        Assert.Contains("reaped run dead", first.Stderr);
+        Assert.Contains("chk-9", await File.ReadAllTextAsync(ledger));
+        Assert.DoesNotContain("nonexistent", await File.ReadAllTextAsync(ledger));
+        // The run is reaped once: what is left is BeagleTerm's, and nothing is printed about it.
+        var second = await ground.Run("reap");
+        Assert.Equal((0, ""), (second.Exit, second.Stderr));
+
+        var beagleterm = FakeBeagleTerm.In(ground);
+        await ground.Run("reap");
+        Assert.Equal(["chk-9 cancelled"], beagleterm.Told);
+        Assert.Empty(Directory.GetFiles(ground.Ledgers));
+    }
+
+    [Fact]
+    public async Task AReapDropsACheckBeagleTermNoLongerKnows()
+    {
+        using var ground = RunnerGround.Create(RunnerGround.Tier("unit"));
+        var beagleterm = FakeBeagleTerm.In(ground, Forgets);
+        Directory.CreateDirectory(ground.Ledgers);
+        File.WriteAllText(Path.Combine(ground.Ledgers, "dead.json"), Dead);
+
+        await ground.Run("reap");
+
+        Assert.Empty(beagleterm.Told);
+        Assert.Empty(Directory.GetFiles(ground.Ledgers));
+    }
+
+    [Fact]
+    public async Task ARunThatCannotEndItsCheckLeavesItsLedgerNamingOnlyThat()
+    {
+        using var ground = RunnerGround.Create(RunnerGround.Tier("unit"));
+        ground.Cases("unit", "a passed 0.1");
+        var beagleterm = FakeBeagleTerm.In(ground, "[ -f \"$dir/records\" ] && { echo no daemon >&2; exit 1; }");
+
+        var run = await ground.Run();
+
+        Assert.True(run.Exit == 0, run.ToString());
+        var left = JsonDocument.Parse(await File.ReadAllTextAsync(Assert.Single(Directory.GetFiles(ground.Ledgers)))).RootElement;
+        Assert.Equal(beagleterm.Ids, left.GetProperty("checks").EnumerateArray().Select(c => c.GetString()));
+        Assert.Empty(left.GetProperty("resources").EnumerateArray());
+    }
+
+    // Knows no id it is given, as a BeagleTerm that restarted does.
+    private const string Forgets = "case \"$record\" in *'\"id\"'*) echo not-found >&2; exit 1;; esac";
+
+    // Answers nothing, having said so in hung-<n>.
+    private const string Hang = "echo x > \"$dir/hung-$$\"; exec sleep 300";
+
+    private static readonly Notify.CheckEnd Passed = new(true, 0, 1, 0, 0, [], []);
+
+    private static Notify.CheckReporter Reporter(RunnerGround ground, TimeProvider time) =>
+        Notify.CheckReporter.For(name => name == "HOME" ? ground.Home : null, ground.Repo, TextWriter.Null, time);
+
+    /// <summary>Waits until <paramref name="count"/> calls hang, then lets the last one's time run out.</summary>
+    private static async Task TimeOut(RunnerGround ground, FakeTimeProvider time, int count)
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        while (Directory.GetFiles(Path.Combine(ground.Home, ".beagle-term"), "hung-*").Length < count) await Task.Delay(5, deadline.Token);
+        time.Advance(Notify.CheckReporter.CallTimeout);
+    }
+
+    [Fact(Timeout = 60_000)]
+    public async Task AnEndNotAnsweredInTimeIsToldAgainAndTheChecksAfterItAreTold()
+    {
+        using var ground = RunnerGround.Create(RunnerGround.Tier("unit"));
+        var beagleterm = FakeBeagleTerm.In(ground, $"case \"$record\" in *passed*) [ -f \"$dir/slow\" ] || {{ echo x > \"$dir/slow\"; {Hang}; }};; esac");
+        var time = new FakeTimeProvider();
+        var closed = new List<string>();
+        await using (var reporter = Reporter(ground, time))
+        {
+            reporter.End(reporter.Begin(new Notify.CheckStart("test", "unit", "testwalk")), Passed, closed.Add);
+            await TimeOut(ground, time, 1);
+            reporter.End(reporter.Begin(new Notify.CheckStart("test", "api", "testwalk")), Passed, closed.Add);
+        }
+
+        Assert.Equal(["unit running", "unit passed", "api running", "api passed"], beagleterm.Told);
+        Assert.Equal([beagleterm.Ids[0], beagleterm.Ids[2]], closed);
+    }
+
+    [Fact(Timeout = 60_000)]
+    public async Task AnEndKeptButNotAnsweredInTimeIsNotASecondCheck()
+    {
+        using var ground = RunnerGround.Create(RunnerGround.Tier("unit"));
+        var beagleterm = FakeBeagleTerm.In(ground, $$"""
+            case "$record" in *passed*)
+              [ -f "$dir/slow" ] && { echo not-found >&2; exit 1; }
+              echo x > "$dir/slow"
+              printf '{"id":"chk-%s","args":"","got":%s}\n' "$$" "$record" >> "$dir/records"
+              {{Hang}};;
+            esac
+            """);
+        var time = new FakeTimeProvider();
+        var closed = new List<string>();
+        await using (var reporter = Reporter(ground, time))
+        {
+            reporter.End(reporter.Begin(new Notify.CheckStart("test", "unit", "testwalk")), Passed, closed.Add);
+            await TimeOut(ground, time, 1);
+        }
+
+        Assert.Equal(["unit running", "unit passed"], beagleterm.Told);
+        Assert.Equal([beagleterm.Ids[0]], closed);
+    }
+
+    [Fact(Timeout = 60_000)]
+    public async Task ABeagleTermThatStopsAnsweringIsLeftAloneAfterTheSecondCall()
+    {
+        using var ground = RunnerGround.Create(RunnerGround.Tier("unit"));
+        var beagleterm = FakeBeagleTerm.In(ground, $"[ -f \"$dir/records\" ] && {{ {Hang}; }}");
+        var time = new FakeTimeProvider();
+        var closed = new List<string>();
+        await using (var reporter = Reporter(ground, time))
+        {
+            reporter.End(reporter.Begin(new Notify.CheckStart("test", "unit", "testwalk")), Passed, closed.Add);
+            reporter.End(reporter.Begin(new Notify.CheckStart("test", "api", "testwalk")), Passed, closed.Add);
+            await TimeOut(ground, time, 1);
+            await TimeOut(ground, time, 2);
+        }
+
+        Assert.Equal(["unit running"], beagleterm.Told);
+        Assert.Equal(2, Directory.GetFiles(Path.Combine(ground.Home, ".beagle-term"), "hung-*").Length);
+        Assert.Empty(closed);
+    }
+
+    [Fact]
+    public async Task ABuildThatPassedHasWarningsAndNoErrors()
+    {
+        using var ground = RunnerGround.Create("build \"sh\" \"build.sh\"\n" + RunnerGround.Tier("unit"));
+        ground.Cases("unit", "a passed 0.1");
+        ground.Write("gen.go", "");
+        ground.Write("a.c", "");
+        ground.Write("build.sh", "echo 'gen.go:1: wrote 3 types'\necho 'a.c:3:1: warning: unused'\n");
+        var beagleterm = FakeBeagleTerm.In(ground);
+
+        await ground.Run();
+
+        var end = beagleterm.End("testwalk build");
+        Assert.Equal(("passed", 0, 1), (end.GetProperty("state").GetString(), end.GetProperty("errors").GetInt32(), end.GetProperty("warnings").GetInt32()));
+        Assert.Equal(["unused"], Messages(end));
+    }
+
     [Fact]
     public async Task TheLedgerNamesACheckOnlyWhileItIsOpen()
     {
@@ -250,8 +404,11 @@ public sealed class CheckReporterTests
         Assert.Contains("chk-1", await File.ReadAllTextAsync(file));
         ledger.CheckClosed("chk-1");
         Assert.DoesNotContain("checks", await File.ReadAllTextAsync(file));
+        ledger.CheckOpened("chk-2");
         ledger.Delete();
-        ledger.CheckClosed("chk-1");
+        // Torn down, but BeagleTerm still shows the check: it is named until that ends.
+        Assert.Contains("chk-2", await File.ReadAllTextAsync(file));
+        ledger.CheckClosed("chk-2");
         Assert.False(File.Exists(file));
     }
 }

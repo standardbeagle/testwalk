@@ -288,7 +288,14 @@ public static class TestCommand
         var clean = true;
         foreach (var reaped in (await LedgerReaper.ReapDeadAsync(ledgers, services)).AddRange(await LedgerReaper.ReapDeadAsync(EarlierLedgers(ledgers), services)))
         {
-            foreach (var check in reaped.Checks) checks.Abandoned(check);
+            var open = reaped.Checks.Length;
+            foreach (var check in reaped.Checks)
+                checks.Abandoned(check, () =>
+                {
+                    // Told one after another, so no two of these run at once.
+                    if (--open == 0) LedgerReaper.ChecksEnded(reaped);
+                });
+            if (reaped.OnlyChecks) continue;
             if (reaped.Unreadable is { } why)
             {
                 clean = false;
