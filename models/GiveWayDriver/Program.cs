@@ -94,7 +94,9 @@ sealed class GiveWayDriver : IDriverHandler
             case "end" or "endWithoutRoom":
                 var yields = Yields();
                 Go(Plain);
-                await UntilAsync(() => StateOf(Plain) == "Ended" && (StateOf(Container) == "Runs" || Yields() > yields));
+                // Asked once, a model gives way before its next command though the room has come back since, and is taken up again at
+                // once: with room, that it gave way is not yet the end of the step.
+                await UntilAsync(() => StateOf(Plain) == "Ended" && (StateOf(Container) == "Runs" || (_room != "Enough" && Yields() > yields)));
                 return DriverHost.Done();
             case "endContainer":
                 Go(Container);
