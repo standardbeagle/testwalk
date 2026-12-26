@@ -28,6 +28,19 @@ public sealed class LostTime : IDisposable
     /// <summary>The host's CPU stall in that time.</summary>
     public TimeSpan Stall => TimeSpan.FromTicks(Interlocked.Read(ref _stall));
 
+    /// <summary>
+    /// Waits for <paramref name="change"/> with nothing running, and says how long that was and how much the host stalled in it,
+    /// less what is counted as lost already. How <paramref name="change"/> ended is its owner's to see.
+    /// </summary>
+    public async Task<(TimeSpan Time, TimeSpan Stall)> IdleAsync(Task change)
+    {
+        var (since, lost, stalled, lostStall) = (_time.GetTimestamp(), Total, _pressure?.SomeTotal(), Stall);
+        await Task.WhenAny(change);
+        var time = _time.GetElapsedTime(since) - (Total - lost);
+        var stall = HostLoad.Stalled(stalled, _pressure?.SomeTotal()) - (Stall - lostStall);
+        return (time > TimeSpan.Zero ? time : TimeSpan.Zero, stall > TimeSpan.Zero ? stall : TimeSpan.Zero);
+    }
+
     private async Task WatchAsync(CancellationToken done)
     {
         try

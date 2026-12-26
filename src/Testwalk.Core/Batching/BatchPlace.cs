@@ -66,6 +66,30 @@ public sealed class BatchPlace
         return variables;
     }
 
+    /// <summary>What stands at the top of the batch's temporary directory now, for <see cref="Forget"/>.</summary>
+    public HashSet<string> InTemp() => [.. System.IO.Directory.EnumerateFileSystemEntries(Temp)];
+
+    /// <summary>
+    /// Removes what came into the temporary directory since <paramref name="before"/>: the leavings of a process that was stopped in
+    /// the middle, which it must not find when it is run again. The reason when it could not.
+    /// </summary>
+    public string? Forget(HashSet<string> before)
+    {
+        try
+        {
+            foreach (var path in InTemp().Where(p => !before.Contains(p)))
+            {
+                if (System.IO.Directory.Exists(path) && new DirectoryInfo(path).LinkTarget is null) System.IO.Directory.Delete(path, recursive: true);
+                else File.Delete(path);
+            }
+            return null;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return $"could not clear {Temp}: {e.Message}";
+        }
+    }
+
     /// <summary>Removes the batch's directory; the reason when it could not (a file a process still holds, or one it may not remove).</summary>
     public string? Remove()
     {

@@ -46,7 +46,9 @@
 - **A running suite gives room back when it is asked.** A scheduler names a file in `TMAN_ROOM_FILE` and writes there what the
   run may use now (`{"cores": 4, "memMb": 2048, "now": false}`). Between two pieces, or at once with `now`, the run goes on
   in fewer slots, or waits in none; when it is given room again it goes on. What had reported stands, only the rest of a
-  piece stopped in the middle runs again, and none of it counts as a void. For driver tiers.
+  piece stopped in the middle runs again, and none of it counts as a void. A driver tier's pieces are its batches, a models
+  tier's its models' commands: one stopped in the middle runs again whole, one that runs a container (`tlc`, `kw verify`) comes
+  to its end first. A `run` tier is one command and gives nothing back.
   0 cores or 0 MB is no room; anything above is at least one slot. The time without room, or frozen, is not the tier's; a tier
   that had less room than it could use is only warned about its budget, and not measured again. While a tier follows the file
   it says so beside it, in a file with the extension `follows` (`{"pid": 123, "startTicks": 456}`), so that only a run that

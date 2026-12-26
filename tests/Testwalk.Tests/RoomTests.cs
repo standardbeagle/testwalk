@@ -183,16 +183,16 @@ public sealed class RoomRunTests
         return ground;
     }
 
-    private static void Say(RunnerGround ground, object room)
+    internal static void Say(RunnerGround ground, object room)
     {
         File.WriteAllText(ground.Room + ".new", JsonSerializer.Serialize(room));
         File.Move(ground.Room + ".new", ground.Room!, overwrite: true);
     }
 
-    private static string[] Log(RunnerGround ground, string word) =>
+    internal static string[] Log(RunnerGround ground, string word) =>
         [.. ground.Read("log").Split('\n', StringSplitOptions.RemoveEmptyEntries).Where(l => l.StartsWith(word + " ", StringComparison.Ordinal)).Select(l => l[(word.Length + 1)..])];
 
-    private static async Task Until(Task run, Func<bool> what)
+    internal static async Task Until(Task run, Func<bool> what)
     {
         for (var i = 0; i < 1500 && !run.IsCompleted; i++)
         {
@@ -268,7 +268,7 @@ public sealed class RoomRunTests
     }
 
     // Every process with the word in its command line, the shell that starts the sleeps among them.
-    private static int[] Living(string word) => [.. Testwalk.Runs.ProcFs.Pids().Where(pid =>
+    internal static int[] Living(string word) => [.. Testwalk.Runs.ProcFs.Pids().Where(pid =>
     {
         try { return File.ReadAllText($"/proc/{pid}/cmdline").Contains(word, StringComparison.Ordinal) && Testwalk.Runs.ProcFs.Stat(pid) is { HasEnded: false }; }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
@@ -348,5 +348,166 @@ public sealed class RoomRunTests
         Assert.Contains(parallel ? "ROOM 1 of 2 slots" : "ROOM 1 of 1 slots", output.Stderr);
         Assert.Equal(6, Log(ground, "begin").Length);
         Assert.Equal(6, TestRun.TestsRun(TestReport.Junit, ground.Caller));
+    }
+}
+
+/// <summary>A models tier whose room is taken back and given again while it runs; the tool its nodes run is a script.</summary>
+[Trait("Tier", "Integration")]
+public sealed class RoomModelsTests
+{
+    // Notes that a command began and ended. The one the file `hold` names waits while the file is there, with a child in a session of
+    // its own, and with a directory that must not be there when it begins. The one the file `fail` names fails.
+    private const string Kw = """
+        #!/bin/sh
+        cmd=$3 model=$5
+        [ -z "$TMAN_ROOM_FILE" ] || exit 8
+        echo "begin $cmd $model" >> log
+        mkdir "$TMPDIR/mine" || exit 7
+        if [ "$(cat hold 2>/dev/null)" = "$cmd" ]; then
+          setsid sleep NAP &
+          child=$!
+          echo "held $cmd $model" >> log
+          while [ -e hold ]; do sleep 0.05; done
+          kill $child
+        fi
+        rmdir "$TMPDIR/mine"
+        echo "end $cmd $model" >> log
+        [ "$(cat fail 2>/dev/null)" != "$cmd $model" ]
+        """;
+
+    private static RunnerGround Ground(string nap, string hold, string second = "conform", int slots = 2)
+    {
+        var ground = RunnerGround.Create($$"""
+            tier "models" {
+              slots {{slots}}
+              build "chmod" "+x" "fake-kw"
+              env "TESTWALK_KW" "{repo}/fake-kw"
+              kw "check" "a.kw"
+              kw "{{second}}" "a.kw"
+              kw "check" "b.kw"
+              kw "{{second}}" "b.kw"
+              kw "check" "c.kw"
+            }
+            """);
+        foreach (var model in new[] { "a.kw", "b.kw", "c.kw", "log" }) ground.Write(model, "");
+        ground.Write("fake-kw", Kw.Replace("NAP", nap));
+        ground.Write("hold", hold);
+        ground.Room = Path.Combine(ground.Root, "room");
+        return ground;
+    }
+
+    private static string Nap() => $"120.{Random.Shared.Next(100_000_000, 1_000_000_000)}";
+
+    private static string[] All(string second = "conform") => ["check a.kw", "check b.kw", "check c.kw", $"{second} a.kw", $"{second} b.kw"];
+
+    private static string[] Sorted(RunnerGround ground, string word) => [.. RoomRunTests.Log(ground, word).Order(StringComparer.Ordinal)];
+
+    private static string[] Twice(RunnerGround ground) =>
+        [.. RoomRunTests.Log(ground, "begin").GroupBy(i => i).Where(g => g.Count() > 1).Select(g => g.Key).Order(StringComparer.Ordinal)];
+
+    [Theory]
+    [InlineData(2)]
+    [InlineData(1)]
+    public async Task All_room_taken_at_once_holds_no_process_and_only_the_command_that_ran_runs_again(int slots)
+    {
+        var nap = Nap();
+        using var ground = Ground(nap, "conform", slots: slots);
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var run = ground.Run(TimeProvider.System);
+        await RoomRunTests.Until(run, () => RoomRunTests.Log(ground, "held").Length == slots);
+        Assert.NotEmpty(RoomRunTests.Living(nap));
+
+        var follows = Path.ChangeExtension(ground.Room!, "follows");
+        Assert.True(File.Exists(follows));
+        RoomRunTests.Say(ground, new { cores = 0, now = true });
+        await RoomRunTests.Until(run, () => RoomRunTests.Living(nap).Length == 0);
+        await Task.Delay(3000);
+        Assert.Empty(RoomRunTests.Living(nap));
+        Assert.False(run.IsCompleted);
+        Assert.True(File.Exists(follows));
+        File.Delete(Path.Combine(ground.Repo, "hold"));
+        File.Delete(ground.Room!);
+        var output = await run;
+
+        Assert.True(output.Exit == 0, output.ToString());
+        Assert.False(File.Exists(follows));
+        Assert.Contains("ROOM 0 of ", output.Stderr);
+        Assert.Contains("1 of 2 commands had ended", output.Stderr);
+        Assert.Equal(All(), Sorted(ground, "end"));
+        Assert.Equal(slots == 2 ? ["conform a.kw", "conform b.kw"] : ["conform a.kw"], Twice(ground));
+        Assert.Equal(5, TestRun.TestsRun(TestReport.Junit, ground.Caller));
+        var summary = JsonDocument.Parse(File.ReadAllText(Path.Combine(ground.Caller, TestRun.SummaryFile))).RootElement;
+        Assert.InRange(summary.GetProperty("tiers")[0].GetProperty("wallSeconds").GetDouble(), 0.05, clock.Elapsed.TotalSeconds - 2.5);
+    }
+
+    [Fact]
+    public async Task Room_taken_without_haste_lets_the_command_end_and_starts_no_other()
+    {
+        var nap = Nap();
+        using var ground = Ground(nap, "check");
+        var run = ground.Run();
+        await RoomRunTests.Until(run, () => RoomRunTests.Log(ground, "held").Length == 2);
+
+        RoomRunTests.Say(ground, new { memMb = 0 });
+        await Task.Delay(1500);
+        File.Delete(Path.Combine(ground.Repo, "hold"));
+        await RoomRunTests.Until(run, () => RoomRunTests.Log(ground, "end").Length == 2);
+        await Task.Delay(1000);
+        Assert.False(run.IsCompleted);
+        Assert.Equal(["check a.kw", "check b.kw"], Sorted(ground, "begin"));
+        RoomRunTests.Say(ground, new { cores = 1 });
+        var output = await run;
+
+        Assert.True(output.Exit == 0, output.ToString());
+        Assert.Contains("ROOM 1 of 2 slots", output.Stderr);
+        Assert.Equal(All(), Sorted(ground, "begin"));
+        Assert.Equal(All(), Sorted(ground, "end"));
+        Assert.Equal(5, TestRun.TestsRun(TestReport.Junit, ground.Caller));
+    }
+
+    // Ending `docker run` leaves its container: a command that runs one is let go to its end.
+    [Fact]
+    public async Task A_command_that_runs_a_container_comes_to_its_end_though_asked_at_once()
+    {
+        var nap = Nap();
+        using var ground = Ground(nap, "verify", second: "verify");
+        var run = ground.Run();
+        await RoomRunTests.Until(run, () => RoomRunTests.Log(ground, "held").Length == 2);
+
+        RoomRunTests.Say(ground, new { cores = 0, now = true });
+        await Task.Delay(2500);
+        Assert.NotEmpty(RoomRunTests.Living(nap));
+        File.Delete(Path.Combine(ground.Repo, "hold"));
+        await RoomRunTests.Until(run, () => RoomRunTests.Log(ground, "end").Length == 4);
+        await Task.Delay(1000);
+        Assert.False(run.IsCompleted);
+        Assert.DoesNotContain("check c.kw", RoomRunTests.Log(ground, "begin"));
+        File.Delete(ground.Room!);
+        var output = await run;
+
+        Assert.True(output.Exit == 0, output.ToString());
+        Assert.Empty(Twice(ground));
+        Assert.Equal(5, TestRun.TestsRun(TestReport.Junit, ground.Caller));
+    }
+
+    [Fact]
+    public async Task What_had_failed_before_the_room_was_taken_stays_failed_and_is_told_once()
+    {
+        var nap = Nap();
+        using var ground = Ground(nap, "conform");
+        ground.Write("fail", "check a.kw");
+        var run = ground.Run();
+        await RoomRunTests.Until(run, () => RoomRunTests.Log(ground, "held").Length == 2);
+
+        RoomRunTests.Say(ground, new { cores = 0, now = true });
+        await RoomRunTests.Until(run, () => RoomRunTests.Living(nap).Length == 0);
+        File.Delete(Path.Combine(ground.Repo, "fail"));
+        File.Delete(Path.Combine(ground.Repo, "hold"));
+        File.Delete(ground.Room!);
+        var output = await run;
+
+        Assert.True(output.Exit == 1, output.ToString());
+        Assert.Single(output.Events, e => e.GetProperty("test").GetString() == "kw check a.kw");
+        Assert.Equal(["conform a.kw", "conform b.kw"], Twice(ground));
     }
 }

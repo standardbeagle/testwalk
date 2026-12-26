@@ -35,10 +35,14 @@ public sealed class LedgeredProcesses(RunLedger ledger, string setsid, string wo
     // Read one line; exec the command only if it came (EOF means the runner died first).
     private const string Gate = "read -r go || exit 1; exec \"$@\"";
 
+    /// <summary>How long a killed process may take to be gone (one that waits for a disk, say) before the cancel is thrown all the same.</summary>
+    private static readonly TimeSpan EndWait = TimeSpan.FromSeconds(2);
+
     /// <summary>
     /// Runs <paramref name="argv"/> in the repository with this process's environment, less every
     /// <c>TESTWALK_TEST_*</c> variable it inherited, plus colour off (<see cref="PlainOutput"/>), then <paramref name="variables"/>, output bounded, and returns what it printed once it and every
-    /// process it left in its group are gone. A program the host lacks is
+    /// process it left in its group are gone. A cancel ends it with everything below it, a session of its own or not
+    /// (<see cref="LedgerTeardown.KillTree"/>), and is thrown once it has ended. A program the host lacks is
     /// <see cref="CheckToolMissingException"/>, found as a shell standing in the repository would.
     /// <paramref name="label"/> names it to the credentials scan (<c>tier 'unit'</c>), never by its
     /// argv, which may carry a secret.
@@ -52,8 +56,32 @@ public sealed class LedgeredProcesses(RunLedger ledger, string setsid, string wo
             // What the command left in its group (a background child holding the output pipes) ends
             // with it, so the output reaches its end and nothing outlives the step that made it.
             Exited: _ => LedgerTeardown.KillGroup(recorded!, ownRun: true));
-        var output = await BoundedProcess.RunAsync(workingDirectory, gated, BoundedProcess.DefaultMaxOutputBytes, ct,
-            [CheckCli.InputVariable, Runs.EarlierNames.Of(CheckCli.InputVariable)!, .. InheritedContract()], Runs.EarlierNames.WithEarlier(PlainOutput.Under(variables)).ToImmutableDictionary(), hooks);
+        // The tree goes first, while the command still stands above it: once that is dead nothing says whose its children were.
+        using var kill = new CancellationTokenSource();
+        await using var stopped = ct.Register(() =>
+        {
+            try
+            {
+                if (recorded is not null) LedgerTeardown.KillTree(recorded);
+            }
+            finally
+            {
+                kill.Cancel();
+            }
+        });
+        ProcessOutput output;
+        try
+        {
+            output = await BoundedProcess.RunAsync(workingDirectory, gated, BoundedProcess.DefaultMaxOutputBytes, kill.Token,
+                [CheckCli.InputVariable, Runs.EarlierNames.Of(CheckCli.InputVariable)!, .. InheritedContract()], Runs.EarlierNames.WithEarlier(PlainOutput.Under(variables)).ToImmutableDictionary(), hooks);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            var since = Stopwatch.StartNew();
+            while (recorded is not null && since.Elapsed < EndWait && ProcFs.Stat(recorded.Pid) is { HasEnded: false } now && now.StartTime == recorded.StartTime)
+                await Task.Delay(10, CancellationToken.None);
+            throw;
+        }
         scan.Text($"the output of {label}", output.Stdout + "\n" + output.Stderr);
         return output;
     }
