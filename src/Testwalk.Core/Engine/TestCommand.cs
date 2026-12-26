@@ -25,7 +25,7 @@ public static class TestCommand
         "       testwalk driver dotnet|go|gtest|ctest|vitest|playwright|cargo   (serves the driver protocol on stdin/stdout)\n" +
         "       testwalk reap\n" +
         "       testwalk init dotnet|ts\n" +
-        "       testwalk init models [dotnet|ts|go|cpp|rust|kw] [--name <entity>]\n" +
+        "       testwalk init models [dotnet|ts|go|cpp|rust|kw] [--name <entity>] [--seams]\n" +
         "       testwalk services up|status";
 
     public static async Task<int> RunAsync(IReadOnlyList<string> args, Func<string, string?> environment, string workingDirectory,

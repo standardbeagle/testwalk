@@ -106,7 +106,8 @@ as Vitest and Playwright write them) does not find, so a .NET tier reports `trx`
 Placeholders: `{reports}` (the tier's own report directory), `{repo}` (the repository's root, an absolute
 path: the directory holding the test file), `{select}`, `{pg.host}`, `{pg.port}`, `{pg.database}`, `{pg.app_user}`, `{pg.app_password}`,
 `{pg.app_url}`, `{pg.owner_user}`, `{pg.owner_password}`, `{pg.owner_url}`, `{oidc.issuer}`,
-`{oidc.client_id}`, `{oidc.client_secret}`, `{app.url}`, `{app.port}`. Each stands only where its
+`{oidc.client_id}`, `{oidc.client_secret}`, `{app.url}`, `{app.port}`, and in a driver tier's driver arguments and `env`
+values `{batch}` and `{batch.dir}`, each batch's name and directory ([scheduling.md](scheduling.md#slots)). Each stands only where its
 value exists, and the reader refuses it anywhere else with its line: a `build` takes none (it runs
 before any service), `migrate` only `{pg.*}`, `serve` and its `env` the services the file declares,
 a tier's `run`, `select`, `env`, `build` and model nodes `{reports}`, `{repo}` and the services its `needs` names, and `{select}` only in a
@@ -927,6 +928,9 @@ under the original runner.
 | `driver "<name>" <args>...` | tier | the tier's tests are listed, ordered and run by a built-in driver: `dotnet`, `go`, `gtest`, `ctest`, `vitest`, `playwright`, `cargo` ([driver-protocol.md](driver-protocol.md)) |
 | `driver-command <argv>...` | tier | the same, by any program that speaks the driver protocol |
 | `flake-retries N` | driver tier | a failed test runs again alone up to N times (0 to 5, default 1); passing then labels it a flake |
+| `slots N` | driver or models tier | how many batches (a `parallel` driver's, or a models tier's models) run at once (1 to 64; default what tman allows when it is on `PATH`, else half the cores; `--slots` overrides it; [scheduling.md](scheduling.md#slots)) |
+| `batch-stall "<duration>"` | driver tier | a batch with no test's result for this long is void and its tests run again (default `"10m"`; [scheduling.md](scheduling.md#void-and-drain)) |
+| `batch-target "<duration>"` | driver tier | the duration each of the driver's batches aims at, from the history's seconds per test (default `"20s"`; `--batch-target` overrides it for every tier; [scheduling.md](scheduling.md#batches)) |
 | `fail-fast` | top level | a driver tier stops after the batch holding its first failure that is not a flake (also `--fail-fast`) |
 | `notify "beagleterm" ["<process>"]` | top level | post each failure to BeagleTerm, and message the process when one is named ([scheduling.md](scheduling.md)) |
 | `notify-command "<shell>"` | top level | run the command per failure, the event's JSON on its stdin |
@@ -940,7 +944,7 @@ under the original runner.
 | `fast #true` | tier (not a models tier) | `testwalk fast` runs the tier whole when its `watch` reaches the change (always, with no `watch`) |
 
 A driver tier takes no `run`, `select` or `reports` other than `junit`; its arguments take the tier's
-placeholders. The command's options (`--fail-fast`, `--no-schedule`, `--no-history`, `--base`, `--events`,
+placeholders. The command's options (`--fail-fast`, `--no-schedule`, `--no-history`, `--resume`, `--base`, `--batch-target`, `--slots`, `--events`,
 `--notify`, `--notify-command`) come before `--select`, which still takes the rest of the line.
 
 stdout carries one `testwalk.event/1` JSON line per failure or flake as it happens, then the result line,
@@ -1015,6 +1019,34 @@ after the flag, if there is one, names the invariant that must break, as the mod
 one then fails the node. TLC stops at the first violation it finds, so in a model that breaks several, a `tlc`
 node may report another than the one named; `check` reports them all. A deadlock or a truncated exploration is never the
 expected violation. A model that does not load still fails the node, and a fault is still `unreadable`.
+
+**Each model is a batch, and the models run side by side.** A model's nodes (its `gen`, `check`, `tlc`, `run`, in the
+file's order) run in turn in one slot, so a `run` still reads what its `gen` wrote; different models run at once, as
+many as the slots ([scheduling.md](scheduling.md#slots): `slots N`, `--slots`, tman's room, or the cores). A
+model's slot counts as one core and 768 MB, not a driver batch's two cores and 1 GB: statewalk and its driver step
+one scenario at a time. A
+tier that `needs` a service (a served app, the run's database) runs its models in turn unless it names `slots`:
+their drivers would drive the one product at once, and one's reset would land in another's scenario. Each model's
+batch has a directory of its own, removed when it ends: `{batch.dir}` and `{batch}` (its directory and a name unique in
+the run) stand in a node's arguments and the tier's `env` values, and its processes get `TMPDIR`, `TESTWALK_BATCH` and
+`TESTWALK_BATCH_DIR`. A `gen` node can write its scenarios into `{batch.dir}` for the `run` beside it, and a driver
+can name its database or port after `{batch}`:
+
+```kdl
+tier "models" {
+  slots 4
+  statewalk "gen" "models/order.kdl" "--out" "{batch.dir}/features"
+  statewalk "run" "models/order.kdl" "{batch.dir}/features" "--driver" "dotnet run --project Order.Driver -- --db order-{batch}"
+}
+```
+
+statewalk writes each run node's coverage beside the run's own reports, and testwalk then replaces
+`.testwalk/coverage/<tier>/<model>.json` with it by a rename: two runs in one checkout never write one file at once,
+and the repository's copy is always a whole file, the last finished run's.
+
+A model's scenarios are not split across slots: a `run` node runs them in one process, which writes one coverage file for
+them. To make each scenario a test of its own, which testwalk can select, order and leave out with `--resume`, serve the
+model in a driver tier: `driver-command "statewalk" "serve" ...` (statewalk 1.5.0 and later).
 
 Race models (each thread or process a machine, each atomic step an action) are driven through the real code with
 pause points: see [Finding races with pause points](races.md).

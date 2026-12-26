@@ -2,7 +2,8 @@
 
 A driver tier runs its likely failures first, so a red change is known, and reported, in seconds rather than
 at the end of the suite. testwalk lists the tier's tests through its driver, places each in a bucket, ranks
-within the bucket, and runs the buckets in order, one `run` request each.
+within the bucket, cuts the order into batches of about a target duration, and runs the batches in order, one
+`run` request each.
 
 ## The buckets, first match wins
 
@@ -26,6 +27,114 @@ give the same order.
 **The chance of failing** is read from the test's recent results, newest weighing most: each result counts
 0.7 times the one after it, a flake counts as a failure, and a prior of one tenth of a failure in two tenths of
 a run keeps it off 0 and 1. A test with no history is given 0.5 and one second.
+
+## Batches
+
+The order is cut, front to back, into batches of about the tier's target duration: `batch-target "20s"` in the
+tier, `--batch-target <duration>` on the command line (over every tier's), else 20 seconds. A batch's length is
+the sum of its tests' seconds from the history; a test the history has not timed counts as the whole target, so a
+first run puts each untimed unit in a batch of its own rather than guessing it short. Three rules keep the order's
+point:
+
+- **A bucket boundary ends a batch**, so an early bucket's results are reported before a later bucket's tests start.
+- **A group is never split.** A driver may give each test a `group` ([driver-protocol.md](driver-protocol.md#list)):
+  the unit its tool runs at no extra cost, a .NET test class or a Go package. The group's tests join the batch where
+  the first of them falls in the order. Starting `dotnet test` costs a few seconds while most tests take
+  milliseconds, so a batch of single tests from many classes would be mostly start-up.
+- **A unit longer than the target is a batch of its own**; batches are never cut inside one.
+
+## Slots
+
+A driver that announces `parallel` ([driver-protocol.md](driver-protocol.md#hello)) runs each batch in a driver
+process of its own, and several batches at once: the slots. Batches are taken in order, so the first ones to start
+are still the likeliest failures, and each failure is told the moment its event arrives, whichever slot it came from.
+The slot count is `--slots N` on the command line, else the tier's `slots N`, else half the cores this process may
+use (its affinity, its cgroup's CPU limit, `DOTNET_PROCESSOR_COUNT`), at least one: a test tool is itself parallel, so
+a slot is counted as two cores. The tier's line says how many and why (`12 batches of about 20 s, 4 slots (8 cores,
+2 a slot)`). A driver that does not announce `parallel` runs its batches in turn, in the process that listed them.
+
+**With tman.** testwalk does not need [tman](https://github.com/standardbeagle/tman), but when `tman` is on `PATH`
+it asks it for room instead of guessing, and never stops or changes anything tman runs:
+
+- **Inside a tman run** (`TMAN_RUN_ID` set), the slots fit what that run was admitted with (`tman list --json`: its
+  admitted cores and memory, or those of the run it is nested in), two cores and 1 GB a slot, read again between
+  waves: a capped run's grant can grow after it is admitted, and the slots widen with it. A run nested in a tman run
+  books nothing of its own, so the batches live inside that booking.
+- **On its own**, testwalk takes one hold for the tier (`tman hold --wait --pid <testwalk>`), sized to the default
+  queue's free room now (`tman queue --json`), or to `--slots` when it is named, and runs every batch under it: the
+  batches are testwalk's children, so the hold books them all, once. Between waves it takes one more slot's hold when
+  work waits and the queue admits it now, and gives the extra back when the work left no longer needs it. The holds
+  are released when the tier ends, and tman releases them itself if testwalk dies. The whole suite is never one
+  booking of a guessed size, and no batch waits in tman's queue on its own.
+
+`TESTWALK_TMAN=off` runs without tman even when it is on `PATH`.
+
+**Each batch is isolated.** testwalk makes a directory per batch under the tier's run directory and removes it when
+the batch ends. Its processes get, in their environment:
+
+- `TMPDIR` (and `TMP`, `TEMP`): a temporary directory of the batch's own, so two batches never write the same file;
+- `TESTWALK_BATCH`: the batch's name, unique in the run (`k3j9x2-unit-b4`), for instance names, database names, ports;
+- `TESTWALK_BATCH_DIR`: the batch's directory.
+
+The same name and directory stand in a driver tier's driver arguments and `env` values as `{batch}` and `{batch.dir}`.
+A project whose tests use a fixed path or name outside `TMPDIR` must take it from these, or two batches will meet.
+
+A driver tier that `needs` a service runs its batches in turn unless it names `slots`, or `--slots` is given: its tests
+may count on being alone with the service.
+
+## Void and drain
+
+A batch is **void** when its driver exits mid-run (it crashed, or the OOM killer took it), faults, answers `error`,
+says `void` (its tool was killed from outside, exit 137), cannot start, or sends no test's result for `batch-stall`
+(10 minutes unless the tier says otherwise). A void is the infrastructure's, never a test's: the tests the batch had
+reported keep their results, and the rest go back to the front of the queue, to run in another slot when there is
+one. Nothing is recorded as failed for it. A test voided three times is given up.
+
+**Drain.** Three voids within ten minutes mean the box, not the batch, is broken: it takes no more batches, what is
+running finishes, and the tier ends with an infrastructure outcome, `unreadable` with the voids named, never a test
+failure. A test that failed before it is still a failure: a product failure is a verdict whatever else broke.
+
+The lifecycle (queued, running, done or voided and requeued, given up, drained) is a statewalk model,
+[`models/batches.kdl`](../models/batches.kdl); its driver (`models/BatchesDriver`) drives testwalk's own queue, and
+the test suite runs every scenario statewalk generates from it.
+
+So a run has two vocabularies: per test `pass`, `fail`, `skip` and `flake`; per run, an infrastructure outcome when
+the box could not finish it. Failing tests are never infrastructure.
+
+## Going on from a run that was cut short
+
+`testwalk --resume` (or `TESTWALK_RESUME=1`) goes on from a run that was stopped or killed, or whose host went down.
+While a driver tier runs, each test that passes is noted under `~/.local/state/testwalk/kept`, within seconds. The next run
+with `--resume` runs only the rest, says so in its result, and names each test it left out in its report.
+
+- **Only for the same inputs**: the tree with its uncommitted changes, the checkout, the host, the tools, the tiers and the
+  selection. With any other inputs, every test runs. A test whose driver names its `inputs`
+  ([driver-protocol.md](driver-protocol.md#list)) also runs again when those differ.
+- Failed, skipped and flaky tests run again. Notes older than 24 hours are not used.
+- A run that came to its end, green or red, leaves no notes: the next run runs everything.
+- A tier judged by its requests (`route-p95`, `per-call`, `query-cost`) runs whole.
+- The time the first run spent counts in the tier's budget.
+- `--no-history` notes nothing.
+
+## Giving room back
+
+A scheduler can take room back from a suite while it runs. It names a file in `TMAN_ROOM_FILE`, and writes there, by
+renaming a whole file over it, what the run may use now:
+
+```json
+{"cores": 4, "memMb": 2048, "now": false}
+```
+
+Each field is optional. 0 cores or 0 MB is no room; anything above is at least one slot; no file is no limit. The run goes on
+in fewer slots, or waits in none, once the batches it is running end, or at once with `"now": true`. When it is given room
+again, it goes on.
+
+- Results already reported stand. Only the rest of a batch stopped in the middle runs again, and it is not a void.
+- In a models tier, a model's command that was stopped runs again whole. One that runs a container (`tlc`, `kw verify`) ends first.
+- A tier with a `run` command gives nothing back.
+- The time without room does not count as the tier's. A tier that had less room than it could use is only warned about its budget.
+- While a tier follows the file, a file beside it with the extension `follows` holds `{"pid": 123, "startTicks": 456}`.
+- A scheduler that stopped the whole run sets `TMAN_RESTART` when it starts it again. The run then goes on as with `--resume`.
 
 ## The change
 
@@ -54,12 +163,13 @@ reading or writing it; `--no-schedule` runs a driver tier in its driver's listed
 
 ## Flakes and fail-fast
 
-A failed test runs again alone, `flake-retries` times (default 1; 0 turns it off). One that passes is a flake:
+A failed test runs again alone, `flake-retries` times (default 1; 0 turns it off), in another slot's process when
+the driver is `parallel` and there is more than one slot. One that passes is a flake:
 told as a `flake` event, disclosed in the result, marked in the history, and it does not fail the tier.
 
 `--fail-fast` (or `fail-fast` at the top of the file) ends a driver tier after the batch that held its first
-failure that is not a flake: the buckets after it do not run, and the tier's line says how many tests were
-left. Tiers already end the run at the first that does not pass.
+failure that is not a flake: the batches after it do not start (those already running in other slots finish), and
+the tier's line says how many tests were left. Tiers already end the run at the first that does not pass.
 
 ## Live notification
 
