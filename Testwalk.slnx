@@ -7,6 +7,7 @@
     <Project Path="models/BatchesDriver/BatchesDriver.csproj" />
     <Project Path="models/GiveWayDriver/GiveWayDriver.csproj" />
     <Project Path="models/KeptDriver/KeptDriver.csproj" />
+    <Project Path="models/ProgramStatusDriver/ProgramStatusDriver.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Testwalk.Tests/Testwalk.Tests.csproj" />

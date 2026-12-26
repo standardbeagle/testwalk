@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The statewalk driver of models/program-status.kdl: it drives testwalk's real ProgramStatus. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Statewalk.DriverKit" Version="1.2.0" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Testwalk.Core/Testwalk.Core.csproj" />
+  </ItemGroup>
+</Project>
