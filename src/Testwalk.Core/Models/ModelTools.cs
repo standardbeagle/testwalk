@@ -38,9 +38,6 @@ public sealed record TlcContainer(string SpecDirectory, string Module, string Co
         return int.TryParse(number, out var exit) ? (exit, output.Remove(at, (end < 0 ? output.Length : end + 1) - at)) : null;
     }
 
-    /// <summary>The node's word for a config that pins a known defect: it passes when TLC finds a violation.</summary>
-    public const string ExpectViolation = "--expect-violation";
-
     /// <summary>The node's own words that testwalk reads; every other word after the module goes to TLC.</summary>
     public static readonly ImmutableArray<string> Options = ["--config", "--image", "--workers"];
 
@@ -70,7 +67,7 @@ public sealed record TlcContainer(string SpecDirectory, string Module, string Co
                 case "--config": config = check.Args[++i]; break;
                 case "--image": image = check.Args[++i]; break;
                 case "--workers": workers = check.Args[++i]; break;
-                case ExpectViolation: break;
+                case ModelCheck.ExpectViolation: break;
                 default: rest.Add(check.Args[i]); break;
             }
         }

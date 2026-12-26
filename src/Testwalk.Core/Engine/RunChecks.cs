@@ -28,7 +28,7 @@ public sealed class RunChecks(CheckReporter reporter, RunLedger ledger, Credenti
     {
         if (_builds is not { } check) return;
         _builds = null;
-        var lines = Compiler(printed);
+        var lines = Compiler(printed, passed: result is CheckResult.Pass);
         // The compiler's own errors say what the build's finding would only quote.
         var findings = lines.Any(l => l.Severity == "error") ? [] : Findings(result, []);
         reporter.End(check, new CheckEnd(result is CheckResult.Pass, CheckExitCodes.For(result), 0, 0, 0, [.. findings, .. lines], []), ledger.CheckClosed);
@@ -120,7 +120,8 @@ public sealed class RunChecks(CheckReporter reporter, RunLedger ledger, Credenti
 
     private CheckDiagnostic Diagnostic(Finding finding, string severity) => new(severity, scan.Redact($"{finding.Path}: {finding.Message}"));
 
-    private ImmutableArray<CheckDiagnostic> Compiler(string printed) =>
-        [.. _places.Compiler(printed, CheckReporter.MaxDiagnostics).Select(l =>
+    /// <summary>What a compiler said in <paramref name="printed"/>. A command that <paramref name="passed"/> had no error, whatever a line of it looks like, so only its warnings.</summary>
+    private ImmutableArray<CheckDiagnostic> Compiler(string printed, bool passed = false) =>
+        [.. _places.Compiler(printed, int.MaxValue).Where(l => !passed || !l.Error).Take(CheckReporter.MaxDiagnostics).Select(l =>
             new CheckDiagnostic(l.Error ? "error" : "warning", scan.Redact(l.Message), l.Location, l.Code))];
 }

@@ -1,10 +1,13 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 (2026-12-26)
 
 - **`testwalk kills <folder>`: which test catches which fault.** It reads the reports of runs made with and without
   faults (and what `statewalk explain --json` said of their traces), ranks the tests by the faults only they catch and
   then by faults added per second, and measures the ranking by leaving out one fault at a time. It runs and deletes nothing.
+- **`--expect-violation` on `statewalk "check"` and `statewalk "tlc"` nodes**: the node passes while the model breaks an
+  invariant and fails once it holds, so a model with its protection taken out runs beside the protected one. A word
+  after the flag names the invariant that must break. A deadlock or a truncated exploration does not count (#11, #21).
 - **A driver tier runs in batches sized by time, not one per bucket.** The failure-first order is cut into batches of
   about `batch-target` (default 20 s; `--batch-target` on the command line) from the history's seconds per test; a
   bucket boundary still ends a batch, and a test with no history counts as long. A driver may list a `group` per test
@@ -63,7 +66,6 @@
 - **A failed VSTest assertion keeps its Expected and Actual lines.** The `dotnet` driver ended a failure at the first
   line that was not indented, and VSTest indents only the first line of a message, so the event and the report held
   `Assert.Equal() Failure` and nothing of what differed. (#3)
-
 - **`testwalk init models go --seams` writes Go pause points** into the project's `internal/seams`: the guarded
   `seams.At` call, `Arm`, `Settle` and `Release` for a driver built with `-tags statewalk`, and a test that builds the
   module's programs and fails when a normal build holds a point's name or a symbol of the package. (#20)
@@ -71,6 +73,13 @@
   session of its own and that holds the driver's stderr is waited for 5 s at most, then ended with the run; before, the
   run waited for as long as it lived. What a crashed driver left in its process group is killed before the next batch
   starts, not at the run's end.
+- **One slow answer from BeagleTerm no longer stops a run's reporting.** After a single call over 5 s, the run told it
+  nothing more, and the check then open showed as running for good. The end is now told again, and reporting stops only
+  at the second failure.
+- **A killed run's check is ended even when BeagleTerm could not be told at once.** The reap deleted the only record of it,
+  so it showed as running for good. The run's ledger now keeps it until BeagleTerm has ended it.
+- **A build that passed shows no errors in the Checks panel.** A line it printed in the shape of a go error
+  (`gen.go:1: wrote 3 types`) was listed as one.
 
 ## 0.2.7 (2026-12-22)
 

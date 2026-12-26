@@ -5,13 +5,15 @@ description: Every testwalk command and option.
 
 ```
 testwalk [--tier <name>,...] [--select <item>...]   run the tiers
-         [--fail-fast] [--no-schedule] [--no-history] [--base <ref>] [--events stdout|none]
+         [--fail-fast] [--no-schedule] [--no-history] [--resume] [--base <ref>] [--batch-target <duration>] [--slots <n>] [--events stdout|none]
          [--notify beagleterm[=<to>]] [--notify-command <shell>]
 testwalk history [--tier <name>] [--json]           what the history says, likeliest to fail first
+testwalk kills <folder> [--json]                    which test catches which fault
 testwalk driver <name>                              serve a built-in driver on stdin/stdout
 testwalk reap                                       tear down what dead runs left
 testwalk init dotnet|ts                             write a platform adapter into the repository
 testwalk init models [<stack>] [--name <entity>]    scaffold a lifecycle model, a driver and the models tiers
+testwalk init models go --seams                     write Go pause points for models that stop the code between two steps
 testwalk fast [--staged] [--all]                    only the model checks and fast tiers a change reaches
 testwalk hook install|uninstall                     a git pre-commit hook running `testwalk fast --staged`
 testwalk services up|status                         this host's shared test services
@@ -26,7 +28,10 @@ testwalk --version
 | `--select <item>...` | run only matching tests; takes the rest of the line |
 | `--fail-fast` | stop a driver tier after the batch with its first failure that is not a flake |
 | `--no-schedule` | run a driver tier in the driver's listed order |
+| `--slots <n>` | how many batches of a `parallel` driver run at once, for every tier (default each tier's `slots`, else half the cores) |
+| `--batch-target <duration>` | the duration each driver batch aims at, for every tier (default each tier's `batch-target`, else `20s`) |
 | `--no-history` | neither read nor write the history |
+| `--resume` | go on from a run of the same inputs that was cut short: only the tests it had not proved run ([details](/testwalk/reference/scheduling/#going-on-from-a-run-that-was-cut-short)) |
 | `--base <ref>` | the change is what differs from `<ref>` (default: the merge base with `origin/HEAD`) |
 | `--events none` | leave stdout to the result line alone |
 | `--notify beagleterm[=<process>]` | post each failure to BeagleTerm |
@@ -46,11 +51,13 @@ Options come before `--select`, which takes the rest of the line.
 ## Other commands
 
 - `testwalk history` prints each test with its chance of failing, likeliest first. `--json` for tools.
+- `testwalk kills <folder>` ranks tests by the faults they catch. See [below](#testwalk-kills).
 - `testwalk driver <name>` serves a built-in driver on stdin and stdout, for debugging one by hand.
 - `testwalk reap` removes what dead runs left: databases, roles, realms, containers, processes.
 - `testwalk init dotnet` and `testwalk init ts` write a small adapter that reads the run's environment.
 - `testwalk init models [dotnet|ts|go|cpp|rust|kw] [--name <entity>]` writes a starter lifecycle model, a
-  statewalk driver skeleton and the models tiers. Files that exist are kept.
+  statewalk driver skeleton and the models tiers. Files that exist are kept. For Go, `--seams` writes pause points into
+  `internal/seams`, and a test that fails when a normal build contains them.
 - `testwalk fast` runs only the static model checks and `fast #true` tiers a change reaches, with no build.
   `--staged` judges the staged files; `--all` runs everything fast.
 - `testwalk hook install` writes a git pre-commit hook that runs `testwalk fast --staged --events none`;
@@ -58,5 +65,24 @@ Options come before `--select`, which takes the rest of the line.
 - `testwalk services up` starts this machine's shared Postgres and Keycloak containers, at the major versions
   the repository's file declares (Postgres 18 and Keycloak 26 without one); `status` shows them. Each run makes
   its own database, roles and realm inside them, and drops them after.
+
+## testwalk kills
+
+`testwalk kills <folder> [--json]` says which test catches which fault. It reads the reports of runs you already made. It runs
+and deletes nothing.
+
+```
+runs/none/                      reports of a run without a fault (none-2, none-3: more of them, to find flaky tests)
+runs/drops-guard/               reports of the run with that fault in the product
+runs/drops-guard/explain.json   optional: what `statewalk explain --json` said of that run's traces
+```
+
+Reports are TRX or JUnit files at the top of each folder. A test counts only when it passes in every run without a fault.
+What a run does not show is "not seen", never "catches nothing".
+
+The last lines say how far the ranking carries: each fault is left out in turn, and the kept tests are asked whether they
+still catch it. The answer is about these faults only. It is no reason by itself to delete a test.
+
+Exit codes: 0 something was judged, 2 a report does not read, 3 usage, 4 nothing was judged.
 
 The full rules for every node of the file are in [testwalk.kdl](/testwalk/reference/config/).

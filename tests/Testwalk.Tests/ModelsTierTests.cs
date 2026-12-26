@@ -281,4 +281,81 @@ public sealed class ModelsTierTests
         Assert.All(batches, b => Assert.Equal(b[0], b[2]));
         Assert.All(batches, b => Assert.False(Directory.Exists(b[1]), "a batch's directory outlived it"));
     }
+
+    /// <summary>The lamp model with an invariant that turning the lamp on breaks.</summary>
+    private static void WriteBreakable(SampleGround sample) =>
+        sample.Write("breakable.kdl", File.ReadAllText(Path.Combine(sample.Repo, "lamp.kdl")).Replace("\"lamp\"", "\"breakable\"")
+            + "\ninvariant \"stays-dark\" \"count(Lamp, On) == 0\"\n");
+
+    [Fact]
+    public async Task A_check_that_expects_a_violation_passes_while_the_model_breaks_its_invariant()
+    {
+        using var sample = new SampleGround("models");
+        WriteBreakable(sample);
+        sample.Write("testwalk.kdl", """
+            tier "any" {
+              statewalk "check" "breakable.kdl" "--expect-violation"
+            }
+            tier "named" {
+              statewalk "check" "breakable.kdl" "--expect-violation" "stays-dark"
+            }
+            """);
+
+        var run = await sample.RunAsync([]);
+
+        Assert.True(run.Exit == 0, run.ToString());
+        Assert.Equal(2, run.Lines.Count(l => l.Contains("statewalk check breakable.kdl: 1 passed") && l.Contains("found as expected: invariant stays-dark is broken")));
+        Assert.Empty(run.Events);
+    }
+
+    [Fact]
+    public async Task A_check_that_expects_a_violation_fails_once_the_model_holds_or_breaks_another_invariant()
+    {
+        using var sample = new SampleGround("models");
+        WriteBreakable(sample);
+        sample.Write("testwalk.kdl", """
+            tier "models" {
+              statewalk "check" "lamp.kdl" "--expect-violation"
+              statewalk "check" "breakable.kdl" "--expect-violation" "stays-lit"
+            }
+            """);
+
+        var run = await sample.RunAsync([]);
+
+        Assert.True(run.Exit == 1, run.ToString());
+        var failed = run.Of("fail").ToDictionary(e => e.GetProperty("test").GetString()!, e => e.GetProperty("message").GetString());
+        Assert.Equal(2, failed.Count);
+        Assert.Contains("no invariant is broken in lamp.kdl; the model holds", failed["check lamp.kdl"]);
+        Assert.Contains("invariant stays-lit is not broken in breakable.kdl; found instead: invariant stays-dark", failed["check breakable.kdl"]);
+        // statewalk alone passes a model that holds: only testwalk's line shows the failure again.
+        Assert.Contains("testwalk --tier models --select 'check lamp.kdl'", run.Of("fail").Select(e => e.GetProperty("repro").GetString()));
+    }
+
+    /// <summary>What statewalk reports, by a stand-in that prints it: which reports count as the expected violation.</summary>
+    [Theory]
+    [InlineData("check", "", 1, """{"ok":false,"truncated":false,"violations":[{"kind":"deadlock","rule":"no-deadlock","path":[]}]}""", 1, "no invariant is broken")]
+    [InlineData("check", "", 1, """{"ok":false,"truncated":true,"violations":[]}""", 1, "the exploration was truncated")]
+    [InlineData("check", "", 2, """{"ok":false,"message":"no such state"}""", 1, "statewalk refused the input")]
+    [InlineData("check", "", 3, """{"ok":false,"message":"broke"}""", 2, "faulted (exit 3)")]
+    [InlineData("tlc", "day-cap", 1, """{"ok":false,"completed":true,"findings":[{"kind":"invariant","rule":"Inv_day_cap","trace":[]}]}""", 0, "found as expected: invariant Inv_day_cap is broken")]
+    [InlineData("tlc", "day-cap", 1, """{"ok":false,"completed":true,"findings":[{"kind":"invariant","rule":"Inv_day_cap_2","trace":[]}]}""", 1, "invariant day-cap is not broken")]
+    [InlineData("tlc", "", 1, """{"ok":false,"completed":true,"findings":[{"kind":"invariant","rule":"TypeOK","trace":[]}]}""", 1, "no invariant is broken")]
+    [InlineData("tlc", "", 1, """{"ok":false,"completed":true,"findings":[{"kind":"deadlock","rule":"NoDeadlock","trace":[]}]}""", 1, "no invariant is broken")]
+    [InlineData("tlc", "", 0, """{"ok":true,"completed":true,"findings":[]}""", 1, "the model holds")]
+    public async Task Only_a_broken_invariant_is_the_expected_violation(string command, string invariant, int statewalkExit, string report, int exit, string says)
+    {
+        if (OperatingSystem.IsWindows()) return; // the stand-in is a shell script
+        using var sample = new SampleGround("models");
+        var bin = Path.Combine(sample.Home, "bin");
+        Directory.CreateDirectory(bin);
+        var statewalk = Path.Combine(bin, "statewalk");
+        File.WriteAllText(statewalk, $"#!/bin/sh\ncase \"$*\" in *--expect-violation*) exit 2;; esac\necho '{report}'\nexit {statewalkExit}\n");
+        File.SetUnixFileMode(statewalk, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        sample.Write("testwalk.kdl", $"tier \"models\" {{\n  statewalk \"{command}\" \"lamp.kdl\" \"--expect-violation\"{(invariant.Length > 0 ? $" \"{invariant}\"" : "")}\n}}\n");
+
+        var run = await sample.RunAsync([], new() { ["PATH"] = bin + ":" + Environment.GetEnvironmentVariable("PATH") });
+
+        Assert.True(run.Exit == exit, run.ToString());
+        Assert.Contains(run.Lines, l => l.Contains(says));
+    }
 }
