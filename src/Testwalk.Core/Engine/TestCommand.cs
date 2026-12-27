@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using Testwalk.Reports;
+using Testwalk.Runs;
 
 namespace Testwalk.Engine;
 
@@ -25,7 +26,7 @@ public static class TestCommand
         "       testwalk driver dotnet|go|gtest|ctest|vitest|playwright|cargo   (serves the driver protocol on stdin/stdout)\n" +
         "       testwalk reap\n" +
         "       testwalk init dotnet|ts\n" +
-        "       testwalk init models [dotnet|ts|go|cpp|rust|kw] [--name <entity>] [--seams]\n" +
+        "       testwalk init models [dotnet|ts|go|cpp|rust|python|kw] [--name <entity>] [--seams]\n" +
         "       testwalk services up|status";
 
     /// <param name="tellTerminal">Begins the reports to the terminal, once there is a run; null tells no terminal.</param>
@@ -39,11 +40,6 @@ public static class TestCommand
                 return await UsageAsync(stderr, $"driver takes one built-in driver: {string.Join(", ", Drivers.TierDriver.Builtins)}");
             return await Drivers.Builtin.DriverHost.ServeAsync(builtin, Console.In, stdout, stderr, ct);
         }
-        if (environment("HOME") is not { Length: > 0 } home)
-            return await UsageAsync(stderr, "HOME is not set; the run's ledger lives under ~/.local/state/testwalk/test-runs");
-        var ledgers = RunLedger.DirectoryUnder(home);
-        var servicesFile = HostServicesFile.PathUnder(home);
-
         if (args is ["--version"])
         {
             await stdout.WriteLineAsync($"testwalk {TestAdapters.Version}");
@@ -60,7 +56,7 @@ public static class TestCommand
         {
             try
             {
-                foreach (var line in Models.ModelsInit.Init(workingDirectory, [.. args.Skip(2)])) await stderr.WriteLineAsync($"testwalk: {line}");
+                foreach (var line in Models.ModelsInit.Init(workingDirectory, [.. args.Skip(2)], docker: DockerCli.Find(environment("PATH")) is not null)) await stderr.WriteLineAsync($"testwalk: {line}");
             }
             catch (AdapterInitRefusedException e)
             {
@@ -68,6 +64,34 @@ public static class TestCommand
             }
             return CheckExitCodes.Pass;
         }
+        if (args.Count > 0 && args[0] == "init")
+        {
+            if (args.Count != 2) return await UsageAsync(stderr, $"init takes one platform: {string.Join(" or ", TestAdapters.All.Select(a => a.Platform))}");
+            try
+            {
+                foreach (var line in TestAdapters.Init(workingDirectory, args[1], TestAdapters.Version)) await stderr.WriteLineAsync($"testwalk: {line}");
+            }
+            catch (AdapterInitRefusedException e)
+            {
+                return await UsageAsync(stderr, e.Message);
+            }
+            return CheckExitCodes.Pass;
+        }
+        if (args.Count > 0 && args[0] == "kills")
+            return await Ranking.KillsCommand.RunAsync([.. args.Skip(1)], workingDirectory, stdout, stderr);
+
+        // From here on a command needs the run's own files, or starts processes.
+        if (HostTools.NoRunOn(HostTools.ThisSystem) is { } elsewhere)
+        {
+            await stdout.WriteLineAsync(CheckCli.Render(Noun, new CheckResult.Missing(elsewhere)));
+            return CheckExitCodes.Missing;
+        }
+
+        if (environment("HOME") is not { Length: > 0 } home)
+            return await UsageAsync(stderr, "HOME is not set; the run's ledger lives under ~/.local/state/testwalk/test-runs");
+        var ledgers = RunLedger.DirectoryUnder(home);
+        var servicesFile = HostServicesFile.PathUnder(home);
+
         var fast = args.Count > 0 && args[0] == "fast";
         if (fast) args = [.. args.Skip(1)];
         if (args.Count > 0 && args[0] == "services")
@@ -90,24 +114,8 @@ public static class TestCommand
             await using var ended = Notify.CheckReporter.For(environment, workingDirectory, stderr);
             return await ReapAsync(ledgers, services, time, stderr, ended, sweepRealms: true) ? CheckExitCodes.Pass : CheckExitCodes.Unreadable;
         }
-        if (args.Count > 0 && args[0] == "init")
-        {
-            if (args.Count != 2) return await UsageAsync(stderr, $"init takes one platform: {string.Join(" or ", TestAdapters.All.Select(a => a.Platform))}");
-            try
-            {
-                foreach (var line in TestAdapters.Init(workingDirectory, args[1], TestAdapters.Version)) await stderr.WriteLineAsync($"testwalk: {line}");
-            }
-            catch (AdapterInitRefusedException e)
-            {
-                return await UsageAsync(stderr, e.Message);
-            }
-            return CheckExitCodes.Pass;
-        }
-
         if (args.Count > 0 && args[0] == "history")
             return await Scheduling.HistoryCommand.RunAsync([.. args.Skip(1)], workingDirectory, home, stdout, stderr, ct);
-        if (args.Count > 0 && args[0] == "kills")
-            return await Ranking.KillsCommand.RunAsync([.. args.Skip(1)], workingDirectory, stdout, stderr);
 
         string[]? tierNames = null;
         var selection = ImmutableArray<string>.Empty;
@@ -138,7 +146,9 @@ public static class TestCommand
         }
 
         var file = ModuleMap.PathIn(workingDirectory);
-        if (!File.Exists(file)) return await UsageAsync(stderr, $"there is no {ModuleMap.TestwalkFileName} or {TestPlan.FileName} in {workingDirectory}");
+        if (!File.Exists(file)) return await UsageAsync(stderr, $"there is no {ModuleMap.TestwalkFileName} in {workingDirectory}. "
+            + "`testwalk init models` writes one with a first model and its driver; for the tests you have, it is one line: tier \"unit\" { driver \"go\" \"./...\" } "
+            + $"(or {string.Join(", ", Drivers.TierDriver.Builtins.Where(b => b != "go"))})");
         TestPlan plan;
         try
         {
@@ -146,7 +156,7 @@ public static class TestCommand
         }
         catch (TestPlanRefusedException e)
         {
-            return await UsageAsync(stderr, e.Message);
+            return await UsageAsync(stderr, e.In(Path.GetFileName(file)));
         }
 
         ImmutableArray<TestTier> tiers;
@@ -155,7 +165,7 @@ public static class TestCommand
         else
         {
             if (tierNames.FirstOrDefault(n => plan.Tiers.All(t => t.Name != n)) is { } unknown)
-                return await UsageAsync(stderr, $"--tier names '{unknown}', which {TestPlan.FileName} does not declare; its tiers are {string.Join(", ", plan.Tiers.Select(t => t.Name))}");
+                return await UsageAsync(stderr, $"--tier names '{unknown}', which {Path.GetFileName(file)} does not declare; its tiers are {string.Join(", ", plan.Tiers.Select(t => t.Name))}");
             tiers = [.. plan.Tiers.Where(t => tierNames.Contains(t.Name))];
         }
         if (fast)

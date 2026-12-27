@@ -362,6 +362,57 @@ public sealed class TestCommandTests
         Assert.Contains("worktrack-test.kdl line 5: 'retries' is not a node the top level takes", output.Stderr);
     }
 
+    [Fact]
+    public async Task Errors_name_the_file_they_are_about()
+    {
+        using var ground = RunnerGround.Create(RunnerGround.Tier("unit"));
+        ground.Write(Testwalk.Reports.ModuleMap.TestwalkFileName, RunnerGround.Tier("unit") + "retries 3\n");
+
+        var refused = await ground.Run();
+        Assert.Contains("testwalk: testwalk.kdl line 5: 'retries' is not a node the top level takes", refused.Stderr);
+
+        ground.Write(Testwalk.Reports.ModuleMap.TestwalkFileName, RunnerGround.Tier("unit"));
+        var unknown = await ground.Run("--tier", "nope");
+        Assert.Contains("which testwalk.kdl does not declare", unknown.Stderr);
+        Assert.DoesNotContain("worktrack-test.kdl", refused.Stderr + unknown.Stderr);
+    }
+
+    [Theory]
+    [InlineData("linux", null)]
+    [InlineData("windows", "WSL2")]
+    [InlineData("macos", "Linux container")]
+    [InlineData("other", "statewalk check")]
+    public void A_system_that_cannot_run_tests_is_told_what_to_do(string system, string? says)
+    {
+        var why = Testwalk.Runs.HostTools.NoRunOn(system);
+        if (says is null) Assert.Null(why);
+        else Assert.Contains(says, why);
+    }
+
+    // Windows sets no HOME: what needs no ledger does not ask for one.
+    [Theory]
+    [InlineData(0, "--version")]
+    [InlineData(0, "--help")]
+    [InlineData(0, "init", "models", "python")]
+    [InlineData(CheckExitCodes.Usage, "reap")]
+    public async Task Only_what_keeps_a_ledger_needs_a_home(int exit, params string[] args)
+    {
+        using var ground = RunnerGround.Create(RunnerGround.Tier("unit"));
+        var stderr = new StringWriter();
+
+        var code = await TestCommand.RunAsync(args, _ => null, ground.Repo, TimeProvider.System, new CpuPressure(), TextWriter.Null, stderr, CancellationToken.None);
+
+        Assert.True(code == exit, stderr.ToString());
+        Assert.Equal(exit != 0, stderr.ToString().Contains("HOME is not set"));
+    }
+
+    [Fact]
+    public void A_missing_program_comes_with_the_step_that_gets_it()
+    {
+        Assert.Contains("dotnet tool install -g Statewalk", Testwalk.Runs.HostTools.NotOnPath("statewalk"));
+        Assert.Equal("'my-tool' is not on this host's PATH", Testwalk.Runs.HostTools.NotOnPath("my-tool"));
+    }
+
     // Checked before the builds: a host that cannot run the tiers learns it before they take minutes.
     [Fact]
     public async Task A_tier_that_needs_a_service_this_host_lacks_is_missing_naming_services_up()

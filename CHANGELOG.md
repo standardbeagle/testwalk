@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- **`testwalk init models` starts any project.** `python` is a stack of its own (found by `pyproject.toml`, `setup.py`, `manage.py` or
+  `requirements.txt`), and a project in Java, Ruby, PHP, Elixir or Swift gets the Python driver, which uses the product from outside.
+- **The first run after `init models` needs no docker.** Without docker on PATH the `tlc` line is written as a comment;
+  `statewalk check` explores the same states. A `tlc` node on a host without docker says so before anything starts, instead of
+  ending as `unreadable`.
+- **A missing program comes with the step that installs it** (statewalk, docker, setsid, Python, Node.js, Go and others), and on
+  macOS and Windows testwalk says where its runs work and what works there already.
+- **A tier whose tests were all skipped says why**: `models-run` before the driver is bound gives the driver's own reason.
+- `statewalk "run"` takes `"--binders"` with `"--binder"` in place of `"--driver"`.
+- Errors name the test file they were read from, `testwalk.kdl` or `worktrack-test.kdl`.
+
 ## 0.5.0 (2026-12-26)
 
 - **A `tlc` node limits TLC's memory: 1024 MB by default, half of it Java's heap; `"--memory" "2g"` gives it more.** Java took up to a
