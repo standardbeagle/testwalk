@@ -88,7 +88,7 @@ public sealed class FirstModelTests
         var text = File.ReadAllText(driver);
         text = Bound(text, "return {\"result\": \"unsupported\", \"message\": \"reset is not bound yet", "return {\"result\": \"ok\"}");
         text = Bound(text, "bound = perform.get(", "bound = act");
-        text = Bound(text, "if req.get(\"instance\") in ids:", "return {\"result\": \"ok\", \"state\": ids.get(req[\"instance\"], \"None\"), \"fields\": {}}");
+        text = Bound(text, "return {\"result\": \"unsupported\", \"message\": \"observe is not bound yet", "return {\"result\": \"ok\", \"state\": ids[req[\"instance\"]], \"fields\": {}}");
         text = text.Replace("def handle(req):", """
             MOVES = {("None", "create"): "Draft", ("Draft", "publish"): "Active", ("Active", "unpublish"): "Draft",
                      ("Draft", "archive"): "Archived", ("Active", "archive"): "Archived"}
