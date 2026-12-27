@@ -152,9 +152,8 @@
       "kicker": "testwalk + statewalk",
       "title": "Keep your tests. Walk what's between them.",
       "sub": "Start with one feature and one short model.",
-      "chip": "dotnet tool install -g Testwalk",
+      "chip": "One feature, one short model",
       "cta": {
-        "cmd": "dotnet tool install -g Statewalk",
         "url": "github.com/standardbeagle/testwalk"
       }
     }

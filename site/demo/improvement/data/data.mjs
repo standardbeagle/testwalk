@@ -53,7 +53,7 @@ const film = {
 		line: '<b>613</b> of these in BeagleTerm: at least one for every model.',
 	},
 	figures: {
-		scenarios: 20379, label: 'paths through BeagleTerm in one full run', time: '7 min 16 s on a standard GitHub machine',
+		scenarios: 20379, label: 'paths walked in one full run', time: '7 min 16 s on a standard GitHub machine',
 		chart: 'Models in BeagleTerm, December 2026',
 		days: [['15 Dec', 0], ['16 Dec', 2], ['17 Dec', 16], ['18 Dec', 16], ['19 Dec', 16], ['20 Dec', 49], ['21 Dec', 61], ['22 Dec', 95], ['23 Dec', 128], ['24 Dec', 195], ['25 Dec', 292], ['26 Dec', 317], ['27 Dec', 324]], named: [0, 1, 12],
 	},

@@ -197,7 +197,7 @@
  },
  "figures": {
   "scenarios": 20379,
-  "label": "paths through BeagleTerm in one full run",
+  "label": "paths walked in one full run",
   "time": "7 min 16 s on a standard GitHub machine",
   "chart": "Models in BeagleTerm, December 2026",
   "days": [

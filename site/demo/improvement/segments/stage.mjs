@@ -35,7 +35,8 @@ const scenes = {
 	},
 	async walk(d) {
 		let at = speak(d, 'w1');
-		await run(d, 'walk', 'before', Math.max(2500, d.sayDurs.w1 * 1000 - 700));
+		// The last square is filled just before the voice says how many went wrong.
+		await run(d, 'walk', 'before', d.sayDurs.w1 * 850 - 350);
 		d.beat('walked'); d.sfx('thud');
 		await at.done();
 		at = speak(d, 'f1');

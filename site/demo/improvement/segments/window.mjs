@@ -36,8 +36,9 @@ export default async function (d, {build}) {
 	const page = d.page;
 	if (build === 'before') {
 		const line = d.say('h1', {wait: false});
-		d.push('.xterm', {scale: 1.35, ms: 5000});
-		await page.keyboard.type('Run the tests', {delay: 45});
+		// Towards the list, with the terminal beside it still in the picture: the story is what the list says of it.
+		d.push(row(page), {scale: 1.7, ms: 4000});
+		await page.keyboard.type('Run the tests', {delay: 55});
 		await page.keyboard.press('Enter');
 		await until(page, (t) => t.includes(BG), BG);
 		await line;
@@ -56,7 +57,7 @@ export default async function (d, {build}) {
 		if (!t.includes(BG)) throw new Error(`the old build was to keep "${BG}"; the row says: ${t}`);
 	} else {
 		const line = d.say('x2', {wait: false});
-		d.push('.xterm', {scale: 1.35, ms: 1600});
+		d.push(row(page), {scale: 1.7, ms: 1500});
 		await page.keyboard.type('/exit', {delay: 60});
 		await page.keyboard.press('Enter');
 		await d.prep.waitScreen(page, /Bye\./);

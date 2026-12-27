@@ -83,11 +83,12 @@ window.stage = {
 	variantRun: () => print('t-var', D.variants.run, 260),
 	variantLine: () => $('var-line').classList.add('in'),
 	async figures(ms = 1200) {
-		$('fig-l').textContent = D.figures.label; $('fig-t').textContent = D.figures.time; $('fig-h').textContent = D.figures.chart; $('fig-svg').innerHTML = ''; show('figures');
+		$('fig-l').textContent = D.figures.label; $('fig-t').textContent = D.figures.time; $('fig-h').textContent = ''; $('fig-svg').innerHTML = ''; show('figures');
 		const t0 = performance.now(); await new Promise((ok) => { const f = () => { const k = Math.min(1, (performance.now() - t0) / ms); $('fig-n').textContent = n(Math.round(D.figures.scenarios * (1 - (1 - k) ** 3))); k < 1 ? requestAnimationFrame(f) : ok(); }; f(); });
 	},
 	figTime: () => $('fig-t').classList.add('in'),
 	async growth() {
+		$('fig-h').textContent = D.figures.chart;
 		const pts = D.figures.days, W = 720, base = 380, top = 40, max = Math.max(...pts.map((p) => p[1])), step = W / pts.length, bw = step - 14;
 		$('fig-svg').innerHTML = `<path d="M0 ${base}H${W}" stroke="#3d6b59" stroke-width="2"/>` + pts.map(([d, v], i) => { const h = (base - top) * v / max, x = i * step + 7; const label = D.figures.named.includes(i);
 			return `<g class="g" id="c${i}">${v ? `<path d="M${x} ${base}v${-Math.max(h - 4, 0)}q0 -4 4 -4h${bw - 8}q4 0 4 4v${Math.max(h - 4, 0)}z" fill="#74e6a6"/>` : ''}${label ? `<text x="${x + bw / 2}" y="${base - h - 12}" text-anchor="middle" font-size="25" font-weight="650">${v}</text>` : ''}${i === 0 || i === pts.length - 1 ? `<text x="${i ? x + bw : x}" y="${base + 32}" text-anchor="${i ? 'end' : 'start'}" font-size="20">${d}</text>` : ''}</g>`; }).join('');
