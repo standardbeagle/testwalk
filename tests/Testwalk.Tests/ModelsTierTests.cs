@@ -449,6 +449,7 @@ public sealed class ModelsTierTests
         var statewalk = Path.Combine(bin, "statewalk");
         File.WriteAllText(statewalk, $"#!/bin/sh\ncase \"$*\" in *--expect-violation*) exit 2;; esac\necho '{report}'\nexit {statewalkExit}\n");
         File.SetUnixFileMode(statewalk, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        File.Copy(statewalk, Path.Combine(bin, "docker")); // looked for before TLC is started, and never run here
         sample.Write("testwalk.kdl", $"tier \"models\" {{\n  statewalk \"{command}\" \"lamp.kdl\" \"--expect-violation\"{(invariant.Length > 0 ? $" \"{invariant}\"" : "")}\n}}\n");
 
         var run = await sample.RunAsync([], new() { ["PATH"] = bin + ":" + Environment.GetEnvironmentVariable("PATH") });
