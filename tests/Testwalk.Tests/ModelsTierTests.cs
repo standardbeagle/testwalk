@@ -1,4 +1,5 @@
 using Testwalk.Engine;
+using Testwalk.Models;
 
 namespace Testwalk.Tests;
 
@@ -43,11 +44,93 @@ public sealed class ModelsPlanTests
     [InlineData("statewalk \"check\" \"lamp.kdl\"\n  batch-target \"20s\"", "takes no `batch-target`")]
     [InlineData("statewalk \"lint\" \"lamp.kdl\"", "not a command a models tier runs")]
     [InlineData("statewalk \"run\" \"lamp.kdl\" \"features\"", "--driver")]
+    [InlineData("statewalk \"run\" \"lamp.kdl\" \"features\" \"--binder\" \"api\"", "--binders")]
+    [InlineData("statewalk \"run\" \"lamp.kdl\" \"features\" \"--binders\" \"b.kdl\" \"--binder\" \"api\" \"--driver\" \"x\"", "not both")]
     [InlineData("statewalk \"check\" \"lamp.kdl\"\n  run \"x\"", "takes no `run`")]
     public void A_models_tier_refuses_what_it_cannot_run(string body, string why)
     {
         var refused = Assert.Throws<TestPlanRefusedException>(() => TestPlanFile.Read($"tier \"models\" {{\n  {body}\n}}\n"));
         Assert.Contains(why, refused.Message);
+    }
+}
+
+/// <summary>What `init models` writes is run as its last lines say, in a Python project: the way a new user goes.</summary>
+[Trait("Tier", "Integration")]
+public sealed class FirstModelTests
+{
+    [Fact]
+    public async Task The_written_files_run_at_once_say_what_is_not_bound_and_pass_once_it_is()
+    {
+        using var sample = new SampleGround("models");
+        File.Delete(Path.Combine(sample.Repo, "testwalk.kdl"));
+        sample.Write("pyproject.toml", "");
+        _ = ModelsInit.Init(sample.Repo, ["--name", "order"], docker: false).ToList();
+
+        var first = await sample.RunAsync([]);
+        Assert.True(first.Exit == 0, first.ToString());
+        Assert.Contains(first.Lines, l => l.Contains("statewalk check models/order.kdl: 1 passed"));
+
+        Directory.CreateDirectory(Path.Combine(sample.Repo, "models/features"));
+        using (var gen = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("statewalk", ["gen", "models/order.kdl", "--out", "models/features"]) { WorkingDirectory = sample.Repo, RedirectStandardOutput = true })!)
+        {
+            await gen.StandardOutput.ReadToEndAsync();
+            await gen.WaitForExitAsync();
+            Assert.Equal(0, gen.ExitCode);
+        }
+        var unbound = await sample.RunAsync(["--tier", "models-run"]);
+        Assert.True(unbound.Exit == Testwalk.Reports.CheckExitCodes.Vacuous, unbound.ToString());
+        var reason = unbound.Result.GetProperty("reason").GetString();
+        Assert.Contains("each was skipped", reason);
+        Assert.Contains("reset is not bound yet", reason);
+
+        // The bindings a user would write, against a product that is a dictionary.
+        var driver = Path.Combine(sample.Repo, "models/driver/driver.py");
+        var text = File.ReadAllText(driver);
+        text = Bound(text, "return {\"result\": \"unsupported\", \"message\": \"reset is not bound yet", "return {\"result\": \"ok\"}");
+        text = Bound(text, "bound = perform.get(", "bound = act");
+        text = Bound(text, "return {\"result\": \"unsupported\", \"message\": \"observe is not bound yet", "return {\"result\": \"ok\", \"state\": ids[req[\"instance\"]], \"fields\": {}}");
+        text = text.Replace("def handle(req):", """
+            MOVES = {("None", "create"): "Draft", ("Draft", "publish"): "Active", ("Active", "unpublish"): "Draft",
+                     ("Draft", "archive"): "Archived", ("Active", "archive"): "Archived"}
+
+            def act(req):
+                to = MOVES.get((ids.get(req["instance"], "None"), req["action"])) if req["role"] == "owner" else None
+                if to is None:
+                    return {"result": "refused", "code": "no"}
+                ids[req["instance"]] = to
+                return {"result": "done"}
+
+            def handle(req):
+            """);
+        File.WriteAllText(driver, text);
+
+        var bound = await sample.RunAsync(["--tier", "models-run"]);
+        Assert.True(bound.Exit == 0, bound.ToString());
+        Assert.Contains(bound.Lines, l => l.Contains("statewalk run models/order.kdl: 88 passed, 0 failed, 0 not checked"));
+
+        // The whole line that starts with what the skeleton has there.
+        static string Bound(string text, string starts, string line)
+        {
+            var lines = text.Split('\n');
+            var at = Array.FindIndex(lines, l => l.TrimStart().StartsWith(starts, StringComparison.Ordinal));
+            Assert.True(at >= 0, $"the skeleton has no line that starts with: {starts}");
+            lines[at] = lines[at][..^lines[at].TrimStart().Length] + line;
+            return string.Join('\n', lines);
+        }
+    }
+
+    [Fact]
+    public async Task A_tlc_node_without_docker_says_so_and_how_to_go_on()
+    {
+        using var sample = new SampleGround("models");
+        sample.Write("testwalk.kdl", "tier \"models\" {\n  statewalk \"tlc\" \"lamp.kdl\"\n  env \"PATH\" \"{repo}/no-tools\"\n}\n");
+
+        var run = await sample.RunAsync([]);
+
+        Assert.True(run.Exit == Testwalk.Reports.CheckExitCodes.Missing, run.ToString());
+        var reason = run.Result.GetProperty("reason").GetString();
+        Assert.Contains("'docker' is not on this host's PATH; https://docs.docker.com/get-docker/", reason);
+        Assert.Contains("`statewalk check` explores the same states", reason);
     }
 }
 
@@ -366,6 +449,7 @@ public sealed class ModelsTierTests
         var statewalk = Path.Combine(bin, "statewalk");
         File.WriteAllText(statewalk, $"#!/bin/sh\ncase \"$*\" in *--expect-violation*) exit 2;; esac\necho '{report}'\nexit {statewalkExit}\n");
         File.SetUnixFileMode(statewalk, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        File.Copy(statewalk, Path.Combine(bin, "docker")); // looked for before TLC is started, and never run here
         sample.Write("testwalk.kdl", $"tier \"models\" {{\n  statewalk \"{command}\" \"lamp.kdl\" \"--expect-violation\"{(invariant.Length > 0 ? $" \"{invariant}\"" : "")}\n}}\n");
 
         var run = await sample.RunAsync([], new() { ["PATH"] = bin + ":" + Environment.GetEnvironmentVariable("PATH") });

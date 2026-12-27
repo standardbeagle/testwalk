@@ -352,8 +352,9 @@ public static partial class TestPlanFile
                     throw new TestPlanRefusedException(child.Line, $"statewalk '{words[0]}' is not a command a models tier runs; they are {string.Join(", ", Models.ModelCheck.Commands)}");
                 if (words[0] == "gen" && !words.Contains("--out"))
                     throw new TestPlanRefusedException(child.Line, "statewalk gen writes the scenarios a later run node reads: `statewalk \"gen\" \"model.kdl\" \"--out\" \"<dir>\"`");
-                if (words[0] == "run" && !words.Contains("--driver"))
-                    throw new TestPlanRefusedException(child.Line, "statewalk run needs its scenarios and `--driver \"<command>\"`");
+                if (words[0] == "run" && (words.Contains("--driver"), words.Contains("--binders"), words.Contains("--binder")) is not ((true, false, false) or (false, true, true)))
+                    throw new TestPlanRefusedException(child.Line, "statewalk run needs its scenarios and what drives the product: "
+                        + "`\"--driver\" \"<command>\"`, or `\"--binders\" \"<file>\" \"--binder\" \"<name>\"`, and not both");
                 if (words.Contains(Models.ModelCheck.ExpectViolation) && words[0] is not ("check" or "tlc"))
                     throw new TestPlanRefusedException(child.Line, $"{Models.ModelCheck.ExpectViolation} is for statewalk check and tlc, which look for violations; {words[0]} does not");
                 if (words[1] == Models.ModelCheck.ExpectViolation)

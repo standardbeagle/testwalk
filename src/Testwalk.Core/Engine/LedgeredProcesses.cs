@@ -198,7 +198,7 @@ public sealed class LedgeredProcesses(RunLedger ledger, string setsid, string wo
         var program = ProgramPath.Resolve(argv[0], workingDirectory, Environment.GetEnvironmentVariable("PATH"))
             ?? throw new CheckToolMissingException(argv[0].Contains('/')
                 ? $"'{argv[0]}' is not an executable file in {workingDirectory}"
-                : $"'{argv[0]}' is not on this host's PATH");
+                : HostTools.NotOnPath(argv[0]));
         return [setsid, "/bin/sh", "-c", Gate, "testwalk-test-gate", program, .. argv.AsSpan()[1..]];
     }
 

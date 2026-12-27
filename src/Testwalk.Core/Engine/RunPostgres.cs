@@ -375,7 +375,7 @@ public sealed class RunPostgres(HostService service, PostgresPlan plan, string r
             .Select(l => l[2..]).Where(f => !deleted.Contains(f)).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
         if (files is [])
             throw new CheckUnreadableException(
-                $"{TestPlan.FileName} line {plan.Line}: schema {string.Join(' ', plan.Schema)} matches no file git sees, so no change to the migrations would ever rebuild the template");
+                $"{Path.GetFileName(ModuleMap.PathIn(repo))} line {plan.Line}: schema {string.Join(' ', plan.Schema)} matches no file git sees, so no change to the migrations would ever rebuild the template");
 
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         hash.AppendData(Encoding.UTF8.GetBytes($"migrate\0{string.Join('\0', plan.Migrate.Argv)}\napp-role\0{plan.AppRole}\n"));

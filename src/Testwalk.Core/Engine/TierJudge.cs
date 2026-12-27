@@ -192,6 +192,11 @@ public static class TierJudge
             findings.Add(over);
 
         if (findings.Count > 0) return verdict(new CheckResult.Fail([.. findings])) with { FailsOnTimeAlone = untimed == 0 };
+        if (tier.Reports != TestReport.None && ran.Length == 0 && cases.Length > 0 && selection != TierSelection.Selected)
+        {
+            var why = cases.Where(c => c.Message is not null).GroupBy(c => c.Message!, StringComparer.Ordinal).OrderByDescending(g => g.Count()).FirstOrDefault()?.Key;
+            return verdict(new CheckResult.Vacuous($"tier '{tier.Name}': none of its {cases.Length} tests ran, each was skipped{(why is null ? "" : $": {Bounded(why)}")}"));
+        }
         if (tier.Reports != TestReport.None && ran.Length == 0 && selection != TierSelection.Selected)
             return verdict(new CheckResult.Vacuous($"tier '{tier.Name}' exited 0 but its {tier.Reports.ToString().ToLowerInvariant()} reports name no test that ran: a command that never reached its tests, or reports written somewhere other than {{reports}}"));
         return verdict(CheckResult.Pass.Clean);
