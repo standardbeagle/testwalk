@@ -22,6 +22,7 @@ if (process.env.FILM_BT) {
 	let code = 1; // the stacks ended by themselves
 	const gone = new Promise((ok) => stacks.once('exit', ok).once('error', ok)).then(() => { console.error('the BeagleTerm stacks have ended'); process.exit(code); });
 	const stop = (c) => { code = c; stacks.kill('SIGTERM'); return gone; };
+	server.once('error', (e) => { console.error(e.message); stop(1); });
 	process.on('SIGTERM', () => stop(0)); process.on('SIGINT', () => stop(0));
 	for (const port of [5391, 5392]) {
 		for (let i = 0; ; i++) {
