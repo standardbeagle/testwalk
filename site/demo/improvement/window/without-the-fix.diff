@@ -1,0 +1,20 @@
+diff --git a/src/BeagleTerm.SessionServer/ManagedProcess.cs b/src/BeagleTerm.SessionServer/ManagedProcess.cs
+index afface45e..ac20eeca1 100644
+--- a/src/BeagleTerm.SessionServer/ManagedProcess.cs
++++ b/src/BeagleTerm.SessionServer/ManagedProcess.cs
+@@ -392,14 +392,7 @@ internal sealed class ManagedProcess : IExitedPtyHolder
+                 {
+                     var dropped = _programStatus.DropTransient();
+                     _runningTaskIds = null;
+-                    // So does its account of the work it left running behind its turn: kept, it held the shell at
+-                    // "working · background" for as long as the terminal lived, with nothing left to run.
+-                    var heldBackground = _hasReportedBackground || _heldFor is not null;
+-                    _reportedBackground = null;
+-                    _hasReportedBackground = false;
+-                    _heldFor = null;
+-                    if (dropped || heldBackground)
+-                        ServerLog.Log($"activity: {Model.Id} {previous} is gone: its working/blocked/idle status records and background report dropped");
++                    if (dropped) ServerLog.Log($"activity: {Model.Id} {previous} is gone: its working/blocked/idle status records dropped");
+                 }
+                 _foundAgent = found;
+             }

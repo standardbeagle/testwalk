@@ -1,0 +1,485 @@
+{
+ "attach-after/check": {
+  "command": "statewalk check tests/Statewalk/models/window/agent-chat-attach.kdl",
+  "seconds": 0.07,
+  "exit": 0,
+  "last": [
+   "model agent-chat-attach: 5 machines, 5 instances, 20 actions, 6 invariants, 0 data fields",
+   "explored 48 reachable states, 96 steps",
+   "coverage targets: 30 transitions, 124 transition pairs, 0 refusal probes"
+  ],
+  "all": [
+   "model agent-chat-attach: 5 machines, 5 instances, 20 actions, 6 invariants, 0 data fields",
+   "explored 48 reachable states, 96 steps",
+   "coverage targets: 30 transitions, 124 transition pairs, 0 refusal probes"
+  ]
+ },
+ "attach-after/run": {
+  "command": "statewalk run tests/Statewalk/models/window/agent-chat-attach.kdl .film/features --driver 'node src/BeagleTerm.Frontend/scripts/statewalk-driver.mjs' --adapter rpc --deadline 60 --jobs 2",
+  "seconds": 1.08,
+  "exit": 0,
+  "last": [
+   "  refusedHeld on ask as daemon → done",
+   "  takeOver on ask as daemon → done",
+   "  attaches on ask as daemon → done",
+   "PASSED  attaches ask: TakingOver -> Attached  (transitions.feature, 0.0 s)",
+   "154 scenarios: 154 passed, 0 failed, 0 errors, 0 not checked",
+   "coverage: transitions 30/30, transition pairs 124/124, refusals 0/0"
+  ],
+  "total": 154,
+  "failed": []
+ },
+ "attach-after/unit": {
+  "command": "npx vitest run --maxWorkers=2 -t '^(?!.*late refusal of an attach that Retry replaced)' src/lib/stores/agent-chat-lifecycle src/lib/components/AcpChat",
+  "seconds": 2.08,
+  "exit": 0,
+  "last": [
+   " ✓ src/lib/components/AcpChat.mounted.test.ts (44 tests | 1 skipped) 281ms",
+   " ✓ src/lib/stores/agent-chat-lifecycle.test.ts (32 tests) 27ms",
+   " Test Files  3 passed (3)",
+   "      Tests  88 passed | 1 skipped (89)",
+   "   Start at  12:23:02",
+   "   Duration  714ms (tests 33%, import 30%, environment 18%, transform 10%, worker 6%, setup 2%)"
+  ],
+  "all": [
+   "",
+   " RUN  v5.1.2 src/BeagleTerm.Frontend",
+   "",
+   "Warning: KaTeX doesn't work in quirks mode. Make sure your website has a suitable doctype.",
+   " ✓ src/lib/components/AcpChat.permission.mounted.test.ts (13 tests) 134ms",
+   "recordAgentAttachment: no session manager for sm-1 - recording without host fields",
+   "recordAgentAttachment: no session manager for sm-1 - recording without host fields",
+   "recordAgentAttachment: no session manager for sm-1 - recording without host fields",
+   "recordAgentAttachment: no session manager for sm-1 - recording without host fields",
+   "recordAgentAttachment: no session manager for sm-1 - recording without host fields",
+   "recordAgentAttachment: no session manager for sm-1 - recording without host fields",
+   "Warning: KaTeX doesn't work in quirks mode. Make sure your website has a suitable doctype.",
+   " ✓ src/lib/components/AcpChat.mounted.test.ts (44 tests | 1 skipped) 281ms",
+   " ✓ src/lib/stores/agent-chat-lifecycle.test.ts (32 tests) 27ms",
+   "",
+   " Test Files  3 passed (3)",
+   "      Tests  88 passed | 1 skipped (89)",
+   "   Start at  12:23:02",
+   "   Duration  714ms (tests 33%, import 30%, environment 18%, transform 10%, worker 6%, setup 2%)",
+   ""
+  ]
+ },
+ "attach-before/check": {
+  "command": "statewalk check tests/Statewalk/models/window/agent-chat-attach.kdl",
+  "seconds": 0.09,
+  "exit": 0,
+  "last": [
+   "model agent-chat-attach: 5 machines, 5 instances, 20 actions, 6 invariants, 0 data fields",
+   "explored 48 reachable states, 96 steps",
+   "coverage targets: 30 transitions, 124 transition pairs, 0 refusal probes"
+  ],
+  "all": [
+   "model agent-chat-attach: 5 machines, 5 instances, 20 actions, 6 invariants, 0 data fields",
+   "explored 48 reachable states, 96 steps",
+   "coverage targets: 30 transitions, 124 transition pairs, 0 refusal probes"
+  ]
+ },
+ "attach-before/run": {
+  "command": "statewalk run tests/Statewalk/models/window/agent-chat-attach.kdl .film/features --driver 'node src/BeagleTerm.Frontend/scripts/statewalk-driver.mjs' --adapter rpc --deadline 60 --jobs 2",
+  "seconds": 1.26,
+  "exit": 1,
+  "last": [
+   "  refusedHeld on ask as daemon → done",
+   "  takeOver on ask as daemon → done",
+   "  attaches on ask as daemon → done",
+   "PASSED  attaches ask: TakingOver -> Attached  (transitions.feature, 0.0 s)",
+   "154 scenarios: 138 passed, 16 failed, 0 errors, 0 not checked",
+   "coverage: transitions 30/30, transition pairs 113/124, refusals 0/0"
+  ],
+  "total": 154,
+  "failed": [
+   40,
+   76,
+   84,
+   85,
+   86,
+   87,
+   88,
+   89,
+   90,
+   97,
+   103,
+   112,
+   113,
+   114,
+   115,
+   151
+  ],
+  "first": [
+   "scenario: retry ask: Quiet -> Waiting, then firstRefusedLate first: Replaced -> LetBy",
+   "  goesQuiet on ask as daemon → done",
+   "  retry on ask as daemon → done",
+   "  firstRefusedLate on first as daemon → done",
+   "FAILED  retry ask: Quiet -> Waiting, then firstRefusedLate first: Replaced -> LetBy  (pairs.feature, 0.0 s)",
+   "  state-mismatch: the observed state differs from the model after firstRefusedLate on first as daemon",
+   "  at: pairs.feature:290: Do firstRefusedLate on first as daemon",
+   "  instance        expected        observed",
+   "  ask             Waiting         Unsure",
+   "  shortest path: reset → goesQuiet on ask as daemon → retry on ask as daemon → firstRefusedLate on first as daemon  [the run took this path]"
+  ]
+ },
+ "attach-before/unit": {
+  "command": "npx vitest run --maxWorkers=2 -t '^(?!.*late refusal of an attach that Retry replaced)' src/lib/stores/agent-chat-lifecycle src/lib/components/AcpChat",
+  "seconds": 2.09,
+  "exit": 0,
+  "last": [
+   " ✓ src/lib/components/AcpChat.mounted.test.ts (44 tests | 1 skipped) 292ms",
+   " ✓ src/lib/stores/agent-chat-lifecycle.test.ts (32 tests) 25ms",
+   " Test Files  3 passed (3)",
+   "      Tests  88 passed | 1 skipped (89)",
+   "   Start at  12:22:58",
+   "   Duration  934ms (worker 28%, tests 25%, import 22%, environment 14%, transform 10%, setup 1%)"
+  ],
+  "all": [
+   "",
+   " RUN  v5.1.2 src/BeagleTerm.Frontend",
+   "",
+   "Warning: KaTeX doesn't work in quirks mode. Make sure your website has a suitable doctype.",
+   " ✓ src/lib/components/AcpChat.permission.mounted.test.ts (13 tests) 121ms",
+   "recordAgentAttachment: no session manager for sm-1 - recording without host fields",
+   "recordAgentAttachment: no session manager for sm-1 - recording without host fields",
+   "recordAgentAttachment: no session manager for sm-1 - recording without host fields",
+   "recordAgentAttachment: no session manager for sm-1 - recording without host fields",
+   "recordAgentAttachment: no session manager for sm-1 - recording without host fields",
+   "recordAgentAttachment: no session manager for sm-1 - recording without host fields",
+   "Warning: KaTeX doesn't work in quirks mode. Make sure your website has a suitable doctype.",
+   " ✓ src/lib/components/AcpChat.mounted.test.ts (44 tests | 1 skipped) 292ms",
+   " ✓ src/lib/stores/agent-chat-lifecycle.test.ts (32 tests) 25ms",
+   "",
+   " Test Files  3 passed (3)",
+   "      Tests  88 passed | 1 skipped (89)",
+   "   Start at  12:22:58",
+   "   Duration  934ms (worker 28%, tests 25%, import 22%, environment 14%, transform 10%, setup 1%)",
+   ""
+  ]
+ },
+ "overuse-after/check": {
+  "command": "statewalk check tests/Statewalk/fleet/models/overuse.kdl",
+  "seconds": 0.09,
+  "exit": 0,
+  "last": [
+   "model fleet-overuse: 1 machines, 1 instances, 14 actions, 1 invariants, 2 data fields",
+   "explored 9 reachable states, 67 steps",
+   "explored 101 reachable states with data, 764 steps, 0 past a field's bound",
+   "coverage targets: 67 transitions, 532 transition pairs, 56 refusal probes"
+  ],
+  "all": [
+   "model fleet-overuse: 1 machines, 1 instances, 14 actions, 1 invariants, 2 data fields",
+   "explored 9 reachable states, 67 steps",
+   "explored 101 reachable states with data, 764 steps, 0 past a field's bound",
+   "coverage targets: 67 transitions, 532 transition pairs, 56 refusal probes"
+  ]
+ },
+ "overuse-after/run": {
+  "command": "statewalk run tests/Statewalk/fleet/models/overuse.kdl .film/features --driver 'dotnet .film/driver/Fleet.Statewalk.Driver.dll' --adapter rpc --deadline 60",
+  "seconds": 0.79,
+  "exit": 0,
+  "last": [
+   "PASSED  excessEnds i1: Cancelling -> Ended  (transitions.feature, 0.0 s)",
+   "607 scenarios: 607 passed, 0 failed, 0 errors, 0 not checked; 7 distinct expected refusals not checked",
+   "coverage: transitions 67/67, transition pairs 532/532, refusals 14/56",
+   "  not checked: 42 refusal probes with no route (no-route)",
+   "  refusal codes: 14 checked, 0 not visible to the adapter",
+   "  data: Incident.escalated compared 1775, not observed 252, Incident.reply compared 1775, not observed 252"
+  ],
+  "total": 607,
+  "failed": []
+ },
+ "overuse-after/unit": {
+  "command": "dotnet test tests/BeagleTerm.Tests --nologo --filter FullyQualifiedName~BeagleTerm.Tests.Fleet",
+  "seconds": 120.67,
+  "exit": 0,
+  "last": [
+   "  ✓ built in 37.67s",
+   "  BeagleTerm.Web -> src/BeagleTerm.Web/bin/Debug/net10.0/beagle-web.dll",
+   "  BeagleTerm.Tests -> tests/BeagleTerm.Tests/bin/Debug/net10.0/BeagleTerm.Tests.dll",
+   "Test run for tests/BeagleTerm.Tests/bin/Debug/net10.0/BeagleTerm.Tests.dll (.NETCoreApp,Version=v10.0)",
+   "A total of 1 test files matched the specified pattern.",
+   "Passed!  - Failed:     0, Passed:   272, Skipped:     0, Total:   272, Duration: 1 s - BeagleTerm.Tests.dll (net10.0)"
+  ]
+ },
+ "overuse-before/check": {
+  "command": "statewalk check tests/Statewalk/fleet/models/overuse.kdl",
+  "seconds": 0.08,
+  "exit": 0,
+  "last": [
+   "model fleet-overuse: 1 machines, 1 instances, 14 actions, 1 invariants, 2 data fields",
+   "explored 9 reachable states, 67 steps",
+   "explored 101 reachable states with data, 764 steps, 0 past a field's bound",
+   "coverage targets: 67 transitions, 532 transition pairs, 56 refusal probes"
+  ],
+  "all": [
+   "model fleet-overuse: 1 machines, 1 instances, 14 actions, 1 invariants, 2 data fields",
+   "explored 9 reachable states, 67 steps",
+   "explored 101 reachable states with data, 764 steps, 0 past a field's bound",
+   "coverage targets: 67 transitions, 532 transition pairs, 56 refusal probes"
+  ]
+ },
+ "overuse-before/run": {
+  "command": "statewalk run tests/Statewalk/fleet/models/overuse.kdl .film/features --driver 'dotnet .film/driver/Fleet.Statewalk.Driver.dll' --adapter rpc --deadline 60",
+  "seconds": 0.62,
+  "exit": 1,
+  "last": [
+   "PASSED  excessEnds i1: Cancelling -> Ended  (transitions.feature, 0.0 s)",
+   "607 scenarios: 589 passed, 18 failed, 0 errors, 0 not checked; 7 distinct expected refusals not checked",
+   "coverage: transitions 67/67, transition pairs 522/532, refusals 14/56",
+   "  not checked: 42 refusal probes with no route (no-route)",
+   "  refusal codes: 14 checked, 0 not visible to the adapter",
+   "  data: Incident.escalated compared 1766, not observed 251, Incident.reply compared 1766, not observed 251"
+  ],
+  "total": 607,
+  "failed": [
+   22,
+   198,
+   206,
+   214,
+   222,
+   223,
+   226,
+   227,
+   228,
+   229,
+   230,
+   231,
+   232,
+   233,
+   234,
+   235,
+   240,
+   566
+  ],
+  "first": [
+   "scenario: detectOrphan i1: None -> Watching, then replyNeedsUser i1: Watching -> Asked",
+   "  detectOrphan on i1 as agent → done",
+   "  replyNeedsUser on i1 as agent → done",
+   "FAILED  detectOrphan i1: None -> Watching, then replyNeedsUser i1: Watching -> Asked  (pairs.feature, 0.0 s)",
+   "  state-mismatch: the observed state differs from the model after replyNeedsUser on i1 as agent",
+   "  at: pairs.feature:140: Do replyNeedsUser on i1 as agent",
+   "  instance        expected        observed",
+   "  i1              Asked           Replied",
+   "  i1.escalated    'needs-user'    ''",
+   "  shortest path: reset → detectOrphan on i1 as agent → replyNeedsUser on i1 as agent  [the run took this path]"
+  ]
+ },
+ "overuse-before/unit": {
+  "command": "dotnet test tests/BeagleTerm.Tests --nologo --filter FullyQualifiedName~BeagleTerm.Tests.Fleet",
+  "seconds": 122.54,
+  "exit": 0,
+  "last": [
+   "  ✓ built in 36.67s",
+   "  BeagleTerm.Web -> src/BeagleTerm.Web/bin/Debug/net10.0/beagle-web.dll",
+   "  BeagleTerm.Tests -> tests/BeagleTerm.Tests/bin/Debug/net10.0/BeagleTerm.Tests.dll",
+   "Test run for tests/BeagleTerm.Tests/bin/Debug/net10.0/BeagleTerm.Tests.dll (.NETCoreApp,Version=v10.0)",
+   "A total of 1 test files matched the specified pattern.",
+   "Passed!  - Failed:     0, Passed:   268, Skipped:     0, Total:   268, Duration: 1 s - BeagleTerm.Tests.dll (net10.0)"
+  ]
+ },
+ "sample/run": {
+  "command": "testwalk --no-history --events none",
+  "seconds": 2.64,
+  "exit": 1,
+  "last": [
+   "models  statewalk run members.kdl: 204 passed, 42 failed, 0 not checked",
+   "models  coverage: .testwalk/coverage/models/members.json",
+   "models  248 tests  42 failed  1.82 s  136/s  wall 2.24 s  fail",
+   "serve  stopped  0.01 s",
+   "run 01mawbvv06peq4hvr16dedt866  2 tiers  wall 2.31 s  fail",
+   "{\"check\":\"test\",\"result\":\"fail\",\"findings\":[{\"path\":\"models\",\"message\":\"run members.kdl > remove jeff: Invited -> RemovedInvite, then restore jeff: RemovedInvite -> Invited failed: state-mismatch: jeff expected Invited, observed Active; path: invite on jeff as sally → remove on jeff as sally → restore on jeff as sally (pairs.feature:94: Do restore on jeff as sally)\\n  instance | expected | observed\\n  jeff | Invited | Active\",\"fix\":\"testwalk --tier models --select 'run members.kdl > remove jeff: Invited -> RemovedInvite, then restore jeff: RemovedInvite -> Invited'\"},{\"path\":\"models\",\"message\":\"run members.kdl > remove kim: Invited -> RemovedInvite, then restore kim: RemovedInvite -> Invited failed: state-mismatch: kim expected Invited, observed Active; path: invite on kim as sally → remove on kim as sally → restore on kim as sally (pairs.feature:150: Do restore on kim as sally)\\n  instance | expected | observed\\n  kim | Invited | Active\",\"fix\":\"testwalk --tier models --select 'run members.kdl > remove kim: Invited -> RemovedInvite, then restore kim: RemovedInvite -> Invited'\"},{\"path\":\"models\",\"message\":\"run members.kdl > invite kim: None -> Invited, then restore jeff: RemovedInvite -> Invited failed: state-mismatch: jeff expected Invited, observed Active; path: invite on jeff as sally → invite on kim as sally → remove on jeff as sally → restore on jeff as sally (pairs.feature:310: Do restore on jeff as sally)\\n  instance | expected | observed\\n  jeff | Invited | Active\",\"fix\":\"testwalk --tier models --select 'run members.kdl > invite kim: None -> Invited, then restore jeff: RemovedInvite -> Invited'\"},{\"path\":\"models\",\"message\":\"run members.kdl > restore jeff: RemovedInvite -> Invited, then invite kim: None -> Invited failed: state-mismatch: jeff expected Invited, observed Active; path: invite on jeff as sally → remove on jeff as sally → restore on jeff as sally (pairs.feature:318: Do restore on jeff as sally)\\n  instance | expected | observed\\n  jeff | Invited | Active\",\"fix\":\"testwalk --tier models --select 'run members.kdl > restore jeff: RemovedInvite -> Invited, then invite kim: None -> Invited'\"},{\"path\":\"models\",\"message\":\"run members.kdl > restore jeff: RemovedInvite -> Invited, then sign_in jeff: Invited -> Active failed: state-mismatch: jeff expected Invited, observed Active; path: invite on jeff as sally → remove on jeff as sally → restore on jeff as sally (pairs.feature:328: Do restore on jeff as sally)\\n  instance | expected | observed\\n  jeff | Invited | Active\",\"fix\":\"testwalk --tier models --select 'run members.kdl > restore jeff: RemovedInvite -> Invited, then sign_in jeff: Invited -> Active'\"},{\"path\":\"models\",\"message\":\"run members.kdl > restore jeff: RemovedInvite -> Invited, then remove jeff: Invited -> RemovedInvite failed: state-mismatch: jeff expected Invited, observed Active; path: invite on jeff as sally → remove on jeff as sally → restore on jeff as sally (pairs.feature:338: Do restore on jeff as sally)\\n  instance | expected | observed\\n  jeff | Invited | Active\",\"fix\":\"testwalk --tier models --select 'run members.kdl > restore jeff: RemovedInvite -> Invited, then remove jeff: Invited -> RemovedInvite'\"},{\"path\":\"models\",\"message\":\"run members.kdl > invite jeff: None -> Invited, then restore kim: RemovedInvite -> Invited failed: state-mismatch: kim expected Invited, observed Active; path: invite on jeff as sally → invite on kim as sally → remove on kim as sally → restore on kim as sally (pairs.feature:420: Do restore on kim as sally)\\n  instance | expected | observed\\n  kim | Invited | Active\",\"fix\":\"testwalk --tier models --select 'run members.kdl > invite jeff: None -> Invited, then restore kim: RemovedInvite -> Invited'\"},{\"path\":\"models\",\"message\":\"run members.kdl > restore kim: RemovedInvite -> Invited, then invite jeff: None -> Invited failed: state-mismatch: kim expected Invited, observed Active; path: invite on kim as sally → remove on kim as sally → restore on kim as sally (pairs.feature:428: Do restore on kim as sally)\\n  instance | expected | observed\\n  kim | Invited | Active\",\"fix\":\"testwalk --tier models --select 'run members.kdl > restore kim: RemovedInvite -> Invited, then invite jeff: None -> Invited'\"},{\"path\":\"models\",\"message\":\"run members.kdl > restore kim: RemovedInvite -> Invited, then sign_in kim: Invited -> Active failed: state-mismatch: kim expected Invited, observed Active; path: invite on kim as sally → remove on kim as sally → restore on kim as sally (pairs.feature:438: Do restore on kim as sally)\\n  instance | expected | observed\\n  kim | Invited | Active\",\"fix\":\"testwalk --tier models --select 'run members.kdl > restore kim: RemovedInvite -> Invited, then sign_in kim: Invited -> Active'\"},{\"path\":\"models\",\"message\":\"run members.kdl > restore kim: RemovedInvite -> Invited, then remove kim: Invited -> RemovedInvite failed: state-mismatch: kim expected Invited, observed Active; path: invite on kim as sally → remove on kim as sally → restore on kim as sally (pairs.feature:448: Do restore on kim as sally)\\n  instance | expected | observed\\n  kim | Invited | Active\",\"fix\":\"testwalk --tier models --select 'run members.kdl > restore kim: RemovedInvite -> Invited, then remove kim: Invited -> RemovedInvite'\"},{\"path\":\"models\",\"message\":\"run members.kdl > sign_in kim: Invited -> Active, then restore jeff: RemovedInvite -> Invited failed: state-mismatch: jeff expected Invited, observed Active; path: invite on jeff as sally → invite on kim as sally → sign_in on kim as invitee → remove on jeff as sally → restore on jeff as sally (pairs.feature:654: Do restore on jeff as sally)\\n  instance | expected | observed\\n  jeff | Invited | Active\",\"fix\":\"testwalk --tier models --select 'run members.kdl > sign_in kim: Invited -> Active, then restore jeff: RemovedInvite -> Invited'\"},{\"path\":\"models\",\"message\":\"run members.kdl > remove kim: Invited -> RemovedInvite, then restore jeff: RemovedInvite -> Invited failed: state-mismatch: jeff expected Invited, observed Active; path: invite on jeff as sally → invite on kim as sally → remove on jeff as sally → remove on kim as sally → restore on jeff as sally (pairs.feature:666: Do restore on jeff as sally)\\n  instance | expected | observed\\n  jeff | Invited | Active\",\"fix\":\"testwalk --tier models --select 'run members.kdl > remove kim: Invited -> RemovedInvite, then restore jeff: RemovedInvite -> Invited'\"},{\"path\":\"models\",\"message\":\"run members.kdl > restore jeff: RemovedInvite -> Invited, then sign_in kim: Invited -> Active failed: state-mismatch: jeff expected Invited, observed Active; path: invite on jeff as sally → invite on kim as sally → remove on jeff as sally → restore on jeff as sally (pairs.feature:676: Do restore on jeff as sally)\\n  instance | expected | observed\\n  jeff | Invited | Active\",\"fix\":\"testwalk --tier models --select 'run members.kdl > restore jeff: RemovedInvite -> Invited, then sign_in kim: Invited -> Active'\"},{\"path\":\"models\",\"message\":\"run members.kdl > restore jeff: RemovedInvite -> Invited, then remove kim: Invited -> RemovedInvite failed: state-mismatch: jeff expected Invited, observed Active; path: invite on jeff as sally → invite on kim as sally → remove on jeff as sally → restore on jeff as sally (pairs.feature:688: Do restore on jeff as sally)\\n  instance | expected | observed\\n  jeff | Invited | Active\",\"fix\":\"testwalk --tier models --select 'run members.kdl > restore jeff: RemovedInvite -> Invited, then remove kim: Invited -> RemovedInvite'\"},{\"path\":\"models\",\"message\":\"run members.kdl > sign_in jeff: Invited -> Active, then restore kim: RemovedInvite -> Invited failed: state-mismatch: kim expected Invited, observed Active; path: invite on jeff as sally → invite on kim as sally → sign_in on jeff as invitee → remove on kim as sally → restore on kim as sally (pairs.feature:702: Do restore on kim as sally)\\n  instance | expected | observed\\n  kim | Invited | Active\",\"fix\":\"testwalk --tier models --select 'run members.kdl > sign_in jeff: Invited -> Active, then restore kim: RemovedInvite -> Invited'\"},{\"path\":\"models\",\"message\":\"run members.kdl > remove jeff: Invited -> RemovedInvite, then restore kim: RemovedInvite -> Invited failed: state-mismatch: kim expected Invited, observed Active; path: invite on jeff as sally → invite on kim as sally → remove on jeff as sally → remove on kim as sally → restore on kim as sally (pairs.feature:714: Do restore on kim as sally)\\n  instance | expected | observed\\n  kim | Invited | Active\",\"fix\":\"testwalk --tier models --select 'run members.kdl > remove jeff: Invited -> RemovedInvite, then restore kim: RemovedInvite -> Invited'\"},{\"path\":\"models\",\"message\":\"run members.kdl > restore kim: RemovedInvite -> Invited, then sign_in jeff: Invited -> Active failed: state-mismatch: kim expected Invited, observed Active; path: invite on jeff as sally → invite on kim as sally → remove on kim as sally → restore on kim as sally (pairs.feature:724: Do restore on kim as sally)\\n  instance | expected | observed\\n  kim | Invited | Active\",\"fix\":\"testwalk --tier models --select 'run members.kdl > restore kim: RemovedInvite -> Invited, then sign_in jeff: Invited -> Active'\"},{\"path\":\"models\",\"message\":\"run members.kdl > restore kim: RemovedInvite -> Invited, then remove jeff: Invited -> RemovedInvite failed: state-mismatch: kim expected Invited, observed Active; path: invite on jeff as sally → invite on kim as sally → remove on kim as sally → restore on kim as sally (pairs.feature:736: Do restore on kim as sally)\\n  instance | expected | observed\\n  kim | Invited | Active\",\"fix\":\"testwalk --tier models --select 'run members.kdl > restore kim: RemovedInvite -> Invited, then remove jeff: Invited -> RemovedInvite'\"},{\"path\":\"models\",\"message\":\"run members.kdl > suspend jeff: Active -> Suspended, then restore kim: RemovedInvite -> Invited failed: state-mismatch: kim expected Invited, observed Active; path: invite on jeff as sally → invite on kim as sally → sign_in on jeff as invitee → suspend on jeff as sally → remove on kim as sally → restore on kim as sally (pairs.feature:1296: Do restore on kim as sally)\\n  instance | expected | observed\\n  kim | Invited | Active\",\"fix\":\"testwalk --tier models --select 'run members.kdl > suspend jeff: Active -> Suspended, then restore kim: RemovedInvite -> Invited'\"},{\"path\":\"models\",\"message\":\"run members.kdl > remove jeff: Active -> Removed, then restore kim: RemovedInvite -> Invited failed: state-mismatch: kim expected Invited, observed Active; path: invite on jeff as sally → invite on kim as sally → sign_in on jeff as invitee → remove on jeff as sally → remove on kim as sally → restore on kim as sally (pairs.feature:1310: Do restore on kim as sally)\\n  instance | expected | observed\\n  kim | Invited | Active\",\"fix\":\"testwalk --tier models --select 'run members.kdl > remove jeff: Active -> Removed, then restore kim: RemovedInvite -> Invited'\"},{\"path\":\"models\",\"message\":\"run members.kdl > restore kim: RemovedInvite -> Invited, then suspend jeff: Active -> Suspended failed: state-mismatch: kim expected Invited, observed Active; path: invite on jeff as sally → invite on kim as sally → sign_in on jeff as invitee → remove on kim as sally → restore on kim as sally (pairs.feature:1322: Do restore on kim as sally)\\n  instance | expected | observed\\n  kim | Invited | Active\",\"fix\":\"testwalk --tier models --select 'run members.kdl > restore kim: RemovedInvite -> Invited, then suspend jeff: Active -> Suspended'\"},{\"path\":\"models\",\"message\":\"run members.kdl > restore kim: RemovedInvite -> Invited, then remove jeff: Active -> Removed failed: state-mismatch: kim expected Invited, observed Active; path: invite on jeff as sally → invite on kim as sally → sign_in on jeff as invitee → remove on kim as sally → restore on kim as sally (pairs.feature:1336: Do restore on kim as sally)\\n  instance | expected | observed\\n  kim | Invited | Active\",\"fix\":\"testwalk --tier models --select 'run members.kdl > restore kim: RemovedInvite -> Invited, then remove jeff: Active -> Removed'\"},{\"path\":\"models\",\"message\":\"run members.kdl > suspend kim: Active -> Suspended, then restore jeff: RemovedInvite -> Invited failed: state-mismatch: jeff expected Invited, observed Active; path: invite on jeff as sally → invite on kim as sally → sign_in on kim as invitee → suspend on kim as sally → remove on jeff as sally → restore on jeff as sally (pairs.feature:1464: Do restore on jeff as sally)\\n  instance | expected | observed\\n  jeff | Invited | Active\",\"fix\":\"testwalk --tier models --select 'run members.kdl > suspend kim: Active -> Suspended, then restore jeff: RemovedInvite -> Invited'\"},{\"path\":\"models\",\"message\":\"run members.kdl > remove kim: Active -> Removed, then restore jeff: RemovedInvite -> Invited failed: state-mismatch: jeff expected Invited, observed Active; path: invite on jeff as sally → invite on kim as sally → sign_in on kim as invitee → remove on jeff as sally → remove on kim as sally → restore on jeff as sally (pairs.feature:1478: Do restore on jeff as sally)\\n  instance | expected | observed\\n  jeff | Invited | Active\",\"fix\":\"testwalk --tier models --select 'run members.kdl > remove kim: Active -> Removed, then restore jeff: RemovedInvite -> Invited'\"},{\"path\":\"models\",\"message\":\"run members.kdl > restore jeff: RemovedInvite -> Invited, then suspend kim: Active -> Suspended failed: state-mismatch: jeff expected Invited, observed Active; path: invite on jeff as sally → invite on kim as sally → sign_in on kim as invitee → remove on jeff as sally → restore on jeff as sally (pairs.feature:1490: Do restore on jeff as sally)\\n  instance | expected | observed\\n  jeff | Invited | Active\",\"fix\":\"testwalk --tier models --select 'run members.kdl > restore jeff: RemovedInvite -> Invited, then suspend kim: Active -> Suspended'\"},{\"path\":\"models\",\"message\":\"run members.kdl > restore jeff: RemovedInvite -> Invited, then remove kim: Active -> Removed failed: state-mismatch: jeff expected Invited, observed Active; path: invite on jeff as sally → invite on kim as sally → sign_in on kim as invitee → remove on jeff as sally → restore on jeff as sally (pairs.feature:1504: Do restore on jeff as sally)\\n  instance | expected | observed\\n  jeff | Invited | Active\",\"fix\":\"testwalk --tier models --select 'run members.kdl > restore jeff: RemovedInvite -> Invited, then remove kim: Active -> Removed'\"},{\"path\":\"models\",\"message\":\"run members.kdl > restore jeff: RemovedInvite -> Invited, then restore kim: RemovedInvite -> Invited failed: state-mismatch: jeff expected Invited, observed Active; path: invite on jeff as sally → invite on kim as sally → remove on jeff as sally → remove on kim as sally → restore on jeff as sally (pairs.feature:1574: Do restore on jeff as sally)\\n  instance | expected | observed\\n  jeff | Invited | Active\",\"fix\":\"testwalk --tier models --select 'run members.kdl > restore jeff: RemovedInvite -> Invited, then restore kim: RemovedInvite -> Invited'\"},{\"path\":\"models\",\"message\":\"run members.kdl > restore kim: RemovedInvite -> Invited, then restore jeff: RemovedInvite -> Invited failed: state-mismatch: kim expected Invited, observed Active; path: invite on jeff as sally → invite on kim as sally → remove on jeff as sally → remove on kim as sally → restore on kim as sally (pairs.feature:1588: Do restore on kim as sally)\\n  instance | expected | observed\\n  kim | Invited | Active\",\"fix\":\"testwalk --tier models --select 'run members.kdl > restore kim: RemovedInvite -> Invited, then restore jeff: RemovedInvite -> Invited'\"},{\"path\":\"models\",\"message\":\"run members.kdl > reactivate jeff: Suspended -> Active, then restore kim: RemovedInvite -> Invited failed: state-mismatch: kim expected Invited, observed Active; path: invite on jeff as sally → invite on kim as sally → sign_in on jeff as invitee → remove on kim as sally → restore on kim as sally (pairs.feature:1990: Do restore on kim as sally)\\n  instance | expected | observed\\n  kim | Invited | Active\",\"fix\":\"testwalk --tier models --select 'run members.kdl > reactivate jeff: Suspended -> Active, then restore kim: RemovedInvite -> Invited'\"},{\"path\":\"models\",\"message\":\"run members.kdl > remove jeff: Suspended -> Removed, then restore kim: RemovedInvite -> Invited failed: state-mismatch: kim expected Invited, observed Active; path: invite on jeff as sally → invite on kim as sally → sign_in on jeff as invitee → remove on jeff as sally → remove on kim as sally → restore on kim as sally (pairs.feature:2006: Do restore on kim as sally)\\n  instance | expected | observed\\n  kim | Invited | Active\",\"fix\":\"testwalk --tier models --select 'run members.kdl > remove jeff: Suspended -> Removed, then restore kim: RemovedInvite -> Invited'\"},{\"path\":\"models\",\"message\":\"run members.kdl > restore kim: RemovedInvite -> Invited, then reactivate jeff: Suspended -> Active failed: state-mismatch: kim expected Invited, observed Active; path: invite on jeff as sally → invite on kim as sally → sign_in on jeff as invitee → suspend on jeff as sally → remove on kim as sally → restore on kim as sally (pairs.feature:2020: Do restore on kim as sally)\\n  instance | expected | observed\\n  kim | Invited | Active\",\"fix\":\"testwalk --tier models --select 'run members.kdl > restore kim: RemovedInvite -> Invited, then reactivate jeff: Suspended -> Active'\"},{\"path\":\"models\",\"message\":\"run members.kdl > restore kim: RemovedInvite -> Invited, then remove jeff: Suspended -> Removed failed: state-mismatch: kim expected Invited, observed Active; path: invite on jeff as sally → invite on kim as sally → sign_in on jeff as invitee → suspend on jeff as sally → remove on kim as sally → restore on kim as sally (pairs.feature:2036: Do restore on kim as sally)\\n  instance | expected | observed\\n  kim | Invited | Active\",\"fix\":\"testwalk --tier models --select 'run members.kdl > restore kim: RemovedInvite -> Invited, then remove jeff: Suspended -> Removed'\"},{\"path\":\"models\",\"message\":\"run members.kdl > restore jeff: Removed -> Active, then restore kim: RemovedInvite -> Invited failed: state-mismatch: kim expected Invited, observed Active; path: invite on jeff as sally → invite on kim as sally → sign_in on jeff as invitee → remove on kim as sally → restore on kim as sally (pairs.feature:2054: Do restore on kim as sally)\\n  instance | expected | observed\\n  kim | Invited | Active\",\"fix\":\"testwalk --tier models --select 'run members.kdl > restore jeff: Removed -> Active, then restore kim: RemovedInvite -> Invited'\"},{\"path\":\"models\",\"message\":\"run members.kdl > restore kim: RemovedInvite -> Invited, then restore jeff: Removed -> Active failed: state-mismatch: kim expected Invited, observed Active; path: invite on jeff as sally → invite on kim as sally → sign_in on jeff as invitee → remove on jeff as sally → remove on kim as sally → restore on kim as sally (pairs.feature:2068: Do restore on kim as sally)\\n  instance | expected | observed\\n  kim | Invited | Active\",\"fix\":\"testwalk --tier models --select 'run members.kdl > restore kim: RemovedInvite -> Invited, then restore jeff: Removed -> Active'\"},{\"path\":\"models\",\"message\":\"run members.kdl > reactivate kim: Suspended -> Active, then restore jeff: RemovedInvite -> Invited failed: state-mismatch: jeff expected Invited, observed Active; path: invite on jeff as sally → invite on kim as sally → sign_in on kim as invitee → remove on jeff as sally → restore on jeff as sally (pairs.feature:2086: Do restore on jeff as sally)\\n  instance | expected | observed\\n  jeff | Invited | Active\",\"fix\":\"testwalk --tier models --select 'run members.kdl > reactivate kim: Suspended -> Active, then restore jeff: RemovedInvite -> Invited'\"},{\"path\":\"models\",\"message\":\"run members.kdl > remove kim: Suspended -> Removed, then restore jeff: RemovedInvite -> Invited failed: state-mismatch: jeff expected Invited, observed Active; path: invite on jeff as sally → invite on kim as sally → sign_in on kim as invitee → remove on jeff as sally → remove on kim as sally → restore on jeff as sally (pairs.feature:2102: Do restore on jeff as sally)\\n  instance | expected | observed\\n  jeff | Invited | Active\",\"fix\":\"testwalk --tier models --select 'run members.kdl > remove kim: Suspended -> Removed, then restore jeff: RemovedInvite -> Invited'\"},{\"path\":\"models\",\"message\":\"run members.kdl > restore jeff: RemovedInvite -> Invited, then reactivate kim: Suspended -> Active failed: state-mismatch: jeff expected Invited, observed Active; path: invite on jeff as sally → invite on kim as sally → sign_in on kim as invitee → suspend on kim as sally → remove on jeff as sally → restore on jeff as sally (pairs.feature:2116: Do restore on jeff as sally)\\n  instance | expected | observed\\n  jeff | Invited | Active\",\"fix\":\"testwalk --tier models --select 'run members.kdl > restore jeff: RemovedInvite -> Invited, then reactivate kim: Suspended -> Active'\"},{\"path\":\"models\",\"message\":\"run members.kdl > restore jeff: RemovedInvite -> Invited, then remove kim: Suspended -> Removed failed: state-mismatch: jeff expected Invited, observed Active; path: invite on jeff as sally → invite on kim as sally → sign_in on kim as invitee → suspend on kim as sally → remove on jeff as sally → restore on jeff as sally (pairs.feature:2132: Do restore on jeff as sally)\\n  instance | expected | observed\\n  jeff | Invited | Active\",\"fix\":\"testwalk --tier models --select 'run members.kdl > restore jeff: RemovedInvite -> Invited, then remove kim: Suspended -> Removed'\"},{\"path\":\"models\",\"message\":\"run members.kdl > restore jeff: RemovedInvite -> Invited, then restore kim: Removed -> Active failed: state-mismatch: jeff expected Invited, observed Active; path: invite on jeff as sally → invite on kim as sally → sign_in on kim as invitee → remove on jeff as sally → remove on kim as sally → restore on jeff as sally (pairs.feature:2148: Do restore on jeff as sally)\\n  instance | expected | observed\\n  jeff | Invited | Active\",\"fix\":\"testwalk --tier models --select 'run members.kdl > restore jeff: RemovedInvite -> Invited, then restore kim: Removed -> Active'\"},{\"path\":\"models\",\"message\":\"run members.kdl > restore kim: Removed -> Active, then restore jeff: RemovedInvite -> Invited failed: state-mismatch: jeff expected Invited, observed Active; path: invite on jeff as sally → invite on kim as sally → sign_in on kim as invitee → remove on jeff as sally → restore on jeff as sally (pairs.feature:2166: Do restore on jeff as sally)\\n  instance | expected | observed\\n  jeff | Invited | Active\",\"fix\":\"testwalk --tier models --select 'run members.kdl > restore kim: Removed -> Active, then restore jeff: RemovedInvite -> Invited'\"},{\"path\":\"models\",\"message\":\"run members.kdl > restore jeff: RemovedInvite -> Invited failed: state-mismatch: jeff expected Invited, observed Active; path: invite on jeff as sally → remove on jeff as sally → restore on jeff as sally (transitions.feature:58: Do restore on jeff as sally)\\n  instance | expected | observed\\n  jeff | Invited | Active\",\"fix\":\"testwalk --tier models --select 'run members.kdl > restore jeff: RemovedInvite -> Invited'\"},{\"path\":\"models\",\"message\":\"run members.kdl > restore kim: RemovedInvite -> Invited failed: state-mismatch: kim expected Invited, observed Active; path: invite on kim as sally → remove on kim as sally → restore on kim as sally (transitions.feature:82: Do restore on kim as sally)\\n  instance | expected | observed\\n  kim | Invited | Active\",\"fix\":\"testwalk --tier models --select 'run members.kdl > restore kim: RemovedInvite -> Invited'\"}],\"tests\":{\"passed\":206,\"failed\":42,\"skipped\":0,\"tiers\":{\"unit\":{\"passed\":0,\"failed\":0,\"skipped\":0},\"models\":{\"passed\":206,\"failed\":42,\"skipped\":0}}}}"
+  ],
+  "all": [
+   "unit  wall 0.06 s  ok",
+   "serve  python3 app.py --port {app.port}  ready http://127.0.0.1:23099  0.08 s  ok",
+   "FAIL models run members.kdl > remove jeff: Invited -> RemovedInvite, then restore jeff: RemovedInvite -> Invited (0.01 s): state-mismatch: jeff expected Invited, observed Active; path: invite on jeff as sally → remove on jeff as sally → restore on jeff as sally (pairs.feature:94: Do restore on jeff as sally) — repro: testwalk --tier models --select 'run members.kdl > remove jeff: Invited -> RemovedInvite, then restore jeff: RemovedInvite -> Invited'",
+   "FAIL models run members.kdl > remove kim: Invited -> RemovedInvite, then restore kim: RemovedInvite -> Invited (0.00 s): state-mismatch: kim expected Invited, observed Active; path: invite on kim as sally → remove on kim as sally → restore on kim as sally (pairs.feature:150: Do restore on kim as sally) — repro: testwalk --tier models --select 'run members.kdl > remove kim: Invited -> RemovedInvite, then restore kim: RemovedInvite -> Invited'",
+   "FAIL models run members.kdl > invite kim: None -> Invited, then restore jeff: RemovedInvite -> Invited (0.01 s): state-mismatch: jeff expected Invited, observed Active; path: invite on jeff as sally → invite on kim as sally → remove on jeff as sally → restore on jeff as sally (pairs.feature:310: Do restore on je… — repro: testwalk --tier models --select 'run members.kdl > invite kim: None -> Invited, then restore jeff: RemovedInvite -> Invited'",
+   "FAIL models run members.kdl > restore jeff: RemovedInvite -> Invited, then invite kim: None -> Invited (0.00 s): state-mismatch: jeff expected Invited, observed Active; path: invite on jeff as sally → remove on jeff as sally → restore on jeff as sally (pairs.feature:318: Do restore on jeff as sally) — repro: testwalk --tier models --select 'run members.kdl > restore jeff: RemovedInvite -> Invited, then invite kim: None -> Invited'",
+   "FAIL models run members.kdl > restore jeff: RemovedInvite -> Invited, then sign_in jeff: Invited -> Active (0.00 s): state-mismatch: jeff expected Invited, observed Active; path: invite on jeff as sally → remove on jeff as sally → restore on jeff as sally (pairs.feature:328: Do restore on jeff as sally) — repro: testwalk --tier models --select 'run members.kdl > restore jeff: RemovedInvite -> Invited, then sign_in jeff: Invited -> Active'",
+   "FAIL models run members.kdl > restore jeff: RemovedInvite -> Invited, then remove jeff: Invited -> RemovedInvite (0.00 s): state-mismatch: jeff expected Invited, observed Active; path: invite on jeff as sally → remove on jeff as sally → restore on jeff as sally (pairs.feature:338: Do restore on jeff as sally) — repro: testwalk --tier models --select 'run members.kdl > restore jeff: RemovedInvite -> Invited, then remove jeff: Invited -> RemovedInvite'",
+   "FAIL models run members.kdl > invite jeff: None -> Invited, then restore kim: RemovedInvite -> Invited (0.01 s): state-mismatch: kim expected Invited, observed Active; path: invite on jeff as sally → invite on kim as sally → remove on kim as sally → restore on kim as sally (pairs.feature:420: Do restore on kim a… — repro: testwalk --tier models --select 'run members.kdl > invite jeff: None -> Invited, then restore kim: RemovedInvite -> Invited'",
+   "FAIL models run members.kdl > restore kim: RemovedInvite -> Invited, then invite jeff: None -> Invited (0.01 s): state-mismatch: kim expected Invited, observed Active; path: invite on kim as sally → remove on kim as sally → restore on kim as sally (pairs.feature:428: Do restore on kim as sally) — repro: testwalk --tier models --select 'run members.kdl > restore kim: RemovedInvite -> Invited, then invite jeff: None -> Invited'",
+   "FAIL models run members.kdl > restore kim: RemovedInvite -> Invited, then sign_in kim: Invited -> Active (0.00 s): state-mismatch: kim expected Invited, observed Active; path: invite on kim as sally → remove on kim as sally → restore on kim as sally (pairs.feature:438: Do restore on kim as sally) — repro: testwalk --tier models --select 'run members.kdl > restore kim: RemovedInvite -> Invited, then sign_in kim: Invited -> Active'",
+   "FAIL models run members.kdl > restore kim: RemovedInvite -> Invited, then remove kim: Invited -> RemovedInvite (0.00 s): state-mismatch: kim expected Invited, observed Active; path: invite on kim as sally → remove on kim as sally → restore on kim as sally (pairs.feature:448: Do restore on kim as sally) — repro: testwalk --tier models --select 'run members.kdl > restore kim: RemovedInvite -> Invited, then remove kim: Invited -> RemovedInvite'",
+   "FAIL models run members.kdl > sign_in kim: Invited -> Active, then restore jeff: RemovedInvite -> Invited (0.01 s): state-mismatch: jeff expected Invited, observed Active; path: invite on jeff as sally → invite on kim as sally → sign_in on kim as invitee → remove on jeff as sally → restore on jeff as sally (pairs.f… — repro: testwalk --tier models --select 'run members.kdl > sign_in kim: Invited -> Active, then restore jeff: RemovedInvite -> Invited'",
+   "FAIL models run members.kdl > remove kim: Invited -> RemovedInvite, then restore jeff: RemovedInvite -> Invited (0.01 s): state-mismatch: jeff expected Invited, observed Active; path: invite on jeff as sally → invite on kim as sally → remove on jeff as sally → remove on kim as sally → restore on jeff as sally (pairs.feat… — repro: testwalk --tier models --select 'run members.kdl > remove kim: Invited -> RemovedInvite, then restore jeff: RemovedInvite -> Invited'",
+   "FAIL models run members.kdl > restore jeff: RemovedInvite -> Invited, then sign_in kim: Invited -> Active (0.01 s): state-mismatch: jeff expected Invited, observed Active; path: invite on jeff as sally → invite on kim as sally → remove on jeff as sally → restore on jeff as sally (pairs.feature:676: Do restore on je… — repro: testwalk --tier models --select 'run members.kdl > restore jeff: RemovedInvite -> Invited, then sign_in kim: Invited -> Active'",
+   "FAIL models run members.kdl > restore jeff: RemovedInvite -> Invited, then remove kim: Invited -> RemovedInvite (0.00 s): state-mismatch: jeff expected Invited, observed Active; path: invite on jeff as sally → invite on kim as sally → remove on jeff as sally → restore on jeff as sally (pairs.feature:688: Do restore on je… — repro: testwalk --tier models --select 'run members.kdl > restore jeff: RemovedInvite -> Invited, then remove kim: Invited -> RemovedInvite'",
+   "FAIL models run members.kdl > sign_in jeff: Invited -> Active, then restore kim: RemovedInvite -> Invited (0.01 s): state-mismatch: kim expected Invited, observed Active; path: invite on jeff as sally → invite on kim as sally → sign_in on jeff as invitee → remove on kim as sally → restore on kim as sally (pairs.fea… — repro: testwalk --tier models --select 'run members.kdl > sign_in jeff: Invited -> Active, then restore kim: RemovedInvite -> Invited'",
+   "FAIL models run members.kdl > remove jeff: Invited -> RemovedInvite, then restore kim: RemovedInvite -> Invited (0.01 s): state-mismatch: kim expected Invited, observed Active; path: invite on jeff as sally → invite on kim as sally → remove on jeff as sally → remove on kim as sally → restore on kim as sally (pairs.featur… — repro: testwalk --tier models --select 'run members.kdl > remove jeff: Invited -> RemovedInvite, then restore kim: RemovedInvite -> Invited'",
+   "FAIL models run members.kdl > restore kim: RemovedInvite -> Invited, then sign_in jeff: Invited -> Active (0.00 s): state-mismatch: kim expected Invited, observed Active; path: invite on jeff as sally → invite on kim as sally → remove on kim as sally → restore on kim as sally (pairs.feature:724: Do restore on kim a… — repro: testwalk --tier models --select 'run members.kdl > restore kim: RemovedInvite -> Invited, then sign_in jeff: Invited -> Active'",
+   "FAIL models run members.kdl > restore kim: RemovedInvite -> Invited, then remove jeff: Invited -> RemovedInvite (0.01 s): state-mismatch: kim expected Invited, observed Active; path: invite on jeff as sally → invite on kim as sally → remove on kim as sally → restore on kim as sally (pairs.feature:736: Do restore on kim a… — repro: testwalk --tier models --select 'run members.kdl > restore kim: RemovedInvite -> Invited, then remove jeff: Invited -> RemovedInvite'",
+   "FAIL models run members.kdl > suspend jeff: Active -> Suspended, then restore kim: RemovedInvite -> Invited (0.02 s): state-mismatch: kim expected Invited, observed Active; path: invite on jeff as sally → invite on kim as sally → sign_in on jeff as invitee → suspend on jeff as sally → remove on kim as sally → restore… — repro: testwalk --tier models --select 'run members.kdl > suspend jeff: Active -> Suspended, then restore kim: RemovedInvite -> Invited'",
+   "FAIL models run members.kdl > remove jeff: Active -> Removed, then restore kim: RemovedInvite -> Invited (0.02 s): state-mismatch: kim expected Invited, observed Active; path: invite on jeff as sally → invite on kim as sally → sign_in on jeff as invitee → remove on jeff as sally → remove on kim as sally → restore … — repro: testwalk --tier models --select 'run members.kdl > remove jeff: Active -> Removed, then restore kim: RemovedInvite -> Invited'",
+   "FAIL models run members.kdl > restore kim: RemovedInvite -> Invited, then suspend jeff: Active -> Suspended (0.01 s): state-mismatch: kim expected Invited, observed Active; path: invite on jeff as sally → invite on kim as sally → sign_in on jeff as invitee → remove on kim as sally → restore on kim as sally (pairs.fea… — repro: testwalk --tier models --select 'run members.kdl > restore kim: RemovedInvite -> Invited, then suspend jeff: Active -> Suspended'",
+   "FAIL models run members.kdl > restore kim: RemovedInvite -> Invited, then remove jeff: Active -> Removed (0.01 s): state-mismatch: kim expected Invited, observed Active; path: invite on jeff as sally → invite on kim as sally → sign_in on jeff as invitee → remove on kim as sally → restore on kim as sally (pairs.fea… — repro: testwalk --tier models --select 'run members.kdl > restore kim: RemovedInvite -> Invited, then remove jeff: Active -> Removed'",
+   "FAIL models run members.kdl > suspend kim: Active -> Suspended, then restore jeff: RemovedInvite -> Invited (0.01 s): state-mismatch: jeff expected Invited, observed Active; path: invite on jeff as sally → invite on kim as sally → sign_in on kim as invitee → suspend on kim as sally → remove on jeff as sally → restore… — repro: testwalk --tier models --select 'run members.kdl > suspend kim: Active -> Suspended, then restore jeff: RemovedInvite -> Invited'",
+   "FAIL models run members.kdl > remove kim: Active -> Removed, then restore jeff: RemovedInvite -> Invited (0.01 s): state-mismatch: jeff expected Invited, observed Active; path: invite on jeff as sally → invite on kim as sally → sign_in on kim as invitee → remove on jeff as sally → remove on kim as sally → restore … — repro: testwalk --tier models --select 'run members.kdl > remove kim: Active -> Removed, then restore jeff: RemovedInvite -> Invited'",
+   "FAIL models run members.kdl > restore jeff: RemovedInvite -> Invited, then suspend kim: Active -> Suspended (0.00 s): state-mismatch: jeff expected Invited, observed Active; path: invite on jeff as sally → invite on kim as sally → sign_in on kim as invitee → remove on jeff as sally → restore on jeff as sally (pairs.f… — repro: testwalk --tier models --select 'run members.kdl > restore jeff: RemovedInvite -> Invited, then suspend kim: Active -> Suspended'",
+   "FAIL models run members.kdl > restore jeff: RemovedInvite -> Invited, then remove kim: Active -> Removed (0.00 s): state-mismatch: jeff expected Invited, observed Active; path: invite on jeff as sally → invite on kim as sally → sign_in on kim as invitee → remove on jeff as sally → restore on jeff as sally (pairs.f… — repro: testwalk --tier models --select 'run members.kdl > restore jeff: RemovedInvite -> Invited, then remove kim: Active -> Removed'",
+   "FAIL models run members.kdl > restore jeff: RemovedInvite -> Invited, then restore kim: RemovedInvite -> Invited (0.00 s): state-mismatch: jeff expected Invited, observed Active; path: invite on jeff as sally → invite on kim as sally → remove on jeff as sally → remove on kim as sally → restore on jeff as sally (pairs.feat… — repro: testwalk --tier models --select 'run members.kdl > restore jeff: RemovedInvite -> Invited, then restore kim: RemovedInvite -> Invited'",
+   "FAIL models run members.kdl > restore kim: RemovedInvite -> Invited, then restore jeff: RemovedInvite -> Invited (0.00 s): state-mismatch: kim expected Invited, observed Active; path: invite on jeff as sally → invite on kim as sally → remove on jeff as sally → remove on kim as sally → restore on kim as sally (pairs.featur… — repro: testwalk --tier models --select 'run members.kdl > restore kim: RemovedInvite -> Invited, then restore jeff: RemovedInvite -> Invited'",
+   "FAIL models run members.kdl > reactivate jeff: Suspended -> Active, then restore kim: RemovedInvite -> Invited (0.01 s): state-mismatch: kim expected Invited, observed Active; path: invite on jeff as sally → invite on kim as sally → sign_in on jeff as invitee → remove on kim as sally → restore on kim as sally (pairs.fea… — repro: testwalk --tier models --select 'run members.kdl > reactivate jeff: Suspended -> Active, then restore kim: RemovedInvite -> Invited'",
+   "FAIL models run members.kdl > remove jeff: Suspended -> Removed, then restore kim: RemovedInvite -> Invited (0.01 s): state-mismatch: kim expected Invited, observed Active; path: invite on jeff as sally → invite on kim as sally → sign_in on jeff as invitee → remove on jeff as sally → remove on kim as sally → restore … — repro: testwalk --tier models --select 'run members.kdl > remove jeff: Suspended -> Removed, then restore kim: RemovedInvite -> Invited'",
+   "FAIL models run members.kdl > restore kim: RemovedInvite -> Invited, then reactivate jeff: Suspended -> Active (0.00 s): state-mismatch: kim expected Invited, observed Active; path: invite on jeff as sally → invite on kim as sally → sign_in on jeff as invitee → suspend on jeff as sally → remove on kim as sally → restore… — repro: testwalk --tier models --select 'run members.kdl > restore kim: RemovedInvite -> Invited, then reactivate jeff: Suspended -> Active'",
+   "FAIL models run members.kdl > restore kim: RemovedInvite -> Invited, then remove jeff: Suspended -> Removed (0.00 s): state-mismatch: kim expected Invited, observed Active; path: invite on jeff as sally → invite on kim as sally → sign_in on jeff as invitee → suspend on jeff as sally → remove on kim as sally → restore… — repro: testwalk --tier models --select 'run members.kdl > restore kim: RemovedInvite -> Invited, then remove jeff: Suspended -> Removed'",
+   "FAIL models run members.kdl > restore jeff: Removed -> Active, then restore kim: RemovedInvite -> Invited (0.01 s): state-mismatch: kim expected Invited, observed Active; path: invite on jeff as sally → invite on kim as sally → sign_in on jeff as invitee → remove on kim as sally → restore on kim as sally (pairs.fea… — repro: testwalk --tier models --select 'run members.kdl > restore jeff: Removed -> Active, then restore kim: RemovedInvite -> Invited'",
+   "FAIL models run members.kdl > restore kim: RemovedInvite -> Invited, then restore jeff: Removed -> Active (0.01 s): state-mismatch: kim expected Invited, observed Active; path: invite on jeff as sally → invite on kim as sally → sign_in on jeff as invitee → remove on jeff as sally → remove on kim as sally → restore … — repro: testwalk --tier models --select 'run members.kdl > restore kim: RemovedInvite -> Invited, then restore jeff: Removed -> Active'",
+   "FAIL models run members.kdl > reactivate kim: Suspended -> Active, then restore jeff: RemovedInvite -> Invited (0.01 s): state-mismatch: jeff expected Invited, observed Active; path: invite on jeff as sally → invite on kim as sally → sign_in on kim as invitee → remove on jeff as sally → restore on jeff as sally (pairs.f… — repro: testwalk --tier models --select 'run members.kdl > reactivate kim: Suspended -> Active, then restore jeff: RemovedInvite -> Invited'",
+   "FAIL models run members.kdl > remove kim: Suspended -> Removed, then restore jeff: RemovedInvite -> Invited (0.01 s): state-mismatch: jeff expected Invited, observed Active; path: invite on jeff as sally → invite on kim as sally → sign_in on kim as invitee → remove on jeff as sally → remove on kim as sally → restore … — repro: testwalk --tier models --select 'run members.kdl > remove kim: Suspended -> Removed, then restore jeff: RemovedInvite -> Invited'",
+   "FAIL models run members.kdl > restore jeff: RemovedInvite -> Invited, then reactivate kim: Suspended -> Active (0.01 s): state-mismatch: jeff expected Invited, observed Active; path: invite on jeff as sally → invite on kim as sally → sign_in on kim as invitee → suspend on kim as sally → remove on jeff as sally → restore… — repro: testwalk --tier models --select 'run members.kdl > restore jeff: RemovedInvite -> Invited, then reactivate kim: Suspended -> Active'",
+   "FAIL models run members.kdl > restore jeff: RemovedInvite -> Invited, then remove kim: Suspended -> Removed (0.00 s): state-mismatch: jeff expected Invited, observed Active; path: invite on jeff as sally → invite on kim as sally → sign_in on kim as invitee → suspend on kim as sally → remove on jeff as sally → restore… — repro: testwalk --tier models --select 'run members.kdl > restore jeff: RemovedInvite -> Invited, then remove kim: Suspended -> Removed'",
+   "FAIL models run members.kdl > restore jeff: RemovedInvite -> Invited, then restore kim: Removed -> Active (0.00 s): state-mismatch: jeff expected Invited, observed Active; path: invite on jeff as sally → invite on kim as sally → sign_in on kim as invitee → remove on jeff as sally → remove on kim as sally → restore … — repro: testwalk --tier models --select 'run members.kdl > restore jeff: RemovedInvite -> Invited, then restore kim: Removed -> Active'",
+   "FAIL models run members.kdl > restore kim: Removed -> Active, then restore jeff: RemovedInvite -> Invited (0.01 s): state-mismatch: jeff expected Invited, observed Active; path: invite on jeff as sally → invite on kim as sally → sign_in on kim as invitee → remove on jeff as sally → restore on jeff as sally (pairs.f… — repro: testwalk --tier models --select 'run members.kdl > restore kim: Removed -> Active, then restore jeff: RemovedInvite -> Invited'",
+   "FAIL models run members.kdl > restore jeff: RemovedInvite -> Invited (0.00 s): state-mismatch: jeff expected Invited, observed Active; path: invite on jeff as sally → remove on jeff as sally → restore on jeff as sally (transitions.feature:58: Do restore on jeff as sally) — repro: testwalk --tier models --select 'run members.kdl > restore jeff: RemovedInvite -> Invited'",
+   "FAIL models run members.kdl > restore kim: RemovedInvite -> Invited (0.00 s): state-mismatch: kim expected Invited, observed Active; path: invite on kim as sally → remove on kim as sally → restore on kim as sally (transitions.feature:82: Do restore on kim as sally) — repro: testwalk --tier models --select 'run members.kdl > restore kim: RemovedInvite -> Invited'",
+   "models  statewalk check members.kdl: 1 passed, 0 failed, 0 not checked",
+   "models  statewalk gen members.kdl: 1 passed, 0 failed, 0 not checked",
+   "models  statewalk run members.kdl: 204 passed, 42 failed, 0 not checked",
+   "models  coverage: .testwalk/coverage/models/members.json",
+   "models  248 tests  42 failed  1.82 s  136/s  wall 2.24 s  fail",
+   "serve  stopped  0.01 s",
+   "run 01mawbvv06peq4hvr16dedt866  2 tiers  wall 2.31 s  fail",
+   "{\"check\":\"test\",\"result\":\"fail\",\"findings\":[{\"path\":\"models\",\"message\":\"run members.kdl > remove jeff: Invited -> RemovedInvite, then restore jeff: RemovedInvite -> Invited failed: state-mismatch: jeff expected Invited, observed Active; path: invite on jeff as sally → remove on jeff as sally → restore on jeff as sally (pairs.feature:94: Do restore on jeff as sally)\\n  instance | expected | observed\\n  jeff | Invited | Active\",\"fix\":\"testwalk --tier models --select 'run members.kdl > remove jeff: Invited -> RemovedInvite, then restore jeff: RemovedInvite -> Invited'\"},{\"path\":\"models\",\"message\":\"run members.kdl > remove kim: Invited -> RemovedInvite, then restore kim: RemovedInvite -> Invited failed: state-mismatch: kim expected Invited, observed Active; path: invite on kim as sally → remove on kim as sally → restore on kim as sally (pairs.feature:150: Do restore on kim as sally)\\n  instance | expected | observed\\n  kim | Invited | Active\",\"fix\":\"testwalk --tier models --select 'run members.kdl > remove kim: Invited -> RemovedInvite, then restore kim: RemovedInvite -> Invited'\"},{\"path\":\"models\",\"message\":\"run members.kdl > invite kim: None -> Invited, then restore jeff: RemovedInvite -> Invited failed: state-mismatch: jeff expected Invited, observed Active; path: invite on jeff as sally → invite on kim as sally → remove on jeff as sally → restore on jeff as sally (pairs.feature:310: Do restore on jeff as sally)\\n  instance | expected | observed\\n  jeff | Invited | Active\",\"fix\":\"testwalk --tier models --select 'run members.kdl > invite kim: None -> Invited, then restore jeff: RemovedInvite -> Invited'\"},{\"path\":\"models\",\"message\":\"run members.kdl > restore jeff: RemovedInvite -> Invited, then invite kim: None -> Invited failed: state-mismatch: jeff expected Invited, observed Active; path: invite on jeff as sally → remove on jeff as sally → restore on jeff as sally (pairs.feature:318: Do restore on jeff as sally)\\n  instance | expected | observed\\n  jeff | Invited | Active\",\"fix\":\"testwalk --tier models --select 'run members.kdl > restore jeff: RemovedInvite -> Invited, then invite kim: None -> Invited'\"},{\"path\":\"models\",\"message\":\"run members.kdl > restore jeff: RemovedInvite -> Invited, then sign_in jeff: Invited -> Active failed: state-mismatch: jeff expected Invited, observed Active; path: invite on jeff as sally → remove on jeff as sally → restore on jeff as sally (pairs.feature:328: Do restore on jeff as sally)\\n  instance | expected | observed\\n  jeff | Invited | Active\",\"fix\":\"testwalk --tier models --select 'run members.kdl > restore jeff: RemovedInvite -> Invited, then sign_in jeff: Invited -> Active'\"},{\"path\":\"models\",\"message\":\"run members.kdl > restore jeff: RemovedInvite -> Invited, then remove jeff: Invited -> RemovedInvite failed: state-mismatch: jeff expected Invited, observed Active; path: invite on jeff as sally → remove on jeff as sally → restore on jeff as sally (pairs.feature:338: Do restore on jeff as sally)\\n  instance | expected | observed\\n  jeff | Invited | Active\",\"fix\":\"testwalk --tier models --select 'run members.kdl > restore jeff: RemovedInvite -> Invited, then remove jeff: Invited -> RemovedInvite'\"},{\"path\":\"models\",\"message\":\"run members.kdl > invite jeff: None -> Invited, then restore kim: RemovedInvite -> Invited failed: state-mismatch: kim expected Invited, observed Active; path: invite on jeff as sally → invite on kim as sally → remove on kim as sally → restore on kim as sally (pairs.feature:420: Do restore on kim as sally)\\n  instance | expected | observed\\n  kim | Invited | Active\",\"fix\":\"testwalk --tier models --select 'run members.kdl > invite jeff: None -> Invited, then restore kim: RemovedInvite -> Invited'\"},{\"path\":\"models\",\"message\":\"run members.kdl > restore kim: RemovedInvite -> Invited, then invite jeff: None -> Invited failed: state-mismatch: kim expected Invited, observed Active; path: invite on kim as sally → remove on kim as sally → restore on kim as sally (pairs.feature:428: Do restore on kim as sally)\\n  instance | expected | observed\\n  kim | Invited | Active\",\"fix\":\"testwalk --tier models --select 'run members.kdl > restore kim: RemovedInvite -> Invited, then invite jeff: None -> Invited'\"},{\"path\":\"models\",\"message\":\"run members.kdl > restore kim: RemovedInvite -> Invited, then sign_in kim: Invited -> Active failed: state-mismatch: kim expected Invited, observed Active; path: invite on kim as sally → remove on kim as sally → restore on kim as sally (pairs.feature:438: Do restore on kim as sally)\\n  instance | expected | observed\\n  kim | Invited | Active\",\"fix\":\"testwalk --tier models --select 'run members.kdl > restore kim: RemovedInvite -> Invited, then sign_in kim: Invited -> Active'\"},{\"path\":\"models\",\"message\":\"run members.kdl > restore kim: RemovedInvite -> Invited, then remove kim: Invited -> RemovedInvite failed: state-mismatch: kim expected Invited, observed Active; path: invite on kim as sally → remove on kim as sally → restore on kim as sally (pairs.feature:448: Do restore on kim as sally)\\n  instance | expected | observed\\n  kim | Invited | Active\",\"fix\":\"testwalk --tier models --select 'run members.kdl > restore kim: RemovedInvite -> Invited, then remove kim: Invited -> RemovedInvite'\"},{\"path\":\"models\",\"message\":\"run members.kdl > sign_in kim: Invited -> Active, then restore jeff: RemovedInvite -> Invited failed: state-mismatch: jeff expected Invited, observed Active; path: invite on jeff as sally → invite on kim as sally → sign_in on kim as invitee → remove on jeff as sally → restore on jeff as sally (pairs.feature:654: Do restore on jeff as sally)\\n  instance | expected | observed\\n  jeff | Invited | Active\",\"fix\":\"testwalk --tier models --select 'run members.kdl > sign_in kim: Invited -> Active, then restore jeff: RemovedInvite -> Invited'\"},{\"path\":\"models\",\"message\":\"run members.kdl > remove kim: Invited -> RemovedInvite, then restore jeff: RemovedInvite -> Invited failed: state-mismatch: jeff expected Invited, observed Active; path: invite on jeff as sally → invite on kim as sally → remove on jeff as sally → remove on kim as sally → restore on jeff as sally (pairs.feature:666: Do restore on jeff as sally)\\n  instance | expected | observed\\n  jeff | Invited | Active\",\"fix\":\"testwalk --tier models --select 'run members.kdl > remove kim: Invited -> RemovedInvite, then restore jeff: RemovedInvite -> Invited'\"},{\"path\":\"models\",\"message\":\"run members.kdl > restore jeff: RemovedInvite -> Invited, then sign_in kim: Invited -> Active failed: state-mismatch: jeff expected Invited, observed Active; path: invite on jeff as sally → invite on kim as sally → remove on jeff as sally → restore on jeff as sally (pairs.feature:676: Do restore on jeff as sally)\\n  instance | expected | observed\\n  jeff | Invited | Active\",\"fix\":\"testwalk --tier models --select 'run members.kdl > restore jeff: RemovedInvite -> Invited, then sign_in kim: Invited -> Active'\"},{\"path\":\"models\",\"message\":\"run members.kdl > restore jeff: RemovedInvite -> Invited, then remove kim: Invited -> RemovedInvite failed: state-mismatch: jeff expected Invited, observed Active; path: invite on jeff as sally → invite on kim as sally → remove on jeff as sally → restore on jeff as sally (pairs.feature:688: Do restore on jeff as sally)\\n  instance | expected | observed\\n  jeff | Invited | Active\",\"fix\":\"testwalk --tier models --select 'run members.kdl > restore jeff: RemovedInvite -> Invited, then remove kim: Invited -> RemovedInvite'\"},{\"path\":\"models\",\"message\":\"run members.kdl > sign_in jeff: Invited -> Active, then restore kim: RemovedInvite -> Invited failed: state-mismatch: kim expected Invited, observed Active; path: invite on jeff as sally → invite on kim as sally → sign_in on jeff as invitee → remove on kim as sally → restore on kim as sally (pairs.feature:702: Do restore on kim as sally)\\n  instance | expected | observed\\n  kim | Invited | Active\",\"fix\":\"testwalk --tier models --select 'run members.kdl > sign_in jeff: Invited -> Active, then restore kim: RemovedInvite -> Invited'\"},{\"path\":\"models\",\"message\":\"run members.kdl > remove jeff: Invited -> RemovedInvite, then restore kim: RemovedInvite -> Invited failed: state-mismatch: kim expected Invited, observed Active; path: invite on jeff as sally → invite on kim as sally → remove on jeff as sally → remove on kim as sally → restore on kim as sally (pairs.feature:714: Do restore on kim as sally)\\n  instance | expected | observed\\n  kim | Invited | Active\",\"fix\":\"testwalk --tier models --select 'run members.kdl > remove jeff: Invited -> RemovedInvite, then restore kim: RemovedInvite -> Invited'\"},{\"path\":\"models\",\"message\":\"run members.kdl > restore kim: RemovedInvite -> Invited, then sign_in jeff: Invited -> Active failed: state-mismatch: kim expected Invited, observed Active; path: invite on jeff as sally → invite on kim as sally → remove on kim as sally → restore on kim as sally (pairs.feature:724: Do restore on kim as sally)\\n  instance | expected | observed\\n  kim | Invited | Active\",\"fix\":\"testwalk --tier models --select 'run members.kdl > restore kim: RemovedInvite -> Invited, then sign_in jeff: Invited -> Active'\"},{\"path\":\"models\",\"message\":\"run members.kdl > restore kim: RemovedInvite -> Invited, then remove jeff: Invited -> RemovedInvite failed: state-mismatch: kim expected Invited, observed Active; path: invite on jeff as sally → invite on kim as sally → remove on kim as sally → restore on kim as sally (pairs.feature:736: Do restore on kim as sally)\\n  instance | expected | observed\\n  kim | Invited | Active\",\"fix\":\"testwalk --tier models --select 'run members.kdl > restore kim: RemovedInvite -> Invited, then remove jeff: Invited -> RemovedInvite'\"},{\"path\":\"models\",\"message\":\"run members.kdl > suspend jeff: Active -> Suspended, then restore kim: RemovedInvite -> Invited failed: state-mismatch: kim expected Invited, observed Active; path: invite on jeff as sally → invite on kim as sally → sign_in on jeff as invitee → suspend on jeff as sally → remove on kim as sally → restore on kim as sally (pairs.feature:1296: Do restore on kim as sally)\\n  instance | expected | observed\\n  kim | Invited | Active\",\"fix\":\"testwalk --tier models --select 'run members.kdl > suspend jeff: Active -> Suspended, then restore kim: RemovedInvite -> Invited'\"},{\"path\":\"models\",\"message\":\"run members.kdl > remove jeff: Active -> Removed, then restore kim: RemovedInvite -> Invited failed: state-mismatch: kim expected Invited, observed Active; path: invite on jeff as sally → invite on kim as sally → sign_in on jeff as invitee → remove on jeff as sally → remove on kim as sally → restore on kim as sally (pairs.feature:1310: Do restore on kim as sally)\\n  instance | expected | observed\\n  kim | Invited | Active\",\"fix\":\"testwalk --tier models --select 'run members.kdl > remove jeff: Active -> Removed, then restore kim: RemovedInvite -> Invited'\"},{\"path\":\"models\",\"message\":\"run members.kdl > restore kim: RemovedInvite -> Invited, then suspend jeff: Active -> Suspended failed: state-mismatch: kim expected Invited, observed Active; path: invite on jeff as sally → invite on kim as sally → sign_in on jeff as invitee → remove on kim as sally → restore on kim as sally (pairs.feature:1322: Do restore on kim as sally)\\n  instance | expected | observed\\n  kim | Invited | Active\",\"fix\":\"testwalk --tier models --select 'run members.kdl > restore kim: RemovedInvite -> Invited, then suspend jeff: Active -> Suspended'\"},{\"path\":\"models\",\"message\":\"run members.kdl > restore kim: RemovedInvite -> Invited, then remove jeff: Active -> Removed failed: state-mismatch: kim expected Invited, observed Active; path: invite on jeff as sally → invite on kim as sally → sign_in on jeff as invitee → remove on kim as sally → restore on kim as sally (pairs.feature:1336: Do restore on kim as sally)\\n  instance | expected | observed\\n  kim | Invited | Active\",\"fix\":\"testwalk --tier models --select 'run members.kdl > restore kim: RemovedInvite -> Invited, then remove jeff: Active -> Removed'\"},{\"path\":\"models\",\"message\":\"run members.kdl > suspend kim: Active -> Suspended, then restore jeff: RemovedInvite -> Invited failed: state-mismatch: jeff expected Invited, observed Active; path: invite on jeff as sally → invite on kim as sally → sign_in on kim as invitee → suspend on kim as sally → remove on jeff as sally → restore on jeff as sally (pairs.feature:1464: Do restore on jeff as sally)\\n  instance | expected | observed\\n  jeff | Invited | Active\",\"fix\":\"testwalk --tier models --select 'run members.kdl > suspend kim: Active -> Suspended, then restore jeff: RemovedInvite -> Invited'\"},{\"path\":\"models\",\"message\":\"run members.kdl > remove kim: Active -> Removed, then restore jeff: RemovedInvite -> Invited failed: state-mismatch: jeff expected Invited, observed Active; path: invite on jeff as sally → invite on kim as sally → sign_in on kim as invitee → remove on jeff as sally → remove on kim as sally → restore on jeff as sally (pairs.feature:1478: Do restore on jeff as sally)\\n  instance | expected | observed\\n  jeff | Invited | Active\",\"fix\":\"testwalk --tier models --select 'run members.kdl > remove kim: Active -> Removed, then restore jeff: RemovedInvite -> Invited'\"},{\"path\":\"models\",\"message\":\"run members.kdl > restore jeff: RemovedInvite -> Invited, then suspend kim: Active -> Suspended failed: state-mismatch: jeff expected Invited, observed Active; path: invite on jeff as sally → invite on kim as sally → sign_in on kim as invitee → remove on jeff as sally → restore on jeff as sally (pairs.feature:1490: Do restore on jeff as sally)\\n  instance | expected | observed\\n  jeff | Invited | Active\",\"fix\":\"testwalk --tier models --select 'run members.kdl > restore jeff: RemovedInvite -> Invited, then suspend kim: Active -> Suspended'\"},{\"path\":\"models\",\"message\":\"run members.kdl > restore jeff: RemovedInvite -> Invited, then remove kim: Active -> Removed failed: state-mismatch: jeff expected Invited, observed Active; path: invite on jeff as sally → invite on kim as sally → sign_in on kim as invitee → remove on jeff as sally → restore on jeff as sally (pairs.feature:1504: Do restore on jeff as sally)\\n  instance | expected | observed\\n  jeff | Invited | Active\",\"fix\":\"testwalk --tier models --select 'run members.kdl > restore jeff: RemovedInvite -> Invited, then remove kim: Active -> Removed'\"},{\"path\":\"models\",\"message\":\"run members.kdl > restore jeff: RemovedInvite -> Invited, then restore kim: RemovedInvite -> Invited failed: state-mismatch: jeff expected Invited, observed Active; path: invite on jeff as sally → invite on kim as sally → remove on jeff as sally → remove on kim as sally → restore on jeff as sally (pairs.feature:1574: Do restore on jeff as sally)\\n  instance | expected | observed\\n  jeff | Invited | Active\",\"fix\":\"testwalk --tier models --select 'run members.kdl > restore jeff: RemovedInvite -> Invited, then restore kim: RemovedInvite -> Invited'\"},{\"path\":\"models\",\"message\":\"run members.kdl > restore kim: RemovedInvite -> Invited, then restore jeff: RemovedInvite -> Invited failed: state-mismatch: kim expected Invited, observed Active; path: invite on jeff as sally → invite on kim as sally → remove on jeff as sally → remove on kim as sally → restore on kim as sally (pairs.feature:1588: Do restore on kim as sally)\\n  instance | expected | observed\\n  kim | Invited | Active\",\"fix\":\"testwalk --tier models --select 'run members.kdl > restore kim: RemovedInvite -> Invited, then restore jeff: RemovedInvite -> Invited'\"},{\"path\":\"models\",\"message\":\"run members.kdl > reactivate jeff: Suspended -> Active, then restore kim: RemovedInvite -> Invited failed: state-mismatch: kim expected Invited, observed Active; path: invite on jeff as sally → invite on kim as sally → sign_in on jeff as invitee → remove on kim as sally → restore on kim as sally (pairs.feature:1990: Do restore on kim as sally)\\n  instance | expected | observed\\n  kim | Invited | Active\",\"fix\":\"testwalk --tier models --select 'run members.kdl > reactivate jeff: Suspended -> Active, then restore kim: RemovedInvite -> Invited'\"},{\"path\":\"models\",\"message\":\"run members.kdl > remove jeff: Suspended -> Removed, then restore kim: RemovedInvite -> Invited failed: state-mismatch: kim expected Invited, observed Active; path: invite on jeff as sally → invite on kim as sally → sign_in on jeff as invitee → remove on jeff as sally → remove on kim as sally → restore on kim as sally (pairs.feature:2006: Do restore on kim as sally)\\n  instance | expected | observed\\n  kim | Invited | Active\",\"fix\":\"testwalk --tier models --select 'run members.kdl > remove jeff: Suspended -> Removed, then restore kim: RemovedInvite -> Invited'\"},{\"path\":\"models\",\"message\":\"run members.kdl > restore kim: RemovedInvite -> Invited, then reactivate jeff: Suspended -> Active failed: state-mismatch: kim expected Invited, observed Active; path: invite on jeff as sally → invite on kim as sally → sign_in on jeff as invitee → suspend on jeff as sally → remove on kim as sally → restore on kim as sally (pairs.feature:2020: Do restore on kim as sally)\\n  instance | expected | observed\\n  kim | Invited | Active\",\"fix\":\"testwalk --tier models --select 'run members.kdl > restore kim: RemovedInvite -> Invited, then reactivate jeff: Suspended -> Active'\"},{\"path\":\"models\",\"message\":\"run members.kdl > restore kim: RemovedInvite -> Invited, then remove jeff: Suspended -> Removed failed: state-mismatch: kim expected Invited, observed Active; path: invite on jeff as sally → invite on kim as sally → sign_in on jeff as invitee → suspend on jeff as sally → remove on kim as sally → restore on kim as sally (pairs.feature:2036: Do restore on kim as sally)\\n  instance | expected | observed\\n  kim | Invited | Active\",\"fix\":\"testwalk --tier models --select 'run members.kdl > restore kim: RemovedInvite -> Invited, then remove jeff: Suspended -> Removed'\"},{\"path\":\"models\",\"message\":\"run members.kdl > restore jeff: Removed -> Active, then restore kim: RemovedInvite -> Invited failed: state-mismatch: kim expected Invited, observed Active; path: invite on jeff as sally → invite on kim as sally → sign_in on jeff as invitee → remove on kim as sally → restore on kim as sally (pairs.feature:2054: Do restore on kim as sally)\\n  instance | expected | observed\\n  kim | Invited | Active\",\"fix\":\"testwalk --tier models --select 'run members.kdl > restore jeff: Removed -> Active, then restore kim: RemovedInvite -> Invited'\"},{\"path\":\"models\",\"message\":\"run members.kdl > restore kim: RemovedInvite -> Invited, then restore jeff: Removed -> Active failed: state-mismatch: kim expected Invited, observed Active; path: invite on jeff as sally → invite on kim as sally → sign_in on jeff as invitee → remove on jeff as sally → remove on kim as sally → restore on kim as sally (pairs.feature:2068: Do restore on kim as sally)\\n  instance | expected | observed\\n  kim | Invited | Active\",\"fix\":\"testwalk --tier models --select 'run members.kdl > restore kim: RemovedInvite -> Invited, then restore jeff: Removed -> Active'\"},{\"path\":\"models\",\"message\":\"run members.kdl > reactivate kim: Suspended -> Active, then restore jeff: RemovedInvite -> Invited failed: state-mismatch: jeff expected Invited, observed Active; path: invite on jeff as sally → invite on kim as sally → sign_in on kim as invitee → remove on jeff as sally → restore on jeff as sally (pairs.feature:2086: Do restore on jeff as sally)\\n  instance | expected | observed\\n  jeff | Invited | Active\",\"fix\":\"testwalk --tier models --select 'run members.kdl > reactivate kim: Suspended -> Active, then restore jeff: RemovedInvite -> Invited'\"},{\"path\":\"models\",\"message\":\"run members.kdl > remove kim: Suspended -> Removed, then restore jeff: RemovedInvite -> Invited failed: state-mismatch: jeff expected Invited, observed Active; path: invite on jeff as sally → invite on kim as sally → sign_in on kim as invitee → remove on jeff as sally → remove on kim as sally → restore on jeff as sally (pairs.feature:2102: Do restore on jeff as sally)\\n  instance | expected | observed\\n  jeff | Invited | Active\",\"fix\":\"testwalk --tier models --select 'run members.kdl > remove kim: Suspended -> Removed, then restore jeff: RemovedInvite -> Invited'\"},{\"path\":\"models\",\"message\":\"run members.kdl > restore jeff: RemovedInvite -> Invited, then reactivate kim: Suspended -> Active failed: state-mismatch: jeff expected Invited, observed Active; path: invite on jeff as sally → invite on kim as sally → sign_in on kim as invitee → suspend on kim as sally → remove on jeff as sally → restore on jeff as sally (pairs.feature:2116: Do restore on jeff as sally)\\n  instance | expected | observed\\n  jeff | Invited | Active\",\"fix\":\"testwalk --tier models --select 'run members.kdl > restore jeff: RemovedInvite -> Invited, then reactivate kim: Suspended -> Active'\"},{\"path\":\"models\",\"message\":\"run members.kdl > restore jeff: RemovedInvite -> Invited, then remove kim: Suspended -> Removed failed: state-mismatch: jeff expected Invited, observed Active; path: invite on jeff as sally → invite on kim as sally → sign_in on kim as invitee → suspend on kim as sally → remove on jeff as sally → restore on jeff as sally (pairs.feature:2132: Do restore on jeff as sally)\\n  instance | expected | observed\\n  jeff | Invited | Active\",\"fix\":\"testwalk --tier models --select 'run members.kdl > restore jeff: RemovedInvite -> Invited, then remove kim: Suspended -> Removed'\"},{\"path\":\"models\",\"message\":\"run members.kdl > restore jeff: RemovedInvite -> Invited, then restore kim: Removed -> Active failed: state-mismatch: jeff expected Invited, observed Active; path: invite on jeff as sally → invite on kim as sally → sign_in on kim as invitee → remove on jeff as sally → remove on kim as sally → restore on jeff as sally (pairs.feature:2148: Do restore on jeff as sally)\\n  instance | expected | observed\\n  jeff | Invited | Active\",\"fix\":\"testwalk --tier models --select 'run members.kdl > restore jeff: RemovedInvite -> Invited, then restore kim: Removed -> Active'\"},{\"path\":\"models\",\"message\":\"run members.kdl > restore kim: Removed -> Active, then restore jeff: RemovedInvite -> Invited failed: state-mismatch: jeff expected Invited, observed Active; path: invite on jeff as sally → invite on kim as sally → sign_in on kim as invitee → remove on jeff as sally → restore on jeff as sally (pairs.feature:2166: Do restore on jeff as sally)\\n  instance | expected | observed\\n  jeff | Invited | Active\",\"fix\":\"testwalk --tier models --select 'run members.kdl > restore kim: Removed -> Active, then restore jeff: RemovedInvite -> Invited'\"},{\"path\":\"models\",\"message\":\"run members.kdl > restore jeff: RemovedInvite -> Invited failed: state-mismatch: jeff expected Invited, observed Active; path: invite on jeff as sally → remove on jeff as sally → restore on jeff as sally (transitions.feature:58: Do restore on jeff as sally)\\n  instance | expected | observed\\n  jeff | Invited | Active\",\"fix\":\"testwalk --tier models --select 'run members.kdl > restore jeff: RemovedInvite -> Invited'\"},{\"path\":\"models\",\"message\":\"run members.kdl > restore kim: RemovedInvite -> Invited failed: state-mismatch: kim expected Invited, observed Active; path: invite on kim as sally → remove on kim as sally → restore on kim as sally (transitions.feature:82: Do restore on kim as sally)\\n  instance | expected | observed\\n  kim | Invited | Active\",\"fix\":\"testwalk --tier models --select 'run members.kdl > restore kim: RemovedInvite -> Invited'\"}],\"tests\":{\"passed\":206,\"failed\":42,\"skipped\":0,\"tiers\":{\"unit\":{\"passed\":0,\"failed\":0,\"skipped\":0},\"models\":{\"passed\":206,\"failed\":42,\"skipped\":0}}}}"
+  ]
+ },
+ "status-after/check": {
+  "command": "statewalk check tests/Statewalk/models/program-status.kdl",
+  "seconds": 0.07,
+  "exit": 0,
+  "last": [
+   "model program-status: 3 machines, 4 instances, 10 actions, 3 invariants, 0 data fields",
+   "explored 54 reachable states, 632 steps",
+   "coverage targets: 58 transitions, 1894 transition pairs, 6 refusal probes"
+  ],
+  "all": [
+   "model program-status: 3 machines, 4 instances, 10 actions, 3 invariants, 0 data fields",
+   "explored 54 reachable states, 632 steps",
+   "coverage targets: 58 transitions, 1894 transition pairs, 6 refusal probes"
+  ]
+ },
+ "status-after/run": {
+  "command": "statewalk run tests/Statewalk/models/program-status.kdl .film/features --driver 'dotnet tests/Statewalk/Driver/bin/Release/net10.0/BeagleTerm.Statewalk.Driver.dll' --adapter rpc --deadline 60",
+  "seconds": 53.96,
+  "exit": 0,
+  "last": [
+   "  stopRunning on t2 as agent → done",
+   "  stopEnded on t2 as agent → done",
+   "PASSED  stopEnded t2: Running -> Absent  (transitions.feature, 0.0 s)",
+   "1998 scenarios: 1998 passed, 0 failed, 0 errors, 0 not checked",
+   "coverage: transitions 58/58, transition pairs 1894/1894, refusals 6/6",
+   "  refusal codes: 6 checked, 0 not visible to the adapter"
+  ],
+  "total": 1998,
+  "failed": []
+ },
+ "status-after/unit": {
+  "command": "dotnet test tests/BeagleTerm.Tests --nologo --filter '(FullyQualifiedName~ProgramStatus|FullyQualifiedName~Activity|FullyQualifiedName~StatusHygiene)&FullyQualifiedName!~WhenTheAgentUnderTheShellIsGone_ItsBackgroundWorkIsNoLongerHeld'",
+  "seconds": 100.36,
+  "exit": 0,
+  "last": [
+   "  ✓ built in 39.67s",
+   "  BeagleTerm.Web -> src/BeagleTerm.Web/bin/Debug/net10.0/beagle-web.dll",
+   "  BeagleTerm.Tests -> tests/BeagleTerm.Tests/bin/Debug/net10.0/BeagleTerm.Tests.dll",
+   "Test run for tests/BeagleTerm.Tests/bin/Debug/net10.0/BeagleTerm.Tests.dll (.NETCoreApp,Version=v10.0)",
+   "A total of 1 test files matched the specified pattern.",
+   "Passed!  - Failed:     0, Passed:   436, Skipped:     0, Total:   436, Duration: 1 s - BeagleTerm.Tests.dll (net10.0)"
+  ]
+ },
+ "status-before/check": {
+  "command": "statewalk check tests/Statewalk/models/program-status.kdl",
+  "seconds": 0.08,
+  "exit": 0,
+  "last": [
+   "model program-status: 3 machines, 4 instances, 10 actions, 3 invariants, 0 data fields",
+   "explored 54 reachable states, 632 steps",
+   "coverage targets: 58 transitions, 1894 transition pairs, 6 refusal probes"
+  ],
+  "all": [
+   "model program-status: 3 machines, 4 instances, 10 actions, 3 invariants, 0 data fields",
+   "explored 54 reachable states, 632 steps",
+   "coverage targets: 58 transitions, 1894 transition pairs, 6 refusal probes"
+  ]
+ },
+ "status-before/run": {
+  "command": "statewalk run tests/Statewalk/models/program-status.kdl .film/features --driver 'dotnet tests/Statewalk/Driver/bin/Release/net10.0/BeagleTerm.Statewalk.Driver.dll' --adapter rpc --deadline 60",
+  "seconds": 53.72,
+  "exit": 1,
+  "last": [
+   "  stopRunning on t2 as agent → done",
+   "  stopEnded on t2 as agent → done",
+   "PASSED  stopEnded t2: Running -> Absent  (transitions.feature, 0.0 s)",
+   "1998 scenarios: 1991 passed, 7 failed, 0 errors, 0 not checked",
+   "coverage: transitions 58/58, transition pairs 1894/1894, refusals 6/6",
+   "  refusal codes: 6 checked, 0 not visible to the adapter"
+  ],
+  "total": 1998,
+  "failed": [
+   338,
+   449,
+   1234,
+   1245,
+   1274,
+   1420,
+   1443
+  ],
+  "first": [
+   "scenario: stopRunning t1: Working -> Running, then agentQuits term: Present -> Gone",
+   "  reportWorking on t1 as agent → done",
+   "  stopRunning on t1 as agent → done",
+   "  agentQuits on term as agent → done",
+   "FAILED  stopRunning t1: Working -> Running, then agentQuits term: Present -> Gone  (pairs.feature, 0.0 s)",
+   "  state-mismatch: the observed state differs from the model after agentQuits on term as agent",
+   "  at: pairs.feature:2344: Do agentQuits on term as agent",
+   "  instance        expected        observed",
+   "  turn            Foreground      Background",
+   "  shortest path: reset → reportWorking on t1 as agent → stopRunning on t1 as agent → agentQuits on term as agent  [the run took this path]"
+  ]
+ },
+ "status-before/unit": {
+  "command": "dotnet test tests/BeagleTerm.Tests --nologo --filter '(FullyQualifiedName~ProgramStatus|FullyQualifiedName~Activity|FullyQualifiedName~StatusHygiene)&FullyQualifiedName!~WhenTheAgentUnderTheShellIsGone_ItsBackgroundWorkIsNoLongerHeld'",
+  "seconds": 106.35,
+  "exit": 0,
+  "last": [
+   "  ✓ built in 41.43s",
+   "  BeagleTerm.Web -> src/BeagleTerm.Web/bin/Debug/net10.0/beagle-web.dll",
+   "  BeagleTerm.Tests -> tests/BeagleTerm.Tests/bin/Debug/net10.0/BeagleTerm.Tests.dll",
+   "Test run for tests/BeagleTerm.Tests/bin/Debug/net10.0/BeagleTerm.Tests.dll (.NETCoreApp,Version=v10.0)",
+   "A total of 1 test files matched the specified pattern.",
+   "Passed!  - Failed:     0, Passed:   436, Skipped:     0, Total:   436, Duration: 1 s - BeagleTerm.Tests.dll (net10.0)"
+  ]
+ },
+ "variants/check": {
+  "command": "statewalk check agent-chat-attach.kdl --variants",
+  "seconds": 0.1,
+  "exit": 0,
+  "last": [
+   "variant refused: breaks record-kept, as expected",
+   "  shortest path: init → refusedUnsure on ask",
+   "variant retry: breaks nothing-twice, as expected",
+   "  shortest path: init → goesQuiet on ask → retry on ask → firstAttachesLate on first → secondIsAnsweredToo on said",
+   "variant retry: breaks shown-means-whole, as expected",
+   "  shortest path: init → goesQuiet on ask → retry on ask → firstAttachesLate on first → secondIsAnsweredToo on said"
+  ],
+  "all": [
+   "model agent-chat-attach: 5 machines, 5 instances, 21 actions, 6 invariants, 0 data fields",
+   "explored 52 reachable states, 110 steps",
+   "coverage targets: 31 transitions, 140 transition pairs, 0 refusal probes",
+   "variant unprotected: breaks nothing-missing, as expected",
+   "  shortest path: init → hide on chat → attachesUnseen on ask → show on chat",
+   "variant unprotected: breaks shown-means-whole, as expected",
+   "  shortest path: init → hide on chat → attachesUnseen on ask → show on chat",
+   "variant late: breaks still-waited-for, as expected",
+   "  shortest path: init → goesQuiet on ask → retry on ask → firstRefusedLate on first",
+   "variant refused: breaks record-kept, as expected",
+   "  shortest path: init → refusedUnsure on ask",
+   "variant retry: breaks nothing-twice, as expected",
+   "  shortest path: init → goesQuiet on ask → retry on ask → firstAttachesLate on first → secondIsAnsweredToo on said",
+   "variant retry: breaks shown-means-whole, as expected",
+   "  shortest path: init → goesQuiet on ask → retry on ask → firstAttachesLate on first → secondIsAnsweredToo on said"
+  ]
+ }
+}

@@ -1,0 +1,314 @@
+{
+ "tests": {
+  "passed": 436,
+  "label": "tests around this feature, all passed",
+  "lines": [
+   [
+    "cmd",
+    "dotnet test   # ProgramStatus, Activity, StatusHygiene"
+   ],
+   [
+    "good",
+    "Passed!  - Failed:     0, Passed:   436, Skipped:     0, Total:   436, Duration: 1 s"
+   ],
+   [
+    "note",
+    "Run with the fault in the code."
+   ]
+  ],
+  "gap": "None of them catches the assistant quitting while a task still runs."
+ },
+ "model": {
+  "lines": [
+   "// program-status.kdl, shortened",
+   "machine \"Turn\" {",
+   "    state \"Busy\" initial=#true",
+   "    state \"Background\"",
+   "    state \"Rest\"",
+   "}",
+   "",
+   "action \"agentQuits\" {",
+   "    move from=\"Present\" to=\"Gone\"",
+   "    effect instance=\"turn\" from=\"Background\" to=\"Rest\"",
+   "}"
+  ],
+  "hl": [
+   7,
+   8,
+   9,
+   10
+  ]
+ },
+ "walk": {
+  "before": {
+   "title": "1,998 paths: each move, each pair of moves, each refusal",
+   "total": 1998,
+   "failed": [
+    338,
+    449,
+    1234,
+    1245,
+    1274,
+    1420,
+    1443
+   ],
+   "note": "one square is one path, run against BeagleTerm: 54 seconds"
+  }
+ },
+ "fail": {
+  "steps": [
+   [
+    "A background task starts",
+    "reportWorking on t1"
+   ],
+   [
+    "The turn ends, the task still runs",
+    "stopRunning on t1"
+   ],
+   [
+    "The assistant quits",
+    "agentQuits on term"
+   ]
+  ],
+  "expected": "Nothing is running any more",
+  "observed": "Still working in the background",
+  "lines": [
+   [
+    "cmd",
+    "statewalk run program-status.kdl"
+   ],
+   [
+    "mut",
+    "state-mismatch: the observed state differs from the model after agentQuits on term as agent"
+   ],
+   [
+    "mut",
+    "instance        expected        observed"
+   ],
+   [
+    "hl",
+    "turn            Foreground      Background"
+   ],
+   [
+    "mut",
+    "shortest path: reset → reportWorking on t1 as agent → stopRunning on t1 as agent → agentQuits on term as agent"
+   ],
+   [
+    "bad",
+    "1998 scenarios: 1991 passed, 7 failed"
+   ]
+  ]
+ },
+ "fix": {
+  "title": "The fix: when the assistant goes, its background status goes too",
+  "lines": [
+   "// ManagedProcess.cs, shortened",
+   "if (_foundAgent is { } previous && previous != found)",
+   "{",
+   "    _programStatus.DropTransient();",
+   "    _reportedBackground = null;",
+   "    _hasReportedBackground = false;",
+   "    _heldFor = null;",
+   "}"
+  ],
+  "marks": {
+   "4": "add",
+   "5": "add",
+   "6": "add"
+  },
+  "run": [
+   [
+    "cmd",
+    "statewalk run program-status.kdl"
+   ],
+   [
+    "good",
+    "1998 scenarios: 1998 passed, 0 failed"
+   ]
+  ]
+ },
+ "race": {
+  "title": "A fault of timing: two answers cross",
+  "outTitle": "The same model, before and after the fix",
+  "before": [
+   [
+    "cmd",
+    "statewalk run agent-chat-attach.kdl   # before"
+   ],
+   [
+    "mut",
+    "instance        expected        observed"
+   ],
+   [
+    "mut",
+    "ask             Waiting         Unsure"
+   ],
+   [
+    "mut",
+    "shortest path: reset → goesQuiet on ask as daemon → retry on ask as daemon → firstRefusedLate on first as daemon"
+   ],
+   [
+    "bad",
+    "154 scenarios: 138 passed, 16 failed"
+   ]
+  ],
+  "after": [
+   [
+    "cmd",
+    "statewalk run agent-chat-attach.kdl   # after"
+   ],
+   [
+    "good",
+    "154 scenarios: 154 passed, 0 failed"
+   ],
+   [
+    "note",
+    "Took 1.1 seconds."
+   ]
+  ]
+ },
+ "variants": {
+  "lines": [
+   "// agent-chat-attach.kdl, shortened: without the check for a late answer",
+   "variant \"late\" expect=\"still-waited-for\" {",
+   "    add \"First.firstRefusedLate\" {",
+   "        effect instance=\"ask\" from=\"Waiting\" to=\"GivenUp\"",
+   "    }",
+   "}"
+  ],
+  "marks": {
+   "3": "hl"
+  },
+  "run": [
+   [
+    "cmd",
+    "statewalk check agent-chat-attach.kdl --variants"
+   ],
+   [
+    "good",
+    "variant late: breaks still-waited-for, as expected"
+   ],
+   [
+    "mut",
+    "shortest path: init → goesQuiet on ask → retry on ask → firstRefusedLate on first"
+   ]
+  ],
+  "line": "<b>613</b> of these in BeagleTerm: at least one for every model."
+ },
+ "figures": {
+  "scenarios": 20379,
+  "label": "paths through BeagleTerm in one full run",
+  "time": "7 min 16 s on a standard GitHub machine",
+  "chart": "Models in BeagleTerm, December 2026",
+  "days": [
+   [
+    "15 Dec",
+    0
+   ],
+   [
+    "16 Dec",
+    2
+   ],
+   [
+    "17 Dec",
+    16
+   ],
+   [
+    "18 Dec",
+    16
+   ],
+   [
+    "19 Dec",
+    16
+   ],
+   [
+    "20 Dec",
+    49
+   ],
+   [
+    "21 Dec",
+    61
+   ],
+   [
+    "22 Dec",
+    95
+   ],
+   [
+    "23 Dec",
+    128
+   ],
+   [
+    "24 Dec",
+    195
+   ],
+   [
+    "25 Dec",
+    292
+   ],
+   [
+    "26 Dec",
+    317
+   ],
+   [
+    "27 Dec",
+    324
+   ]
+  ],
+  "named": [
+   0,
+   1,
+   12
+  ]
+ },
+ "first": {
+  "title": "It began with two files",
+  "files": [
+   [
+    "114 lines",
+    "the first model",
+    "lease.kdl"
+   ],
+   [
+    "150 lines",
+    "the second model",
+    "overuse.kdl"
+   ],
+   [
+    "529 lines",
+    "of code to connect both to the product",
+    "their driver"
+   ],
+   [
+    "Same day",
+    "the first real fault, found and fixed",
+    "pull requests 402 and 404"
+   ]
+  ],
+  "run": [
+   [
+    "cmd",
+    "dotnet tool install -g Testwalk"
+   ],
+   [
+    "cmd",
+    "dotnet tool install -g Statewalk"
+   ],
+   [
+    "cmd",
+    "testwalk   # in samples/members, the small example"
+   ],
+   [
+    "good",
+    "unit  wall 0.06 s  ok"
+   ],
+   [
+    "bad",
+    "models  248 tests  42 failed  1.82 s  136/s  wall 2.24 s  fail"
+   ],
+   [
+    "note",
+    "The 42 come from a fault left in this example for you to find."
+   ]
+  ]
+ }
+}
