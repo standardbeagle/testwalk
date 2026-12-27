@@ -256,6 +256,7 @@ public sealed class ModelsInitTests : IDisposable
     [InlineData("ts", "models/driver/driver.mjs", "node models/driver/driver.mjs")]
     [InlineData("go", "models/driver/main.go", "go run ./models/driver")]
     [InlineData("cpp", "models/driver/driver.py", "python3 models/driver/driver.py")]
+    [InlineData("python", "models/driver/driver.py", "python3 models/driver/driver.py")]
     [InlineData("rust", "models/driver/src/main.rs", "cargo run -q --manifest-path models/driver/Cargo.toml")]
     public void Init_models_writes_a_model_a_driver_and_tiers_the_plan_reads(string stack, string driver, string command)
     {
@@ -280,6 +281,42 @@ public sealed class ModelsInitTests : IDisposable
         Assert.True(File.Exists(Path.Combine(_repo.FullName, "models/driver/main.go")));
         Assert.Contains(lines, l => l.Contains("merge these lines"));
         Assert.Contains(lines, l => l.Contains("kept models/item.kdl") || l.Contains("wrote models/item.kdl"));
+    }
+
+    [Theory]
+    [InlineData("pyproject.toml", "models/driver/driver.py", false)]
+    [InlineData("manage.py", "models/driver/driver.py", false)]
+    [InlineData("requirements.txt", "models/driver/driver.py", false)]
+    [InlineData("package.json", "models/driver/driver.mjs", false)]
+    [InlineData("pom.xml", "models/driver/driver.py", true)]
+    [InlineData("Gemfile", "models/driver/driver.py", true)]
+    public void Init_models_finds_a_driver_for_any_project(string file, string driver, bool saysWhy)
+    {
+        File.WriteAllText(Path.Combine(_repo.FullName, file), "");
+
+        var lines = ModelsInit.Init(_repo.FullName, []).ToList();
+
+        Assert.True(File.Exists(Path.Combine(_repo.FullName, driver)), string.Join('\n', lines));
+        Assert.Equal(saysWhy, lines.Any(l => l.StartsWith(file, StringComparison.Ordinal) && l.Contains("uses your product from outside")));
+    }
+
+    [Fact]
+    public void Init_models_in_an_empty_folder_names_the_choices()
+    {
+        var refused = Assert.Throws<AdapterInitRefusedException>(() => ModelsInit.Init(_repo.FullName, []));
+        Assert.Contains("python suits a product in any language", refused.Message);
+        Assert.Empty(_repo.EnumerateFileSystemInfos());
+    }
+
+    [Fact]
+    public void Without_docker_the_first_run_needs_none()
+    {
+        var lines = ModelsInit.Init(_repo.FullName, ["python"], docker: false).ToList();
+
+        var text = File.ReadAllText(Path.Combine(_repo.FullName, "testwalk.kdl"));
+        Assert.Equal(["check models/item.kdl"], TestPlanFile.Read(text).Tiers.Single(t => t.Name == "models").Models.Select(m => m.Id));
+        Assert.Contains("it needs docker: statewalk \"tlc\" \"models/item.kdl\"", text);
+        Assert.Contains(lines, l => l.Contains("docker is not on this host's PATH"));
     }
 
     [Fact]

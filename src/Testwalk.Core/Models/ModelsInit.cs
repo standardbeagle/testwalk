@@ -15,9 +15,10 @@ namespace Testwalk.Models;
 /// </summary>
 public static partial class ModelsInit
 {
-    public static readonly ImmutableArray<string> Stacks = ["dotnet", "ts", "go", "cpp", "rust", "kw"];
+    public static readonly ImmutableArray<string> Stacks = ["dotnet", "ts", "go", "cpp", "rust", "python", "kw"];
 
-    public static IEnumerable<string> Init(string repo, ImmutableArray<string> args)
+    /// <param name="docker">Whether this host has docker: without it the TLC line is written as a comment, so that the first run needs nothing more.</param>
+    public static IEnumerable<string> Init(string repo, ImmutableArray<string> args, bool docker = true)
     {
         string? stack = null, name = null;
         var seams = false;
@@ -30,13 +31,21 @@ public static partial class ModelsInit
         }
         name ??= "item";
         if (!EntityName().IsMatch(name)) throw new AdapterInitRefusedException($"--name '{name}' is not an entity name: lower-case letters, digits and '-', starting with a letter");
-        stack ??= Detect(repo) ?? throw new AdapterInitRefusedException(
-            $"no stack found here (a .sln/.csproj, package.json, go.mod, CMakeLists.txt, Cargo.toml or a .kw app); name one: init models {string.Join("|", Stacks)}");
+        var written = new List<string>();
+        stack ??= Detect(repo);
+        if (stack is null && OtherLanguage(repo) is { } marker)
+        {
+            stack = "python";
+            written.Add($"{marker} says this project is in a language testwalk writes no driver for, so the driver is a Python script: "
+                + "it uses your product from outside, by its routes or commands, whatever it is written in");
+        }
+        if (stack is null) throw new AdapterInitRefusedException(
+            $"no project file found here to tell the language by; name the driver's: init models {string.Join("|", Stacks)} "
+            + "(python suits a product in any language: the driver uses it from outside, by its routes or commands)");
 
         if (seams && stack != "go")
             throw new AdapterInitRefusedException($"--seams writes Go pause points, and the stack here is {stack}" + (stack == "dotnet" ? "; for .NET they are the package Statewalk.Seams" : ""));
 
-        var written = new List<string>();
         void Write(string relative, string content)
         {
             var path = Path.Combine(repo, relative);
@@ -66,7 +75,8 @@ public static partial class ModelsInit
             foreach (var (path, content) in files) Write(path, content);
             if (seams)
                 foreach (var (path, content) in Templates.GoSeams()) Write(path, content);
-            tiers = Templates.Tiers(name, driver);
+            tiers = Templates.Tiers(name, driver, docker);
+            if (!docker) written.Add("docker is not on this host's PATH, so the `statewalk \"tlc\"` line is a comment for now; `statewalk check` explores the same states without it");
         }
 
         var plan = ModuleMap.PathIn(repo);
@@ -105,9 +115,16 @@ public static partial class ModelsInit
         if (Has("go.mod")) return "go";
         if (Has("*.sln") || Has("*.slnx") || Has("*.csproj")) return "dotnet";
         if (Has("CMakeLists.txt")) return "cpp";
+        if (Has("pyproject.toml") || Has("setup.py") || Has("manage.py")) return "python";
         if (Has("package.json")) return "ts";
+        if (Has("requirements.txt")) return "python";
         return null;
     }
+
+    /// <summary>The project file of a language there is no driver skeleton for, or null.</summary>
+    private static string? OtherLanguage(string repo) =>
+        new[] { "pom.xml", "build.gradle", "build.gradle.kts", "Gemfile", "composer.json", "mix.exs", "Package.swift" }
+            .FirstOrDefault(f => File.Exists(Path.Combine(repo, f)));
 
     [GeneratedRegex("^[a-z][a-z0-9-]*$")]
     private static partial Regex EntityName();
