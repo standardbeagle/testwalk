@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.0 (2026-12-26)
 
 - **A `tlc` node limits TLC's memory: 1024 MB by default, half of it Java's heap; `"--memory" "2g"` gives it more.** Java took up to a
   quarter of the machine before, so models running side by side could fill it. A run that needs more is `unreadable` and says so.
@@ -137,7 +137,7 @@
   working (docs/config.md, "Migrating from worktrack"): every variable is handed under both, read under either; an
   existing services file, its containers, ledgers, Playwright store and adapter copies are used where they are.
 
-## Unreleased
+## 0.5.0 (2026-12-26)
 
 - **The members sample reads as an adapter should.** `driver.py` is one function per action and an `observe`; the
   JSON-lines loop is `statewalk_io.py`. `members.mmd` is the model's diagram, held to the model by a test, and the
