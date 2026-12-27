@@ -14,22 +14,18 @@ decides the order, runs them through a driver, provides per-run services, and ju
 run started. On Windows, run it inside WSL2 (`wsl --install`). On a Mac, run it in a Linux container or virtual
 machine.
 
-`testwalk init models` and `statewalk` itself (`statewalk check` and `statewalk run --driver`) already work directly
-on macOS and Windows. See [Install](/testwalk/start/install/).
+On macOS and Windows you can run `testwalk init models`, `statewalk check` and `statewalk run --driver` directly. See
+[Install](/testwalk/start/install/).
 
-### Is there something for Python, Java, Ruby, PHP, or another language?
+### Can I use it with Python, Java, Ruby, PHP or another language?
 
-Yes. For lifecycle models, `testwalk init models` recognizes Python directly (`pyproject.toml`, `setup.py`,
-`manage.py`, or `requirements.txt`). For Java, Ruby, PHP, Elixir and Swift it writes a Python
-driver under `models/driver/` that uses your app from outside, over its HTTP API or its commands. For anything else, name
-it: `testwalk init models python`.
+Yes. The tests you have run as they are: put the usual command in a tier, and it fails when the command does. The built-in
+test drivers for .NET, Go, GoogleTest, CTest, Vitest, Playwright and Rust add ordering and a result for each test, and
+you can [write one](/testwalk/drivers/custom/) for another framework.
 
-For your existing test suite, any test command works in a command tier in `testwalk.kdl`. Built-in drivers cover
-.NET, Go, GoogleTest, CTest, Vitest, Playwright, and Rust ([Drivers](/testwalk/concepts/drivers/)), and you can add
-history-based ordering and live failure reporting for another language by writing a small JSON-lines driver
-([Write your own driver](/testwalk/drivers/custom/)).
-
-To try it in a few minutes, run `testwalk init models` in your repository and check one entity's lifecycle.
+A model's driver is a separate small program that uses your app over HTTP or its commands, so it need not be in the
+app's language. `testwalk init models` starts a Python one for Python, Java, Ruby, PHP, Elixir and Swift projects, and
+`testwalk init models python` does it anywhere.
 
 ### Do I need statewalk?
 

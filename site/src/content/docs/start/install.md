@@ -13,27 +13,33 @@ export PATH="$PATH:$HOME/.dotnet/tools"                    # if your shell canno
 testwalk --version
 ```
 
-The tools land in `~/.dotnet/tools`. To update, run `dotnet tool update -g Testwalk` (and `Statewalk`).
+The tools land in `~/.dotnet/tools` (`%USERPROFILE%\.dotnet\tools` on Windows). With WSL2, install them inside WSL2. To update:
+
+```sh
+dotnet tool update -g Testwalk
+dotnet tool update -g Statewalk
+```
 
 ## Where it runs
 
 `testwalk` runs test tiers on Linux. On Windows, run it inside WSL2 (`wsl --install` sets it up). On a Mac, run it
 in a Linux container or virtual machine.
 
-`testwalk init models` and [statewalk](https://github.com/standardbeagle/statewalk) itself (`statewalk check` and
-`statewalk run --driver`) already work directly on macOS and Windows.
+On macOS and Windows you can run `testwalk init models`, `statewalk check` and `statewalk run --driver` directly.
 
 ## What it needs
 
 | for | you need |
 |---|---|
-| testwalk itself | the .NET 10 runtime, git, util-linux `setsid` |
+| installing the tools | the [.NET 10 SDK](https://dotnet.microsoft.com/download) |
+| test tiers | Linux, git, `setsid` from util-linux |
 | a driver tier | that language's toolchain: `dotnet`, `go`, CMake and `ctest`, `node`, `cargo` |
-| the models tier | [statewalk](https://github.com/standardbeagle/statewalk) on `PATH` (and `python3` if you use the Python driver) |
-| `tlc` nodes, `postgres`, and `keycloak` services | docker |
+| checking a model | [statewalk](https://github.com/standardbeagle/statewalk) on `PATH` |
+| driving your app with a model | what the driver is written in, such as `python3` or `node` |
+| `tlc` nodes, `postgres` and `keycloak` services | a working docker |
 
-Docker is only needed for `tlc` nodes and per-run services. Without Docker, `statewalk check` still explores the
-same states, and `testwalk init models` leaves the `tlc` line as a comment.
+`statewalk check` needs no docker and visits the same states as `statewalk tlc`. `testwalk init models` leaves the `tlc`
+line as a comment when it finds no docker.
 
 If a program such as `statewalk`, `setsid`, `docker`, `python3`, `node` or `go` is not on `PATH`, testwalk names it and
 the step that installs it.

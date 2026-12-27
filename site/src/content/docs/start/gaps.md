@@ -1,69 +1,72 @@
 ---
 title: What to use where
-description: Where testwalk and statewalk fit today, and what to use when a feature sits outside them.
+description: Which jobs testwalk and statewalk do for you, and what to use beside them for the rest.
 ---
 
-testwalk orders and runs your existing tests with live failure output, and statewalk checks lifecycle and concurrency models against your real app.
+Use testwalk to run the tests you have. Use `statewalk check` to find sequences that break a rule in a model, without
+starting your app. Use `statewalk run` with a driver to see whether the app behaves as the model says. For everything
+around that, this page names what works well beside them.
 
 ## Platforms
 
-| You want to | Today, use this |
+| You want to | Use |
 |---|---|
-| Run `testwalk` test tiers on macOS or Windows | Run `testwalk` in WSL2 on Windows, or in a Linux container or VM on a Mac; `testwalk init models` and `statewalk` itself run directly on macOS and Windows ([Install](/testwalk/start/install/)). |
+| Run test tiers on Windows or a Mac | WSL2 on Windows, a Linux container or virtual machine on a Mac. `testwalk init models` and `statewalk` run directly on both. See [Install](/testwalk/start/install/). |
 
 ## Languages and drivers
 
-| You want to | Today, use this |
+| You want to | Use |
 |---|---|
-| Write a statewalk driver without hand-coding the protocol loop | Use `Statewalk.DriverKit` on .NET, or start from the driver skeleton `testwalk init models` writes for Node, Go, Rust, or Python ([The models tier](/testwalk/concepts/models/)). |
-| Poll and wait for async work inside a driver | Put a small wait-with-timeout helper in your driver under `models/driver/`, or use `SeamControl.SettleAsync` when driving .NET code with pause points ([Finding races with pause points](/testwalk/models/races/)). |
+| Write a driver without the protocol code | `Statewalk.DriverKit` on .NET. For other languages `testwalk init models` writes a skeleton in Node, Go, Rust or Python with the protocol in place. See [The models tier](/testwalk/concepts/models/). |
+| Wait for something to finish in a driver | Ask the app until it shows the state you expect or a time limit passes, and put the last state seen in the message. |
+| Test timeouts without sleeping | Give the app a clock the driver can set, mark the model's time step `clock`, and set the clock when the driver gets `advance`. |
 
-## Races and time
+## Races
 
-| You want to | Today, use this |
+| You want to | Use |
 |---|---|
-| Control time in model runs without sleeping | Mark the model's time step as `clock`, and have the driver move your app's test clock when it gets `advance` ([The models tier](/testwalk/concepts/models/)). |
-| Add pause points in Python, Node, Rust, or C++ | Follow the build-flag or macro pattern shown for C++ so pause points stay out of release builds, or use `Statewalk.Seams` on .NET and `testwalk init models go --seams` on Go ([Finding races with pause points](/testwalk/models/races/)). |
-| Pause a step inside another process | Use `SeamDirectory` from `Statewalk.Seams` on .NET, or pass a shared directory through environment variables and coordinate with marker files in other languages ([Finding races with pause points](/testwalk/models/races/)). |
-| Start two actions at the same time and accept either valid order | Model each concurrent actor as its own machine and drive the interleavings one step at a time with pause points ([Finding races with pause points](/testwalk/models/races/)). |
-| See race-detector findings as individual test results | Run `go test -race` or a ThreadSanitizer build as a command tier in `testwalk.kdl` so any race fails the tier ([Tiers and verdicts](/testwalk/concepts/tiers/)). |
-| Guarantee every internal thread order was tried on an unchanged program | Use [pause points](/testwalk/models/races/) alongside your language's race detector in a testwalk tier, because a black-box driver cannot see internal threads and the orderings grow too fast to exhaust. |
+| Reproduce one order of two steps | [Pause points](/testwalk/models/races/) in a test build: `Statewalk.Seams` for .NET, `testwalk init models go --seams` for Go, a macro for C++. In another language, write your own and check that the release holds none. |
+| Stop a step in another process | `SeamDirectory` from `Statewalk.Seams` on .NET. Elsewhere, marker files in a folder both processes know do the same job. |
+| Run two operations at once | Model each actor as a machine of its own, put a pause point between the steps that can race, and let the driver play each order the model generates. |
+| Find races nobody modelled | Your language's race detector in a [tier](/testwalk/concepts/tiers/): `go test -race ./...`, or the tests built with ThreadSanitizer. The tier fails when the command does. |
+| Know that every thread order was tried | Pause points cover the orders you name, a race detector looks for the rest. A driver sees actions and states, not threads, so neither tool can promise all of them. |
 
 ## Rules and data
 
-| You want to | Today, use this |
+| You want to | Use |
 |---|---|
-| Use subtraction, multiplication, or aggregates in model expressions | Keep statewalk guards to `+` and comparisons, or express the richer rule in hand-written TLA+ and run it in a `tlc` node ([TLC on TLA+](/testwalk/models/tlc/)). |
-| Check calculated values like prices or taxes | Keep the formulas in unit or property tests in a testwalk tier, and use the model for the state transitions around them ([The models tier](/testwalk/concepts/models/)). |
-| Run `statewalk explain` or `statewalk serve` with every data feature | Treat `statewalk check`, `gen`, and `run` as the source of truth when a model uses data expressions that `explain` or `serve` skips ([statewalk](/testwalk/models/statewalk/)). |
-| Check `eventually` properties with fairness in TLA+ | Write the liveness spec in hand-written TLA+ and run it through a `tlc` node beside your statewalk model ([TLC on TLA+](/testwalk/models/tlc/)). |
-| Explore many instances without hitting the state limit | Declare a small fixed set of instances (usually two of each kind) so the state graph stays small and counterexamples stay readable ([Finding races with pause points](/testwalk/models/races/)). |
-| Get a guaranteed yes or no for rules over unbounded collections and values | Check small counts with boundary values and use the [TLA+ export](/testwalk/models/tlc/) to start a proof, because general verification over unbounded domains is undecidable. |
-| Model workflows defined in data files instead of fixed code | Generate the `.kdl` model from your workflow data in a build step, then run `statewalk check` and `run` over it ([The models tier](/testwalk/concepts/models/)). |
+| Check a price or a tax | A unit or property test for the calculation, and the model for when it runs and what it changes. |
+| Use more arithmetic than `+` and comparisons in a model | A hand-written TLA+ specification in a [`tlc` node](/testwalk/models/tlc/). |
+| Use `serve` or `explain` on a model with data | `statewalk run` for a model with casts or rows, which `serve` does not take, and for one whose data decides, which `explain` does not take. |
+| Check that something happens in the end | `eventually` with a number of steps in the model. When it needs fairness, a TLA+ specification that states the property and the fairness, in a [`tlc` node](/testwalk/models/tlc/). |
+| Model many things at once | Two of each kind find most mistakes and keep the trace readable. Add one more when the rule needs it. A pass covers the ones you declared. |
+| Know a rule holds for any number of things | Small numbers and boundary values find counterexamples. The certainty takes a proof, because no procedure can decide every such rule. The [TLA+ export](/testwalk/models/tlc/) is a place to start. |
+| Model workflows that live in data | A build step that writes the `.kdl` model from your workflow data. |
 
 ## Large suites
 
-| You want to | Today, use this |
+| You want to | Use |
 |---|---|
-| Keep refusal scenario counts small during local runs | Keep `models-run` as a `named-only` tier for CI and run static checks locally with `testwalk fast` ([Command line](/testwalk/reference/cli/)). |
-| Keep a list of known failing scenarios | Give the `statewalk "check"` or `tlc` node `"--expect-violation"`: it passes while the defect is there and fails once it is gone ([TLC on TLA+](/testwalk/models/tlc/)). |
-| Run later tiers even after an earlier tier fails | Run each independent tier with its own `testwalk --tier <name>` call or CI job ([Command line](/testwalk/reference/cli/)). |
-| Generate state documentation from your models | Keep a short `models/README.md` beside your `.kdl` files, or export the model to TLA+ as a reference ([The models tier](/testwalk/concepts/models/)). |
-| Spot models that no driver runs or that lack a failing variant | Add a small script as a command tier in `testwalk.kdl` to check your `models/` folder ([testwalk.kdl](/testwalk/reference/config/)). |
-| Split a long model suite across CI machines by time | Put groups of models into separate tiers and run each tier in its own CI job with `testwalk --tier`; built-in drivers already batch across `--slots` ([CI setup](/testwalk/recipes/ci/)). |
+| Keep the local loop short | `statewalk check` on the model while you edit, and `models-run` as a named-only tier for CI. |
+| Keep a known failure apart | A named-only tier of its own, so that every other tier stays green. Move it back with the fix. |
+| Run every tier even when one fails | A CI job for each tier with `testwalk --tier <name>`, with fail-fast off. See [CI setup](/testwalk/recipes/ci/). |
+| Spread models over CI machines | A tier for each group of models and a job for each tier, balanced by the times of earlier runs. |
+| Document what a model covers | `models/README.md`, which `init` starts for you, and the state diagram (`.mmd`) that `statewalk check` writes. |
+| Find models nobody runs | A small script in a tier that compares your model files with the `statewalk "run"` nodes in `testwalk.kdl`. |
 
 ## UIs
 
-| You want to | Today, use this |
+| You want to | Use |
 |---|---|
-| Drive a rendered web page from any frontend framework | Run your Vitest or Playwright suite through the built-in [Vitest and Playwright driver](/testwalk/drivers/vitest-playwright/), or call Playwright from a Node statewalk driver. |
-| Check visual layout such as overlap, spacing, or contrast | Use Playwright layout assertions and screenshot checks inside a [Playwright tier](/testwalk/drivers/vitest-playwright/). |
+| Test a page in a real browser | Your Playwright suite through the [Playwright driver](/testwalk/drivers/vitest-playwright/). For scenarios from a model, a Node driver that performs each action with Playwright. |
+| Check how a page looks | Playwright's screenshot comparison and element positions, in a [Playwright tier](/testwalk/drivers/vitest-playwright/). |
 
 ## Services
 
-| You want to | Today, use this |
+| You want to | Use |
 |---|---|
-| Provision Redis, object storage, or mail per run | Use testwalk's per-run Postgres and Keycloak (`testwalk services up`), and start other services with a command or Docker Compose around the run ([testwalk.kdl](/testwalk/reference/config/)). |
-| Point a run at a database or service on another host | Pass the remote connection details to your tests through environment variables instead of declaring a local service in [testwalk.kdl](/testwalk/reference/config/). |
+| Give each run its own Redis, object store or mail server | Docker Compose with a project name for each run, started before testwalk and taken down after it. Postgres and Keycloak come with testwalk. |
+| Use a database on another host | Pass its address to your tests in the environment, and leave `postgres` out of `testwalk.kdl`. |
 
-Start small: run the sample app in the [quick start](/testwalk/start/quick-start/), or run `testwalk init models` in your repo to check one entity's lifecycle.
+A good first step is the [quick start](/testwalk/start/quick-start/): it finds a real bug in a small app in seconds. In your
+own project, `testwalk init models --name order` writes a first model to edit.

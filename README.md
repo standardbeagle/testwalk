@@ -56,11 +56,10 @@ on the docs site has the details.
 
 ## Try it
 
-`testwalk` runs test tiers on Linux (use WSL2 on Windows, or a Linux container or VM on a Mac). `testwalk init models`
-and `statewalk` itself (`statewalk check` and `statewalk run --driver`) also work on macOS and Windows. You need git,
-util-linux `setsid`, the [.NET 10 SDK](https://dotnet.microsoft.com/download), and Python 3 (for the sample and Python
-drivers). Docker is only needed for `tlc` nodes and per-run services; `statewalk check` explores the same states
-without it. If one of them is missing, testwalk says how to get it.
+testwalk runs tests on Linux: use WSL2 on Windows, and a Linux container or virtual machine on a Mac. `testwalk init models`,
+`statewalk check` and `statewalk run --driver` run directly on both. You need git and util-linux `setsid` (most
+distributions have both), the .NET 10 SDK, and Python 3 for this sample. When testwalk cannot find a tool such as `setsid`,
+`statewalk` or `python3`, it says how to install it. The starter model needs no docker.
 
 ```sh
 dotnet tool install -g Testwalk
