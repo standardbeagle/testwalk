@@ -19,7 +19,7 @@ around that, this page names what works well beside them.
 |---|---|
 | Write a driver without the protocol code | `Statewalk.DriverKit` on .NET. For other languages `testwalk init models` writes a skeleton in Node, Go, Rust or Python with the protocol in place. See [The models tier](/testwalk/concepts/models/). |
 | Wait for something to finish in a driver | Ask the app until it shows the state you expect or a time limit passes, and put the last state seen in the message. |
-| Test timeouts without sleeping | Give the app a clock the driver can set, mark the model's time step `clock`, and set the clock when the driver gets `advance`. |
+| Test timeouts without sleeping | Give the app a test clock. In the model, put `clock` on the `environment=#true` action that is time passing; the driver names `clock` in its `hello` and moves the app's clock on `advance`. |
 
 ## Races
 
@@ -29,7 +29,7 @@ around that, this page names what works well beside them.
 | Stop a step in another process | `SeamDirectory` from `Statewalk.Seams` on .NET. Elsewhere, marker files in a folder both processes know do the same job. |
 | Run two operations at once | Model each actor as a machine of its own, put a pause point between the steps that can race, and let the driver play each order the model generates. |
 | Find races nobody modelled | Your language's race detector in a [tier](/testwalk/concepts/tiers/): `go test -race ./...`, or the tests built with ThreadSanitizer. The tier fails when the command does. |
-| Know that every thread order was tried | Pause points cover the orders you name, a race detector looks for the rest. A driver sees actions and states, not threads, so neither tool can promise all of them. |
+| Know that every thread order was tried | Pause points cover the orders you name, and a race detector finds data races in what your tests run. A driver sees actions and states, not threads, so a promise about every order is out of reach. |
 
 ## Rules and data
 
@@ -52,7 +52,7 @@ around that, this page names what works well beside them.
 | Run every tier even when one fails | A CI job for each tier with `testwalk --tier <name>`, with fail-fast off. See [CI setup](/testwalk/recipes/ci/). |
 | Spread models over CI machines | A tier for each group of models and a job for each tier, balanced by the times of earlier runs. |
 | Document what a model covers | `models/README.md`, which `init` starts for you, and the state diagram (`.mmd`) that `statewalk check` writes. |
-| Find models nobody runs | A small script in a tier that compares your model files with the `statewalk "run"` nodes in `testwalk.kdl`. |
+| Find models that never meet your app | A small script in a tier that lists the model files no `statewalk "run"` node in `testwalk.kdl` names. |
 
 ## UIs
 
