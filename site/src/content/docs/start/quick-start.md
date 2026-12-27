@@ -8,9 +8,9 @@ description: Run testwalk on the sample app, then set it up for your own project
 The repository ships a small team-members web app with a state bug its seven unit tests miss: remove someone
 before they sign in, restore them, and the app makes them an active member.
 
-testwalk runs on Linux (on Windows, use WSL2; macOS is untested). You need git, the
-[.NET 10 SDK](https://dotnet.microsoft.com/download) and Python 3. The sample uses Python's standard library only,
-and testwalk starts the app on a free port.
+Run the sample on Linux (WSL2 on Windows, or a Linux container or VM on a Mac). You need git, `setsid` (from util-linux,
+already on most systems), the [.NET 10 SDK](https://dotnet.microsoft.com/download), and Python 3. The sample uses
+Python's standard library only, and testwalk starts the app on a free port.
 
 ```sh
 dotnet tool install -g Testwalk
@@ -78,15 +78,26 @@ and the exit code is the verdict (0 pass, 1 fail).
 testwalk init models --name order
 ```
 
-This adds to your repository `models/order.kdl` (a starter model), an adapter skeleton for your stack under
+If it finds no recognized project file, pass the
+driver's language: `testwalk init models python --name order`.
+
+This adds to your repository `models/order.kdl` (a starter model), a driver skeleton for your stack under
 `models/driver/`, and two tiers in `testwalk.kdl`:
 
-- `models` checks the model (statewalk `check`, and `tlc`, which runs TLC in docker) on every `testwalk` run. It
-  needs no running app, but `tlc` needs docker.
+- `models` runs `statewalk check` on every `testwalk` run without starting the app. If `init` finds docker, it also
+  enables `statewalk tlc` to run TLC in a container; otherwise that line stays commented out until you want it.
 - `models-run` drives your app with the model. It is *named-only*: it runs when you ask for it, with
   `testwalk --tier models-run`, until you are ready to add it to every run.
 
-The adapter answers `unsupported` until you write each binding against your app's API, so nothing reports passed
+Edit the model to match what your app does, then check it and generate its scenarios:
+
+```sh
+statewalk check models/order.kdl
+statewalk gen models/order.kdl --out models/features       # commit these
+testwalk --tier models-run                                 # says which binding to write first
+```
+
+The driver answers `unsupported` until you write each binding against your app's API, so nothing reports passed
 before it is checked. The sample in `samples/members` keeps both in one `models` tier, for brevity; splitting
 them lets the static check run on every commit without starting the app (`testwalk fast`, which runs only the
 model checks a change reaches; `testwalk hook install` makes it a pre-commit hook).

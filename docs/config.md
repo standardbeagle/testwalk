@@ -1003,6 +1003,9 @@ and with no product failure the tier is `unreadable`, naming them.
 `tman.run` label. `--select` matches the tests' ids. A models tier takes no `run`, `select`, `driver` or
 `reports` other than `junit`; statewalk must be on PATH.
 
+A `statewalk "run"` node takes either `"--driver"` for one driver or `"--binders" "<file>" "--binder" "<name>"` for the
+drivers listed together in a binders file (see "Binders" in statewalk's `docs/cli.md`), not both.
+
 `--expect-violation` on a `check` or `tlc` node marks a model that must break: a copy with its protection taken out, kept
 to show that the model can see the defect.
 
@@ -1124,13 +1127,22 @@ add to it instead.
 
 #### testwalk init models
 
-`testwalk init models [dotnet|ts|go|cpp|rust|kw] [--name <entity>]` (the stack found from the repository's files when
-not named) writes `models/<entity>.kdl`, a starter lifecycle model; `models/README.md`; a statewalk driver skeleton for
-the stack (`models/driver/`: .NET on `Statewalk.DriverKit`, Node, Go, Rust, and Python for C++, which drives the
-built binary); and the tiers: `models` (check and tlc) and the named-only `models-run` (`statewalk run` with the
-driver). A kw app gets `kw check` and `kw verify` lines and a named-only `models-land` tier instead. Files that exist
-are kept. The skeleton answers `unsupported` until each binding is written against the product's public surface,
-so nothing is reported passed before it is checked. Starter projects per stack are in `templates/`.
+`testwalk init models [dotnet|ts|go|cpp|rust|python|kw] [--name <entity>] [--seams]` writes a starter lifecycle model in
+`models/<entity>.kdl` (default `item`), `models/README.md`, a statewalk driver skeleton in `models/driver/`, and two
+tiers: `models` (`check`, plus `tlc` when docker is on `PATH` and commented out otherwise) and the named-only `models-run`
+(`statewalk run` with the driver). `--seams` adds Go pause points.
+
+If you omit the language, testwalk picks the driver from the project files in the current directory. .NET (using
+`Statewalk.DriverKit`), Node, Go, and Rust each get their own driver. Python (`pyproject.toml`, `setup.py`, `manage.py`,
+`requirements.txt`) and C++ get the Python driver, which drives the product from outside; so does a directory whose only
+project file is `pom.xml`, `build.gradle`, `build.gradle.kts`, `Gemfile`, `composer.json`, `mix.exs`, or `Package.swift`.
+Pass `python` to get the Python driver anywhere. A kw app gets `kw check` and `kw verify` lines and a named-only
+`models-land` tier instead.
+
+Existing model and driver files are kept. The new tiers are added to the test file, or printed for you to merge if a
+`models` tier is already there. Each skeleton action returns `unsupported` until you write it, so statewalk reports it as
+not checked; a run where nothing was checked ends `vacuous` with the driver's reason. Starter projects per stack are in
+`templates/`.
 
 ## Migrating from worktrack
 
