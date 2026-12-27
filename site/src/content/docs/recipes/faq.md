@@ -19,13 +19,13 @@ On macOS and Windows you can run `testwalk init models`, `statewalk check` and `
 
 ### Can I use it with Python, Java, Ruby, PHP or another language?
 
-Yes. The tests you have run as they are: put the usual command in a tier, and it fails when the command does. The built-in
-test drivers for .NET, Go, GoogleTest, CTest, Vitest, Playwright and Rust add ordering and a result for each test, and
+Yes. Your existing tests run as they are: put your usual command in a tier, and the tier fails when the command does.
+Built-in test drivers for .NET, Go, GoogleTest, CTest, Vitest, Playwright, and Rust add ordering and per-test results, and
 you can [write one](/testwalk/drivers/custom/) for another framework.
 
-A model's driver is a separate small program that uses your app over HTTP or its commands, so it need not be in the
-app's language. `testwalk init models` starts a Python one for Python, Java, Ruby, PHP, Elixir and Swift projects, and
-`testwalk init models python` does it anywhere.
+A model's driver is a separate small program that talks to your app over HTTP or its commands, so it does not have to use
+the app's language. `testwalk init models` creates a Python driver for Python, Java, Ruby, PHP, Elixir, and Swift projects,
+and `testwalk init models python` creates one anywhere.
 
 ### Do I need statewalk?
 

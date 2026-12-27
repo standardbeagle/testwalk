@@ -38,11 +38,11 @@ On macOS and Windows you can run `testwalk init models`, `statewalk check` and `
 | driving your app with a model | what the driver is written in, such as `python3` or `node` |
 | `tlc` nodes, `postgres` and `keycloak` services | a working docker |
 
-`statewalk check` needs no docker and visits the same states as `statewalk tlc`. `testwalk init models` leaves the `tlc`
-line as a comment when it finds no docker.
+`statewalk check` does not need docker and explores the same states as `statewalk tlc`. When docker is not on `PATH`,
+`testwalk init models` leaves the `tlc` line commented out.
 
-If a program such as `statewalk`, `setsid`, `docker`, `python3`, `node` or `go` is not on `PATH`, testwalk names it and
-the step that installs it.
+If a tool like `statewalk`, `setsid`, `docker`, `python3`, `node`, or `go` is missing from `PATH`, testwalk tells you
+which one and how to install it.
 
 testwalk runs fine on its own. When it runs inside [tman](https://github.com/standardbeagle/tman), the
 containers it starts carry the tman run's label, so tman removes them if the run dies.

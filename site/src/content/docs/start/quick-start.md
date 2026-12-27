@@ -8,9 +8,9 @@ description: Run testwalk on the sample app, then set it up for your own project
 The repository ships a small team-members web app with a state bug its seven unit tests miss: remove someone
 before they sign in, restore them, and the app makes them an active member.
 
-Run the sample on Linux, which includes WSL2 on Windows and a Linux container or virtual machine on a Mac. You need git,
-`setsid` (from util-linux, on most systems already), the [.NET 10 SDK](https://dotnet.microsoft.com/download) and
-Python 3. The sample uses Python's standard library only, and testwalk starts the app on a free port.
+Run the sample on Linux (WSL2 on Windows, or a Linux container or VM on a Mac). You need git, `setsid` (from util-linux,
+already on most systems), the [.NET 10 SDK](https://dotnet.microsoft.com/download), and Python 3. The sample uses
+Python's standard library only, and testwalk starts the app on a free port.
 
 ```sh
 dotnet tool install -g Testwalk
@@ -78,17 +78,18 @@ and the exit code is the verdict (0 pass, 1 fail).
 testwalk init models --name order
 ```
 
-Where it finds no project file it knows, name the driver's language: `testwalk init models python --name order`.
+If it finds no recognized project file, pass the
+driver's language: `testwalk init models python --name order`.
 
 This adds to your repository `models/order.kdl` (a starter model), a driver skeleton for your stack under
 `models/driver/`, and two tiers in `testwalk.kdl`:
 
-- `models` runs `statewalk check` on every `testwalk` run, without starting the app. When `init` finds docker, it also turns
-  on `statewalk tlc`, which runs TLC in a container; otherwise that line stays a comment until you want it.
+- `models` runs `statewalk check` on every `testwalk` run without starting the app. If `init` finds docker, it also
+  enables `statewalk tlc` to run TLC in a container; otherwise that line stays commented out until you want it.
 - `models-run` drives your app with the model. It is *named-only*: it runs when you ask for it, with
   `testwalk --tier models-run`, until you are ready to add it to every run.
 
-Edit the model to say what your app does, then check it and write its scenarios:
+Edit the model to match what your app does, then check it and generate its scenarios:
 
 ```sh
 statewalk check models/order.kdl
