@@ -22,9 +22,9 @@
   "lines": [
    "// program-status.kdl, shortened",
    "machine \"Turn\" {",
-   "    state \"Busy\" initial=#true",
-   "    state \"Background\"",
-   "    state \"Rest\"",
+   "    state \"Busy\" initial=#true observe-as=\"Foreground\"",
+   "    state \"Background\" observe-as=\"Background\"",
+   "    state \"Rest\" observe-as=\"Foreground\"",
    "}",
    "",
    "action \"agentQuits\" {",

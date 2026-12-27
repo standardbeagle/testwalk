@@ -19,12 +19,14 @@ server.maxConnections = 32; server.requestTimeout = 10_000;
 
 if (process.env.FILM_BT) {
 	const stacks = spawn(path.join(here, 'window', 'stacks.sh'), [process.env.FILM_BT], {stdio: 'inherit'});
-	const stop = () => { stacks.once('exit', () => process.exit(0)); stacks.kill('SIGTERM'); };
-	process.on('SIGTERM', stop); process.on('SIGINT', stop);
+	let code = 1; // the stacks ended by themselves
+	const gone = new Promise((ok) => stacks.once('exit', ok).once('error', ok)).then(() => { console.error('the BeagleTerm stacks have ended'); process.exit(code); });
+	const stop = (c) => { code = c; stacks.kill('SIGTERM'); return gone; };
+	process.on('SIGTERM', () => stop(0)); process.on('SIGINT', () => stop(0));
 	for (const port of [5391, 5392]) {
 		for (let i = 0; ; i++) {
 			if (await fetch(`http://127.0.0.1:${port}/`, {signal: AbortSignal.timeout(2000)}).then((r) => r.ok, () => false)) break;
-			if (i > 170) { console.error(`BeagleTerm on ${port} never answered`); stop(); break; }
+			if (i > 170) { console.error(`BeagleTerm on ${port} never answered`); await stop(1); }
 			await new Promise((ok) => setTimeout(ok, 1000));
 		}
 	}

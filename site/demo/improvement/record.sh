@@ -3,7 +3,7 @@
 # Needs ffmpeg, docker (the BeagleTerm stacks), node, and the voice files voice.mjs made. The engine is agnt's own demo
 # engine, pinned: AGNT_ENGINE_DIR names a checkout's site/screenshots with playwright installed.
 set -euo pipefail
-here=$(cd "$(dirname "$0")" && pwd); work=${1:?usage: record.sh <builds> [engine flags]}; shift
+here=$(cd "$(dirname "$0")" && pwd); work=$(cd "${1:?usage: record.sh <builds> [engine flags]}" && pwd); shift
 engine=${AGNT_ENGINE_DIR:?a checkout of agnt/site/screenshots with playwright installed}
 for v in before after; do cp "$here/window/claude" "$work/$v/scripts/demo-video/lib/fake-agent.sh"; done
 # The engine asks for a key before it looks at its cache. Every line is in the cache already, so this one is never used.

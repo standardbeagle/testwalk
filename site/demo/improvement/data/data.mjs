@@ -26,7 +26,7 @@ const film = {
 		gap: 'None of them catches the assistant quitting while a task still runs.',
 	},
 	model: {
-		lines: ['// program-status.kdl, shortened', 'machine "Turn" {', '    state "Busy" initial=#true', '    state "Background"', '    state "Rest"', '}', '', 'action "agentQuits" {', '    move from="Present" to="Gone"', '    effect instance="turn" from="Background" to="Rest"', '}'],
+		lines: ['// program-status.kdl, shortened', 'machine "Turn" {', '    state "Busy" initial=#true observe-as="Foreground"', '    state "Background" observe-as="Background"', '    state "Rest" observe-as="Foreground"', '}', '', 'action "agentQuits" {', '    move from="Present" to="Gone"', '    effect instance="turn" from="Background" to="Rest"', '}'],
 		hl: [7, 8, 9, 10],
 	},
 	walk: {before: {title: `${n(sb.total)} paths: each move, each pair of moves, each refusal`, total: sb.total, failed: sb.failed, note: `one square is one path, run against BeagleTerm: ${Math.round(sb.seconds)} seconds`}},

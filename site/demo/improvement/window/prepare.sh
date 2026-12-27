@@ -4,9 +4,9 @@
 # later commit, in a container each, so no real machine or user name is on screen.
 #   prepare.sh <folder>      makes <folder>/before and <folder>/after
 set -euo pipefail
-here=$(cd "$(dirname "$0")" && pwd); work=$1; git=${BEAGLETERM_GIT:-https://github.com/standardbeagle/beagle-term}
+here=$(cd "$(dirname "$0")" && pwd); work=${1:?usage: prepare.sh <folder>}; git=${BEAGLETERM_GIT:-https://github.com/standardbeagle/beagle-term}
 commit=0cef8d2f37f330ce62a2b1d1ca0eace6ea4912ec tools=1f53edbdb04543cf690cbf7a0eec505531d70597
-mkdir -p "$work"
+mkdir -p "$work"; work=$(cd "$work" && pwd)
 [ -d "$work/git" ] || git clone -q --bare "$git" "$work/git"
 one() {
 	local dir=$work/$1
