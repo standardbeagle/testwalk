@@ -137,7 +137,7 @@
   working (docs/config.md, "Migrating from worktrack"): every variable is handed under both, read under either; an
   existing services file, its containers, ledgers, Playwright store and adapter copies are used where they are.
 
-## 0.5.0 (2026-12-26)
+## Unreleased
 
 - **The members sample reads as an adapter should.** `driver.py` is one function per action and an `observe`; the
   JSON-lines loop is `statewalk_io.py`. `members.mmd` is the model's diagram, held to the model by a test, and the
