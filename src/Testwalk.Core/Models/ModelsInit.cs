@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using System.Text.RegularExpressions;
 using Testwalk.Engine;
 using Testwalk.Reports;
+using Testwalk.Runs;
 
 namespace Testwalk.Models;
 
@@ -102,7 +103,9 @@ public static partial class ModelsInit
                 + "and internal/seams/absence_test.go fails when a normal build holds one (put your release's build flags there)");
         else if (stack == "go")
             written.Add("for a race model that stops the code between two steps: testwalk init models go --seams");
-        written.Add("then: testwalk hook install, so each commit runs the checks it reaches (testwalk fast --staged)");
+        written.Add(HostTools.NoRunOn(HostTools.ThisSystem) is { } elsewhere
+            ? $"to run the tiers: {elsewhere}"
+            : "then: testwalk hook install, so each commit runs the checks it reaches (testwalk fast --staged)");
         return written;
     }
 

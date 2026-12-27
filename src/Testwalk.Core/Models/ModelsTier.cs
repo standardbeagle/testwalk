@@ -715,7 +715,7 @@ public sealed class ModelsTier(TestTier tier, Notifier notifier, TextWriter line
                     cases.Add(new Case(id, 'P', seconds, null, null, repro));
                     break;
                 case "not_checked":
-                    cases.Add(new Case(id, 'S', seconds, FailureOf(s), null, repro));
+                    cases.Add(new Case(id, 'S', seconds, s.TryGetProperty("failure", out var reason) && reason.ValueKind == JsonValueKind.Object ? FailureOf(s) : null, null, repro));
                     break;
                 case "error":
                     // A driver fault is never a verdict on the product: the scenario did not run, and the rest go on.

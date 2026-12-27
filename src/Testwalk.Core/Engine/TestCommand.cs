@@ -50,8 +50,6 @@ public static class TestCommand
             await stdout.WriteLineAsync(Usage);
             return CheckExitCodes.Pass;
         }
-        if (args.Count > 0 && args[0] == "hook")
-            return await GitHook.RunAsync([.. args.Skip(1)], workingDirectory, stdout, stderr, ct);
         if (args.Count > 0 && args[0] == "init" && args.Count >= 2 && args[1] == "models")
         {
             try
@@ -87,6 +85,9 @@ public static class TestCommand
             return CheckExitCodes.Missing;
         }
 
+        // After the system: a hook that runs `testwalk fast` where no run starts would stop every commit.
+        if (args.Count > 0 && args[0] == "hook")
+            return await GitHook.RunAsync([.. args.Skip(1)], workingDirectory, stdout, stderr, ct);
         if (environment("HOME") is not { Length: > 0 } home)
             return await UsageAsync(stderr, "HOME is not set; the run's ledger lives under ~/.local/state/testwalk/test-runs");
         var ledgers = RunLedger.DirectoryUnder(home);

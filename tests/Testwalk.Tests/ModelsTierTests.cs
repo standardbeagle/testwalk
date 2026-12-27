@@ -88,7 +88,7 @@ public sealed class FirstModelTests
         var text = File.ReadAllText(driver);
         text = Bound(text, "return {\"result\": \"unsupported\", \"message\": \"reset is not bound yet", "return {\"result\": \"ok\"}");
         text = Bound(text, "bound = perform.get(", "bound = act");
-        text = Bound(text, "if req.get(\"instance\") in ids:", "return {\"result\": \"ok\", \"state\": ids.get(req[\"instance\"], \"None\"), \"fields\": {}}");
+        text = Bound(text, "return {\"result\": \"unsupported\", \"message\": \"observe is not bound yet", "return {\"result\": \"ok\", \"state\": ids[req[\"instance\"]], \"fields\": {}}");
         text = text.Replace("def handle(req):", """
             MOVES = {("None", "create"): "Draft", ("Draft", "publish"): "Active", ("Active", "unpublish"): "Draft",
                      ("Draft", "archive"): "Archived", ("Active", "archive"): "Archived"}
@@ -449,6 +449,7 @@ public sealed class ModelsTierTests
         var statewalk = Path.Combine(bin, "statewalk");
         File.WriteAllText(statewalk, $"#!/bin/sh\ncase \"$*\" in *--expect-violation*) exit 2;; esac\necho '{report}'\nexit {statewalkExit}\n");
         File.SetUnixFileMode(statewalk, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        File.Copy(statewalk, Path.Combine(bin, "docker")); // looked for before TLC is started, and never run here
         sample.Write("testwalk.kdl", $"tier \"models\" {{\n  statewalk \"{command}\" \"lamp.kdl\" \"--expect-violation\"{(invariant.Length > 0 ? $" \"{invariant}\"" : "")}\n}}\n");
 
         var run = await sample.RunAsync([], new() { ["PATH"] = bin + ":" + Environment.GetEnvironmentVariable("PATH") });

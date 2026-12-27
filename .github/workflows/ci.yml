@@ -63,3 +63,9 @@ jobs:
           echo "$code: $said"
           test "$code" = 5
           grep -q 'testwalk runs tests on Linux' <<< "$said"
+      - name: no hook is installed that would stop every commit
+        run: |
+          git init -q hooked && cd hooked
+          code=0; dotnet ../out/testwalk.dll hook install || code=$?
+          test "$code" = 5
+          test ! -e .git/hooks/pre-commit
