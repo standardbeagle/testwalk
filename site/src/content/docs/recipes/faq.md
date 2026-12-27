@@ -10,7 +10,26 @@ decides the order, runs them through a driver, provides per-run services, and ju
 
 ### Which platforms?
 
-Linux. testwalk uses `setsid` and process groups to tear down everything a run started.
+`testwalk` runs test tiers on Linux, where it uses `/proc`, `setsid`, and process groups to find and stop everything a
+run started. On Windows, run it inside WSL2 (`wsl --install`). On a Mac, run it in a Linux container or virtual
+machine.
+
+`testwalk init models` and `statewalk` itself (`statewalk check` and `statewalk run --driver`) already work directly
+on macOS and Windows. See [Install](/testwalk/start/install/).
+
+### Is there something for Python, Java, Ruby, PHP, or another language?
+
+Yes. For lifecycle models, `testwalk init models` recognizes Python directly (`pyproject.toml`, `setup.py`,
+`manage.py`, or `requirements.txt`). For Java, Ruby, PHP, Elixir and Swift it writes a Python
+driver under `models/driver/` that uses your app from outside, over its HTTP API or its commands. For anything else, name
+it: `testwalk init models python`.
+
+For your existing test suite, any test command works in a command tier in `testwalk.kdl`. Built-in drivers cover
+.NET, Go, GoogleTest, CTest, Vitest, Playwright, and Rust ([Drivers](/testwalk/concepts/drivers/)), and you can add
+history-based ordering and live failure reporting for another language by writing a small JSON-lines driver
+([Write your own driver](/testwalk/drivers/custom/)).
+
+To try it in a few minutes, run `testwalk init models` in your repository and check one entity's lifecycle.
 
 ### Do I need statewalk?
 

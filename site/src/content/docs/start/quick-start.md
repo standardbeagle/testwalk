@@ -8,9 +8,10 @@ description: Run testwalk on the sample app, then set it up for your own project
 The repository ships a small team-members web app with a state bug its seven unit tests miss: remove someone
 before they sign in, restore them, and the app makes them an active member.
 
-testwalk runs on Linux (on Windows, use WSL2; macOS is untested). You need git, the
-[.NET 10 SDK](https://dotnet.microsoft.com/download) and Python 3. The sample uses Python's standard library only,
-and testwalk starts the app on a free port.
+testwalk runs test tiers on Linux (use WSL2 on Windows, or a Linux container or VM on a Mac; `testwalk init models`
+and `statewalk` itself also work on macOS and Windows). You need git, the
+[.NET 10 SDK](https://dotnet.microsoft.com/download), and Python 3. The sample uses Python's standard library only,
+needs no Docker, and testwalk starts the app on a free port.
 
 ```sh
 dotnet tool install -g Testwalk
@@ -81,10 +82,12 @@ testwalk init models --name order
 This adds to your repository `models/order.kdl` (a starter model), an adapter skeleton for your stack under
 `models/driver/`, and two tiers in `testwalk.kdl`:
 
-- `models` checks the model (statewalk `check`, and `tlc`, which runs TLC in docker) on every `testwalk` run. It
-  needs no running app, but `tlc` needs docker.
+- `models` checks the model with `statewalk check` on every `testwalk` run, with no running app and no Docker needed.
+  When Docker is on `PATH`, `init` also enables `statewalk tlc`; without Docker, it writes the `tlc` line as a
+  comment, and `statewalk check` still explores the same states.
 - `models-run` drives your app with the model. It is *named-only*: it runs when you ask for it, with
-  `testwalk --tier models-run`, until you are ready to add it to every run.
+  `testwalk --tier models-run`, until you are ready to add it to every run. Before you write the bindings, running it
+  skips the scenarios and prints the driver's own reason so you know which binding to write next.
 
 The adapter answers `unsupported` until you write each binding against your app's API, so nothing reports passed
 before it is checked. The sample in `samples/members` keeps both in one `models` tier, for brevity; splitting

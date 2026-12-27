@@ -1003,6 +1003,8 @@ and with no product failure the tier is `unreadable`, naming them.
 `tman.run` label. `--select` matches the tests' ids. A models tier takes no `run`, `select`, `driver` or
 `reports` other than `junit`; statewalk must be on PATH.
 
+A `statewalk "run"` node takes `"--driver"` for one driver, or `"--binders"` with `"--binder"` to run several drivers together.
+
 `--expect-violation` on a `check` or `tlc` node marks a model that must break: a copy with its protection taken out, kept
 to show that the model can see the defect.
 
@@ -1124,13 +1126,18 @@ add to it instead.
 
 #### testwalk init models
 
-`testwalk init models [dotnet|ts|go|cpp|rust|kw] [--name <entity>]` (the stack found from the repository's files when
-not named) writes `models/<entity>.kdl`, a starter lifecycle model; `models/README.md`; a statewalk driver skeleton for
-the stack (`models/driver/`: .NET on `Statewalk.DriverKit`, Node, Go, Rust, and Python for C++, which drives the
-built binary); and the tiers: `models` (check and tlc) and the named-only `models-run` (`statewalk run` with the
-driver). A kw app gets `kw check` and `kw verify` lines and a named-only `models-land` tier instead. Files that exist
-are kept. The skeleton answers `unsupported` until each binding is written against the product's public surface,
-so nothing is reported passed before it is checked. Starter projects per stack are in `templates/`.
+`testwalk init models [dotnet|ts|go|cpp|rust|python|kw] [--name <entity>]` (the stack is detected from the
+repository's files when not named, including `pyproject.toml`, `setup.py`, `manage.py`, or `requirements.txt` for
+`python`) writes `models/<entity>.kdl`, a starter lifecycle model; `models/README.md`; a statewalk driver skeleton
+under `models/driver/`; and the model tiers in `testwalk.kdl`. .NET gets `Statewalk.DriverKit`; Node, Go, and Rust
+get native skeletons; and Python, C++, Java, Ruby, PHP, Elixir, and Swift get the Python driver, which drives the
+product from outside. In the `models` tier, `init` writes `statewalk check`, and writes `statewalk tlc` when `docker`
+is on `PATH`; without Docker, the `tlc` line is written as a comment, and `statewalk check` explores the same states.
+The named-only `models-run` tier runs `statewalk run` with the driver. A kw app gets `kw check` and `kw verify` lines
+and a named-only `models-land` tier instead. Existing files are kept. The skeleton answers `unsupported` until each
+binding is written against the product's public surface, so nothing reports passed before it is checked, and
+`models-run` prints the driver's own reason when all tests are skipped. Starter projects per stack are in
+`templates/`.
 
 ## Migrating from worktrack
 
