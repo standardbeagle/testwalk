@@ -71,11 +71,11 @@ internal static class Templates
 
         """;
 
-    public static string Tiers(string name, string driver) => $$"""
+    public static string Tiers(string name, string driver, bool docker) => $$"""
         // The models: checked on every run, and by `testwalk fast` on each commit that reaches them.
         tier "models" {
           statewalk "check" "models/{{name}}.kdl"
-          statewalk "tlc" "models/{{name}}.kdl"
+          {{(docker ? "" : "// TLC, a second opinion on the same states; it needs docker: ")}}statewalk "tlc" "models/{{name}}.kdl"
         }
 
         // The product driven through the models' scenarios; it needs the product running (or the driver starts it).

@@ -91,7 +91,7 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
         await using var reporter = request.Checks;
         var setsid = ProgramPath.Resolve("setsid", request.Repo, Environment.GetEnvironmentVariable("PATH"));
         if (setsid is null)
-            return new CheckResult.Missing("setsid (util-linux) is not on this host's PATH; the runner starts each process in its own session with it");
+            return new CheckResult.Missing($"{HostTools.NotOnPath("setsid")}. The runner starts each process in its own session with it");
 
         // An orphan of the run (one that left its session and lost its parent) stays this process's
         // descendant, so the teardown finds it below this process rather than across the host.

@@ -31,7 +31,7 @@ public static class ProgramPath
         }
         return (path ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
             .Where(Path.IsPathFullyQualified)
-            .Select(dir => Path.Combine(dir, program))
+            .SelectMany(dir => OperatingSystem.IsWindows() ? new[] { Path.Combine(dir, program + ".exe"), Path.Combine(dir, program) } : [Path.Combine(dir, program)])
             .FirstOrDefault(IsExecutable);
     }
 

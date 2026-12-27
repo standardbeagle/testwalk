@@ -240,7 +240,7 @@ public static partial class ServicesCommand
             }
             catch (TestPlanRefusedException e)
             {
-                return await FailAsync(stderr, CheckExitCodes.Usage, e.Message);
+                return await FailAsync(stderr, CheckExitCodes.Usage, e.In(Path.GetFileName(plan)));
             }
             wanted = [
                 .. read.Postgres is { } pg ? [(HostServiceKind.Postgres, pg.Major)] : Array.Empty<(HostServiceKind, string)>(),
@@ -262,7 +262,7 @@ public static partial class ServicesCommand
         }
 
         if (DockerCli.Find(environment("PATH")) is not { } docker)
-            return await FailAsync(stderr, CheckExitCodes.Missing, "docker is not on this host's PATH; the host's test services are containers");
+            return await FailAsync(stderr, CheckExitCodes.Missing, $"{HostTools.NotOnPath("docker")}. The host's test services are containers");
 
         ImmutableArray<HostService> recorded;
         try
@@ -371,7 +371,7 @@ public static partial class ServicesCommand
         }
         if (recorded.IsEmpty) return await FailAsync(stderr, CheckExitCodes.Missing, $"{file} names no test service; run `{UpCommand}`");
         if (DockerCli.Find(environment("PATH")) is not { } docker)
-            return await FailAsync(stderr, CheckExitCodes.Missing, "docker is not on this host's PATH; the host's test services are containers");
+            return await FailAsync(stderr, CheckExitCodes.Missing, $"{HostTools.NotOnPath("docker")}. The host's test services are containers");
 
         var healthy = true;
         foreach (var service in recorded)

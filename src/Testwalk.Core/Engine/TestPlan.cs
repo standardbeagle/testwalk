@@ -127,4 +127,7 @@ public sealed record TestPlan(
 public sealed class TestPlanRefusedException(int line, string message) : Exception($"{TestPlan.FileName} line {line}: {message}")
 {
     public int Line { get; } = line;
+
+    /// <summary>The refusal, naming the file it was read from.</summary>
+    public string In(string fileName) => $"{fileName} line {Line}: {message}";
 }

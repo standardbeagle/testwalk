@@ -336,6 +336,7 @@ public sealed class ModelsTier(TestTier tier, Notifier notifier, TextWriter line
                 List<Case> found;
                 try
                 {
+                    RequireDocker(check, variables.TryGetValue("PATH", out var tierPath) ? tierPath : environment("PATH"));
                     if (check.Tool == ModelCheck.Tlc)
                     {
                         await _jar.WaitAsync(ct);
@@ -430,6 +431,16 @@ public sealed class ModelsTier(TestTier tier, Notifier notifier, TextWriter line
         {
             if (!yielded && place.Remove() is { } why) result.Lines.AppendLine($"{tier.Name}  {why}");
         }
+    }
+
+    /// <summary>TLC runs in a container: without docker its nodes say what is missing, and what to do without it, before anything is started.</summary>
+    private static void RequireDocker(ModelCheck check, string? path)
+    {
+        if (!HoldsContainer(check) || check.Tool == ModelCheck.Kw || DockerCli.Find(path) is not null) return;
+        throw new CheckToolMissingException($"{check.Id}: {HostTools.NotOnPath("docker")}. TLC runs in a container"
+            + (check.Tool == ModelCheck.Statewalk
+                ? $"; without docker, take this node out: `statewalk check` explores the same states, and TLC is the second opinion"
+                : ""));
     }
 
     /// <summary>Where statewalk writes a run node's coverage: this run's own reports, so no other writer shares the path.</summary>
@@ -704,7 +715,7 @@ public sealed class ModelsTier(TestTier tier, Notifier notifier, TextWriter line
                     cases.Add(new Case(id, 'P', seconds, null, null, repro));
                     break;
                 case "not_checked":
-                    cases.Add(new Case(id, 'S', seconds, null, null, repro));
+                    cases.Add(new Case(id, 'S', seconds, s.TryGetProperty("failure", out var reason) && reason.ValueKind == JsonValueKind.Object ? FailureOf(s) : null, null, repro));
                     break;
                 case "error":
                     // A driver fault is never a verdict on the product: the scenario did not run, and the rest go on.
@@ -797,7 +808,7 @@ public sealed class ModelsTier(TestTier tier, Notifier notifier, TextWriter line
             var e = new XElement("testcase", new XAttribute("name", c.Id));
             if (c.Seconds is { } s) e.Add(new XAttribute("time", s.ToString("0.###", CultureInfo.InvariantCulture)));
             if (c.Outcome == 'F') e.Add(new XElement("failure", new XAttribute("message", c.Message ?? "failed"), c.Output ?? ""));
-            else if (c.Outcome == 'S') e.Add(new XElement("skipped"));
+            else if (c.Outcome == 'S') e.Add(new XElement("skipped", c.Message is { } why ? new XAttribute("message", $"not checked: {why}") : null));
             else if (c.Outcome == 'N') e.Add(new XElement("skipped", new XAttribute("message", $"not run: {c.Message}")));
             return e;
         }).ToArray();

@@ -140,11 +140,12 @@ public static class TestReports
                     ? TimeSpan.FromTicks((long)(seconds * TimeSpan.TicksPerSecond))
                     : throw new TestReportUnreadableException($"the JUnit report {file} gives {fullName} the time '{text}', not a number of seconds");
             var failure = testcase.Elements().FirstOrDefault(c => c.Name.LocalName is "failure" or "error");
+            var skipped = testcase.Elements().FirstOrDefault(c => c.Name.LocalName == "skipped");
             // The failure's own place when it gives one (pytest's, node --test's), else its test's.
             var placed = failure?.Attribute("file") is not null ? failure : testcase;
             yield return new TestCaseResult(fullName, name, outcome, duration, file)
             {
-                Message = Text(failure?.Attribute("message")?.Value),
+                Message = Text((failure ?? skipped)?.Attribute("message")?.Value),
                 Trace = Text(failure?.Value),
                 SourceFile = Text(placed.Attribute("file")?.Value),
                 SourceLine = int.TryParse(placed.Attribute("line")?.Value, NumberStyles.None, CultureInfo.InvariantCulture, out var line) && line > 0 ? line : null,
