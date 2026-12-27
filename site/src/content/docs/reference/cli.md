@@ -56,8 +56,9 @@ Options come before `--select`, which takes the rest of the line.
 - `testwalk reap` removes what dead runs left: databases, roles, realms, containers, processes.
 - `testwalk init dotnet` and `testwalk init ts` write a small adapter that reads the run's environment.
 - `testwalk init models [dotnet|ts|go|cpp|rust|python|kw] [--name <entity>]` writes a starter lifecycle model
-  (`models/item.kdl` unless named), a statewalk driver skeleton and the models tiers. Model and driver files that exist are
-  kept; the tiers are added to your test file. For Go, `--seams` writes pause points into
+  (`models/item.kdl` unless named), a statewalk driver skeleton and the models tiers. A kw app gets kw
+  tiers instead. Model and driver files that exist are kept; the tiers are added to your test file, or printed for you to
+  merge when it has a `models` tier. For Go, `--seams` writes pause points into
   `internal/seams`, and a test that fails when a normal build contains them.
 - `testwalk fast` runs only the static model checks and `fast #true` tiers a change reaches, with no build.
   `--staged` judges the staged files; `--all` runs everything fast.

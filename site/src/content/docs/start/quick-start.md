@@ -78,6 +78,8 @@ and the exit code is the verdict (0 pass, 1 fail).
 testwalk init models --name order
 ```
 
+Where it finds no project file it knows, name the driver's language: `testwalk init models python --name order`.
+
 This adds to your repository `models/order.kdl` (a starter model), a driver skeleton for your stack under
 `models/driver/`, and two tiers in `testwalk.kdl`:
 

@@ -68,5 +68,6 @@ around that, this page names what works well beside them.
 | Give each run its own Redis, object store or mail server | Docker Compose with a project name for each run, started before testwalk and taken down after it. Postgres and Keycloak come with testwalk. |
 | Use a database on another host | Pass its address to your tests in the environment, and leave `postgres` out of `testwalk.kdl`. |
 
-A good first step is the [quick start](/testwalk/start/quick-start/): it finds a real bug in a small app in seconds. In your
-own project, `testwalk init models --name order` writes a first model to edit.
+A good first step is the [quick start](/testwalk/start/quick-start/): it finds a real bug in a small app in seconds. In
+your own project, `testwalk init models --name order` writes a first model to edit. Where it finds no project file it
+knows, name the driver's language: `testwalk init models python --name order`.
