@@ -1,5 +1,7 @@
 using System.Collections.Immutable;
+using System.Globalization;
 using System.Net;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using Npgsql;
 using Testwalk.Reports;
@@ -40,18 +42,39 @@ public sealed record HostServiceImage(
     private static readonly ImmutableArray<string> KeycloakJvm =
         ["-e", "JAVA_OPTS_KC_HEAP=-Xms256m -Xmx1024m -XX:MaxMetaspaceSize=384m"];
 
-    /// <summary>Settings a container takes only at creation (its environment), beside the caps.</summary>
-    public ImmutableArray<string> CreateOptions => Kind == HostServiceKind.Keycloak ? KeycloakJvm : [];
+    /// <summary>Settings a container takes only at creation (its environment, its hosts file), beside the caps.</summary>
+    public ImmutableArray<string> CreateOptions => Kind == HostServiceKind.Keycloak ? [.. KeycloakJvm, "--add-host", $"{KeycloakTls.Host}:127.0.0.1"] : [];
 
-    /// <summary>The label naming what a container was made with; one made otherwise is made again by <c>up</c>.</summary>
+    /// <summary>The label naming what a container was made with; <c>up</c> keeps one made otherwise and says so (<see cref="IsOutdated"/>).</summary>
     public const string ConfigLabel = "testwalk.service-config";
 
-    /// <summary>The label's name on a container made under testwalk's earlier name.</summary>
+    /// <summary>
+    /// The settings label's earlier name. testwalk up to 0.5.0 removes a Keycloak, runs' realms and all, unless one of the two labels
+    /// holds the digest of its own settings; a new Keycloak carries <see cref="EarlierKeycloakDigest"/> here, so those builds keep it.
+    /// </summary>
     public const string EarlierConfigLabel = "worktrack.service-config";
+
+    /// <summary>The <see cref="ConfigDigest"/> of the Keycloak of every release up to 0.5.0.</summary>
+    public const string EarlierKeycloakDigest = "a9742349f38567b9";
 
     /// <summary>A digest of everything a container is made with but cannot change in place.</summary>
     public string ConfigDigest => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(
         string.Join("\u0001", [Image, .. CreateOptions, .. HealthCheck, .. Command]))))[..16].ToLowerInvariant();
+
+    /// <summary>The label saying when the certificate a Keycloak was made with expires (<see cref="KeycloakTls"/>).</summary>
+    public const string CertificateLabel = "testwalk.service-certificate-until";
+
+    /// <summary>How long before its certificate expires a container counts as outdated.</summary>
+    private static readonly TimeSpan CertificateNotice = TimeSpan.FromDays(90);
+
+    /// <summary>
+    /// Whether a container with these <paramref name="labels"/> lacks settings this build gives a new one, or holds a certificate about to expire.
+    /// Only an image with such settings is judged, so a Postgres, which has none, never is.
+    /// </summary>
+    public bool IsOutdated(IReadOnlyDictionary<string, string> labels, DateTimeOffset now) => !CreateOptions.IsEmpty
+        && (labels.GetValueOrDefault(ConfigLabel) != ConfigDigest
+            || !DateTimeOffset.TryParse(labels.GetValueOrDefault(CertificateLabel), CultureInfo.InvariantCulture, out var until)
+            || until - now < CertificateNotice);
 
     private static readonly ImmutableArray<string> PostgresCommand =
         ["-c", "max_connections=300", "-c", "fsync=off", "-c", "synchronous_commit=off", "-c", "full_page_writes=off"];
@@ -86,7 +109,8 @@ public sealed record HostServiceImage(
         new(HostServiceKind.Postgres, "17", "postgres:17", 5432, "postgres", PostgresHealth("120s"), PostgresCommand),
         new(HostServiceKind.Postgres, "18", "postgres:18", 5432, "postgres", PostgresHealth("120s"), PostgresCommand),
         new(HostServiceKind.Keycloak, "26", "quay.io/keycloak/keycloak:26.3.3", 8080, "admin", KeycloakHealth,
-            ["start-dev", "--http-max-queued-requests=200"]),
+            ["start-dev", "--http-max-queued-requests=200", "--https-port=443",
+                $"--https-certificate-file={KeycloakTls.CertificatePath}", $"--https-certificate-key-file={KeycloakTls.KeyPath}"]),
     ];
 
     /// <summary>What <c>services up</c> brings up outside a repository whose file names its services.</summary>
@@ -107,7 +131,7 @@ public sealed record HostServiceImage(
 /// the services the repository's <c>worktrack-test.kdl</c> declares, at their majors (with no such
 /// file, Postgres 18 and Keycloak 26): it writes each new one's entry (a free loopback port and a
 /// generated admin password) to the services file before making its container, starts an existing
-/// container and never recreates one, waits for docker's health check, and proves the admin
+/// container and never removes one that has run, waits for docker's health check, and proves the admin
 /// credentials by a status code. A container it makes has no restart policy, and one it keeps loses
 /// its policy: the host's services stop when nothing uses them (an idle stopper outside testwalk) and start
 /// on demand (<see cref="StartStoppedAsync"/>, which <c>testwalk</c> runs before its builds). <c>status</c> prints each recorded service's container, port and
@@ -183,12 +207,13 @@ public static partial class ServicesCommand
 
     /// <summary>
     /// <c>docker start</c> on <paramref name="container"/> unless it is running: true when it started it,
-    /// false when it was running, null when there is no such container. Two runs starting one container
+    /// false when it was running, null when there is no such container. One that never started counts as none: another
+    /// `up` is still making it, or was stopped before it was whole, and the next `up` makes it again. Two runs starting one container
     /// at once both succeed (docker starts a running container as a no-op).
     /// </summary>
     private static async Task<bool?> StartIfStoppedAsync(DockerCli docker, string container, CancellationToken ct)
     {
-        if (await docker.InspectAsync(container, ct) is not { } state) return null;
+        if (await docker.InspectAsync(container, ct) is not { State: not "created" } state) return null;
         if (state.State == "running") return false;
         await docker.RunAsync(["start", container], null, ct);
         return true;
@@ -284,19 +309,19 @@ public static partial class ServicesCommand
             {
                 var service = recorded.FirstOrDefault(s => s.Kind == image.Kind && s.Major == image.Major);
                 var container = service?.Container ?? prefix + image.Stem;
-                var exists = await docker.InspectAsync(container, ct) is not null;
-                // A container made with settings this build changed (its JVM's environment) cannot take them in place: it
-                // is made again on the port and admin password its entry keeps, and its runs' realms go with it. Only an
-                // image with such settings is judged, so a Postgres, which has none, is never made again for a label.
-                // A container made under testwalk's earlier name carries the label's earlier name: either one says it.
-                if (exists && service is not null && !image.CreateOptions.IsEmpty && !(await docker.RunAsync(["container", "inspect", "-f",
-                        $"{{{{index .Config.Labels \"{HostServiceImage.ConfigLabel}\"}}}}|{{{{index .Config.Labels \"{HostServiceImage.EarlierConfigLabel}\"}}}}", container], null, ct))
-                        .Trim().Split('|').Contains(image.ConfigDigest))
+                var state = await docker.InspectAsync(container, ct);
+                // One that never started is what an `up` that was stopped left half made, perhaps without its certificate: nothing is in it.
+                if (service is not null && state is { State: "created" })
                 {
-                    await docker.RunAsync(["rm", "-f", container], null, ct);
-                    await stderr.WriteLineAsync($"testwalk: {container} was made with other settings; making it again");
-                    exists = false;
+                    await docker.RunAsync(["rm", container], null, ct);
+                    state = null;
                 }
+                var exists = state is not null;
+                // A container cannot take changed settings in place, and making it again takes every realm in it along, those of runs
+                // in progress too. Only the host's owner knows when nothing uses it, so `up` keeps it and says what to do then.
+                if (exists && service is not null && image.IsOutdated(await LabelsAsync(docker, container, ct), DateTimeOffset.UtcNow))
+                    await stderr.WriteLineAsync($"testwalk: {container} was made with other settings than this build's, or its certificate is about to expire, and is kept as it is. "
+                        + $"When no run uses it, `docker rm -f {container}` and `{UpCommand}` make it again on the same port and admin password");
                 if (service is null)
                 {
                     if (exists)
@@ -332,12 +357,19 @@ public static partial class ServicesCommand
                 }
                 else
                 {
+                    var tls = image.Kind == HostServiceKind.Keycloak ? KeycloakTls.Files(DateTimeOffset.UtcNow) : default((string Tar, DateTimeOffset Until)?);
+                    string[] keycloakLabels = tls is { Until: var until }
+                        ? ["--label", $"{HostServiceImage.EarlierConfigLabel}={HostServiceImage.EarlierKeycloakDigest}", "--label",
+                            string.Create(CultureInfo.InvariantCulture, $"{HostServiceImage.CertificateLabel}={until:yyyy-MM-ddTHH:mm:ssZ}")]
+                        : [];
                     await docker.RunAsync([
-                        "run", "-d", "--name", service.Container, "--restart", RestartPolicy, .. owner, .. image.Caps, .. image.CreateOptions,
-                        "--label", $"{HostServiceImage.ConfigLabel}={image.ConfigDigest}",
+                        "create", "--name", service.Container, "--restart", RestartPolicy, .. owner, .. image.Caps, .. image.CreateOptions,
+                        "--label", $"{HostServiceImage.ConfigLabel}={image.ConfigDigest}", .. keycloakLabels,
                         "-p", $"{HostService.Host}:{service.Port}:{image.ContainerPort}", "--env-file", "/dev/stdin",
                         .. image.HealthCheck, image.Image, .. image.Command,
                     ], image.AdminEnvironment(service), ct);
+                    if (tls is { Tar: var tar }) await docker.RunAsync(["cp", "-", $"{service.Container}:{KeycloakTls.Directory}"], tar, ct);
+                    await docker.RunAsync(["start", service.Container], null, ct);
                     await stdout.WriteLineAsync($"{service.Container}: created");
                 }
             }
@@ -357,6 +389,10 @@ public static partial class ServicesCommand
             return await FailAsync(stderr, CheckExitCodes.Unreadable, e.Message);
         }
     }
+
+    private static async Task<IReadOnlyDictionary<string, string>> LabelsAsync(DockerCli docker, string container, CancellationToken ct) =>
+        JsonSerializer.Deserialize(await docker.RunAsync(["container", "inspect", "-f", "{{json .Config.Labels}}", container], null, ct),
+            LabelsJson.Default.DictionaryStringString) ?? [];
 
     private static async Task<int> StatusAsync(Func<string, string?> environment, string file, TextWriter stdout, TextWriter stderr, CancellationToken ct)
     {
@@ -433,3 +469,7 @@ public static partial class ServicesCommand
     [GeneratedRegex("^[a-z0-9][a-z0-9_.-]*$")]
     private static partial Regex ContainerName();
 }
+
+/// <summary>Reads a container's labels as docker prints them.</summary>
+[System.Text.Json.Serialization.JsonSerializable(typeof(Dictionary<string, string>))]
+internal sealed partial class LabelsJson : System.Text.Json.Serialization.JsonSerializerContext;

@@ -30,6 +30,12 @@ public sealed class RunRealm(HostService service, KeycloakPlan plan, string run,
 
     public string Issuer => $"http://{HostService.Host}:{service.Port}/realms/{Realm}";
 
+    /// <summary>
+    /// The same realm as Keycloak itself reaches it over https, by a certificate it trusts (<see cref="KeycloakTls"/>): what a test gives
+    /// Keycloak as the issuer of a sign-in provider. The name leads nowhere outside Keycloak's container.
+    /// </summary>
+    public string HttpsIssuer => $"https://{KeycloakTls.Host}/realms/{Realm}";
+
     /// <summary>Imports the realm and reads its users' subjects back; <paramref name="hold"/> learns every secret before Keycloak does.</summary>
     public async Task<(string ClientId, string ClientSecret, ImmutableDictionary<string, RealmUser> Users)> ProvisionAsync(
         Action<string, string> hold, CancellationToken ct)
@@ -110,12 +116,14 @@ public sealed class RunRealm(HostService service, KeycloakPlan plan, string run,
             new Dictionary<string, string>(StringComparer.Ordinal)
             {
                 ["oidc.issuer"] = Issuer,
+                ["oidc.https_issuer"] = HttpsIssuer,
                 ["oidc.client_id"] = clientId,
                 ["oidc.client_secret"] = clientSecret,
             },
             new Dictionary<string, string>(StringComparer.Ordinal)
             {
                 ["TESTWALK_TEST_OIDC_ISSUER"] = Issuer,
+                ["TESTWALK_TEST_OIDC_HTTPS_ISSUER"] = HttpsIssuer,
                 ["TESTWALK_TEST_OIDC_CLIENT_ID"] = clientId,
                 ["TESTWALK_TEST_OIDC_CLIENT_SECRET"] = clientSecret,
                 ["TESTWALK_TEST_OIDC_USERS"] = usersJson.ToJsonString(),
