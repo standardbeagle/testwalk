@@ -170,6 +170,19 @@ public static class ProcFs
         return false;
     }
 
+    /// <summary>The arguments <paramref name="pid"/> was started with; empty when it is gone, a zombie or a kernel thread.</summary>
+    public static string[] Arguments(int pid)
+    {
+        try
+        {
+            return File.ReadAllText($"/proc/{pid}/cmdline").TrimEnd('\0') is { Length: > 0 } line ? line.Split('\0') : [];
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return [];
+        }
+    }
+
     /// <summary>
     /// Whether a SIGKILL is pending for <paramref name="pid"/> (its own or its thread group's
     /// mask): it was killed and dies once the kernel next schedules it. False when the process is gone.

@@ -118,6 +118,24 @@ public sealed class TestLedgerTests
         }
     }
 
+    // A process killed by the teardown dies while the teardown looks at it: it is no survivor at any point of that.
+    [Fact]
+    public async Task A_process_the_teardown_killed_is_never_a_survivor()
+    {
+        var self = ProcFs.Stat(Environment.ProcessId)!;
+        for (var round = 0; round < 40; round++)
+        {
+            var run = $"01dying{round}";
+            var start = new ProcessStartInfo("setsid", ["sh", "-c", "for i in $(seq 40); do sleep 1000 >/dev/null 2>&1 & done"]) { RedirectStandardOutput = true };
+            start.Environment[RunLedger.RunVariable] = run;
+            using var shell = Process.Start(start)!;
+            await shell.WaitForExitAsync();
+            var record = new LedgerRecord(run, new LedgerRunner(1, self.StartTime), "/r", [new LedgerProcess(shell.Id, StartTime: self.StartTime)]);
+
+            Assert.Empty(await LedgerTeardown.TearDownAsync(record, []));
+        }
+    }
+
     // A test may start a process with an environment of its own, dropping the run's mark; it is
     // still in the run's group, which a member that does carry the mark proves the run's.
     [Fact]

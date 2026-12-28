@@ -184,8 +184,8 @@ public static class LedgerTeardown
     /// of the run's that left its group); then drops its realms, databases and roles in reverse (the
     /// database before the roles it names), each with the admin of the host service at its port in
     /// <paramref name="services"/>, and checks each is gone; then removes its directories. Returns
-    /// what is still there afterwards: a process killed but not yet gone (a SIGKILL pending, exiting,
-    /// or a zombie) is not a survivor; a database, role or realm still present, or one whose service
+    /// what is still there afterwards: a process killed but not yet gone is not a survivor, one the
+    /// host would not let us kill (another user's) is; a database, role or realm still present, or one whose service
     /// cannot be reached, is. Nothing here is cancelled: a teardown runs to its end on every way out.
     /// </summary>
     public static async Task<ImmutableArray<LedgerSurvivor>> TearDownAsync(LedgerRecord record, ImmutableArray<HostService> services)
@@ -424,14 +424,15 @@ public static class LedgerTeardown
                 .Where(s => s.StartTime >= record.Runner.StartTime);
         var mark = Mark(record);
         var earlierMark = EarlierMark(record);
-        var members = new List<ProcStat>();
+        // Killed is what kill(2) answered: a SIGKILL that reached a process ends it, whatever /proc still shows of it.
+        var members = new List<(ProcStat Process, bool Killed, string Named)>();
         foreach (var stat in candidates)
         {
             if (stat.HasEnded) continue;
             if (groups.Contains(stat.ProcessGroup) || ProcFs.EnvironmentHolds(stat.Pid, mark) || ProcFs.EnvironmentHolds(stat.Pid, earlierMark))
             {
-                ProcFs.Signal(stat.Pid, ProcFs.SigKill);
-                members.Add(stat);
+                var named = Named(stat);
+                members.Add((stat, ProcFs.Signal(stat.Pid, ProcFs.SigKill), named));
                 if (unproven.Contains(stat.ProcessGroup)) proven.Add(stat.ProcessGroup);
             }
             else if (unproven.Contains(stat.ProcessGroup))
@@ -443,7 +444,8 @@ public static class LedgerTeardown
         foreach (var group in proven)
         {
             ProcFs.Signal(-group, ProcFs.SigKill);
-            if (unmarked.Remove(group, out var rest)) members.AddRange(rest);
+            if (unmarked.Remove(group, out var rest))
+                members.AddRange(rest.Select(s => (s, ProcFs.Signal(s.Pid, ProcFs.SigKill), Named(s))));
         }
 
         var survivors = ImmutableArray.CreateBuilder<LedgerSurvivor>();
@@ -451,15 +453,23 @@ public static class LedgerTeardown
             survivors.Add(new LedgerSurvivor(
                 $"process group {group} ({string.Join(", ", list.Select(s => $"{s.Pid} {s.Name}"))}): its recorded leader is gone and no member carries the run's mark, so it may be the run's or a stranger's"));
         var recordedPids = recorded.Select(p => p.Pid).ToHashSet();
-        foreach (var member in members)
+        foreach (var (member, killed, named) in members)
         {
             if (ProcFs.Stat(member.Pid) is not { } now || now.StartTime != member.StartTime) continue;
             // An orphan reparented to this runner is its zombie once it dies, and .NET does not wait
             // for it; reap it. A recorded process is one .NET started, and .NET waits for it.
             if (own && now.ParentPid == Environment.ProcessId && !recordedPids.Contains(member.Pid) && ProcFs.ReapChild(member.Pid)) continue;
-            if (!now.HasEnded && !ProcFs.KillPending(member.Pid)) survivors.Add(new LedgerSurvivor($"process {member.Pid} ({now.Name})"));
+            if (!killed && !now.HasEnded) survivors.Add(new LedgerSurvivor($"process {named}"));
         }
         return survivors.ToImmutable();
+    }
+
+    /// <summary>A process as a finding names it: pid, name, parent and command line (<see cref="CommandLine.Shown"/>).</summary>
+    private static string Named(ProcStat process)
+    {
+        var parent = ProcFs.Stat(process.ParentPid) is { } p ? $"{p.Pid} {p.Name}" : $"{process.ParentPid}";
+        var command = CommandLine.Shown(ProcFs.Arguments(process.Pid));
+        return $"{process.Pid} ({process.Name}), child of {parent}{(command.Length > 0 ? $", running `{command}`" : "")}";
     }
 
     private static byte[] Mark(LedgerRecord record) => Encoding.ASCII.GetBytes($"{RunLedger.RunVariable}={record.Run}");

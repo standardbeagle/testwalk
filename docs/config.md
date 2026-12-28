@@ -360,8 +360,8 @@ A database, role or realm is recorded with its
 service's port, and dropped through the admin login the services file holds for that port; one whose
 port the file no longer names is kept and named in the reap's line, never guessed at.
 
-After its own teardown a run checks for leaks: a process of the run still alive and not being
-killed, or a database, role or realm still present, fails the run naming it. A listener is not
+After its own teardown a run checks for leaks: a process of the run the host would not let it
+kill (another user's; named with its parent and its command line, less what looks like a secret), or a database, role or realm still present, fails the run naming it. A listener is not
 checked apart from its process: a socket closes when the last process holding it dies, so a listener
 of the run's can outlive the teardown only in a surviving process, which is the leak named. Not seen:
 a listener held by no process of the run, such as a port docker publishes for a container a test
