@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# A scripted stand-in for a coding assistant, installed in the demo stack as `claude` (BeagleTerm knows an assistant by its
+# program's name). No model is called. It reports what Claude Code's own hooks report: a turn starts, a background task
+# runs, the turn ends with that task still running. Then it waits, and /exit quits it with the task unfinished.
+# BeagleTerm finds an assistant by its process's own name, which is `claude` for the real one: run under that name.
+[ "${1-}" = --named ] || exec -a claude bash "$0" --named
+set -u
+dim=$'\e[2m' bold=$'\e[1m' orange=$'\e[38;5;208m' cyan=$'\e[36m' off=$'\e[0m'
+hook() { printf '%s' "$2" | beaglectl activity hook "$1" >/dev/null 2>&1; }
+printf '%s✻%s %sCoding assistant%s %s(a scripted stand-in, no model)%s\n\n' "$orange" "$off" "$bold" "$off" "$dim" "$off"
+hook session-start '{"source":"startup"}'
+while :; do
+	printf '%s>%s ' "$bold" "$off"; IFS= read -r line || exit 0
+	case $line in
+	'') continue ;;
+	/exit) printf '\n%sBye.%s\n' "$dim" "$off"; exit 0 ;;
+	esac
+	hook user-prompt-submit '{}'
+	printf '%s✻ Working…%s' "$orange" "$off"; sleep 1.2
+	printf '\e]7501;state=working:id=t1:app=claude-code\e\\'
+	printf '\r\e[K%s⏺%s The tests are running in the background.\n\n' "$cyan" "$off"
+	hook stop '{"background_tasks":[{"id":"t1","type":"shell","status":"running","description":"npm test"}]}'
+done

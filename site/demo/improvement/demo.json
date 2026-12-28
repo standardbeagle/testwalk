@@ -1,0 +1,268 @@
+{
+  "name": "testwalk-improvement",
+  "viewport": {
+    "width": 1920,
+    "height": 1080
+  },
+  "uiZoom": 1.5,
+  "fps": 30,
+  "captionBand": 100,
+  "capture": {
+    "scale": 2,
+    "slow": 1.6
+  },
+  "output": {
+    "width": 2560,
+    "height": 1440
+  },
+  "lint": {
+    "strict": true,
+    "maxOutro": 3.5
+  },
+  "setup": {
+    "upstream": "./upstream.mjs",
+    "waitFor": "http://127.0.0.1:8391/",
+    "upstreamReadyMs": 180000,
+    "stopGraceMs": 45000
+  },
+  "brand": {
+    "image": "../sb-logo-light.png",
+    "position": "band",
+    "width": 150,
+    "opacity": 0.6
+  },
+  "cardBrand": {
+    "name": "testwalk"
+  },
+  "segments": [
+    {
+      "id": "window-before",
+      "type": "browser",
+      "script": "./segments/window.mjs",
+      "args": {
+        "build": "before"
+      },
+      "raw": true,
+      "contentFrame": "top",
+      "url": "http://127.0.0.1:8391/"
+    },
+    {
+      "id": "tests",
+      "type": "browser",
+      "script": "./segments/stage.mjs",
+      "args": {
+        "scene": "tests"
+      },
+      "raw": true,
+      "contentFrame": "top",
+      "url": "http://127.0.0.1:8391/"
+    },
+    {
+      "id": "model",
+      "type": "browser",
+      "script": "./segments/stage.mjs",
+      "args": {
+        "scene": "model"
+      },
+      "raw": true,
+      "contentFrame": "top",
+      "url": "http://127.0.0.1:8391/"
+    },
+    {
+      "id": "walk",
+      "type": "browser",
+      "script": "./segments/stage.mjs",
+      "args": {
+        "scene": "walk"
+      },
+      "raw": true,
+      "contentFrame": "top",
+      "url": "http://127.0.0.1:8391/"
+    },
+    {
+      "id": "fix",
+      "type": "browser",
+      "script": "./segments/stage.mjs",
+      "args": {
+        "scene": "fix"
+      },
+      "raw": true,
+      "contentFrame": "top",
+      "url": "http://127.0.0.1:8391/"
+    },
+    {
+      "id": "window-after",
+      "type": "browser",
+      "script": "./segments/window.mjs",
+      "args": {
+        "build": "after"
+      },
+      "raw": true,
+      "contentFrame": "top",
+      "url": "http://127.0.0.1:8391/"
+    },
+    {
+      "id": "race",
+      "type": "browser",
+      "script": "./segments/stage.mjs",
+      "args": {
+        "scene": "race"
+      },
+      "raw": true,
+      "contentFrame": "top",
+      "url": "http://127.0.0.1:8391/"
+    },
+    {
+      "id": "variants",
+      "type": "browser",
+      "script": "./segments/stage.mjs",
+      "args": {
+        "scene": "variants"
+      },
+      "raw": true,
+      "contentFrame": "top",
+      "url": "http://127.0.0.1:8391/"
+    },
+    {
+      "id": "figures",
+      "type": "browser",
+      "script": "./segments/stage.mjs",
+      "args": {
+        "scene": "figures"
+      },
+      "raw": true,
+      "contentFrame": "top",
+      "url": "http://127.0.0.1:8391/"
+    },
+    {
+      "id": "first",
+      "type": "browser",
+      "script": "./segments/stage.mjs",
+      "args": {
+        "scene": "first"
+      },
+      "raw": true,
+      "contentFrame": "top",
+      "url": "http://127.0.0.1:8391/"
+    },
+    {
+      "id": "outro",
+      "type": "card",
+      "dur": 3.2,
+      "kicker": "testwalk + statewalk",
+      "title": "Keep your tests. Walk what's between them.",
+      "sub": "Start with one feature and one short model.",
+      "chip": "One feature, one short model",
+      "cta": {
+        "url": "github.com/standardbeagle/testwalk"
+      }
+    }
+  ],
+  "narration": {
+    "provider": "minimax",
+    "voice": "English_captivating_female1",
+    "minimax": {
+      "model": "speech-2.8-hd",
+      "speed": 1.15,
+      "pitch": -1,
+      "timbre": -10
+    },
+    "segments": [
+      {
+        "id": "h1",
+        "text": "This is BeagleTerm, a terminal window for working with AI coding assistants. Here, a scripted stand-in plays the assistant. It says it's got tests running in the background, and you can see that in the list on the left."
+      },
+      {
+        "id": "h2",
+        "text": "Now I quit the assistant. It's gone. <#0.2#> And the list still says it's working in the background."
+      },
+      {
+        "id": "h3",
+        "text": "And you look at that list to know who's busy. This row would say so for as long as the terminal stays open."
+      },
+      {
+        "id": "t1",
+        "text": "Here's the thing. With that fault sitting right there in the code, <#0.2#> all 436 tests around this feature pass. Every single one."
+      },
+      {
+        "id": "t2",
+        "text": "It's just that none of them catches what happens when the assistant quits with a task still running. And that's an easy order to miss."
+      },
+      {
+        "id": "m1",
+        "text": "So instead of thinking up orders, you write down what can happen. It's a short text file, called a model. It lists the states this can be in, and what moves it from one to the next."
+      },
+      {
+        "id": "m2",
+        "text": "And this rule is the interesting bit. When the assistant quits, the terminal should stop showing it as working in the background."
+      },
+      {
+        "id": "w1",
+        "text": "Then a tool called statewalk turns that into paths. There's one for each move, each pair of moves that can follow each other, and each move that should be refused. And it walks every one of them against BeagleTerm's own code. That's 1,998 paths in 54 seconds. <#0.2#> And seven of them go wrong."
+      },
+      {
+        "id": "f1",
+        "text": "Here's the shortest one. A background task starts. The turn ends, with the task still running. And then the assistant quits. That's all it takes."
+      },
+      {
+        "id": "f2",
+        "text": "The model says nothing should be running any more, and BeagleTerm says it's still working in the background. So you've got the exact steps, and you don't have to go looking for them."
+      },
+      {
+        "id": "x1",
+        "text": "The fix is small. When the assistant goes, its background status goes with it. So we run the same 1,998 paths again, <#0.2#> and every one of them passes."
+      },
+      {
+        "id": "x2",
+        "text": "And back in BeagleTerm, I quit again, <#0.2#> and the row clears. Nice.",
+        "minimax": {
+          "emotion": "happy"
+        }
+      },
+      {
+        "id": "r1",
+        "text": "Now here's one that's all about timing. A chat tries to reconnect to an assistant that's already running, and nothing comes back. So you press Retry, and a second try goes out."
+      },
+      {
+        "id": "r2",
+        "text": "And then the first try's refusal turns up, late. The chat takes it for the answer to the second one, and it gives up, while your assistant is still on its way."
+      },
+      {
+        "id": "r3",
+        "text": "The 88 tests around that chat passed. Its model walked 154 paths in about a second, and 16 of them went wrong. After the fix, <#0.2#> none of them do."
+      },
+      {
+        "id": "v1",
+        "text": "You can test the model too. Take one protection out of it, and the check has to find the trouble. Here it does, and it shows you the steps."
+      },
+      {
+        "id": "v2",
+        "text": "BeagleTerm has 613 of those, with at least one for every model it's got."
+      },
+      {
+        "id": "g1",
+        "text": "And today, one full run walks <#0.2#> 20,379 paths through BeagleTerm. That takes a little over seven minutes, on a standard GitHub machine."
+      },
+      {
+        "id": "g2",
+        "text": "On the 15th of December, there wasn't a single model in there. Twelve days later, there were 324. That went quickly."
+      },
+      {
+        "id": "s1",
+        "text": "But it started with just two of them, 114 and 150 lines long, and some code to connect them to the product. And one of them found a real fault on the very same day."
+      },
+      {
+        "id": "s2",
+        "text": "So pick one feature, and write one short model, right next to the tests you already have. testwalk runs them all with one command. And there's a small example in the repository that you can try first. It takes seconds.",
+        "minimax": {
+          "emotion": "happy"
+        }
+      },
+      {
+        "id": "o1",
+        "text": "Keep your tests. Walk what's between them.",
+        "at": "outro+0.1"
+      }
+    ]
+  }
+}

@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>What a model changes</title>
+<link rel="stylesheet" href="stage.css"></head>
+<body>
+<section id="tests"><div class="col wide"><h2>The tests that were there</h2><div class="term" id="t-tests"></div></div>
+	<div class="col side"><p class="huge good" id="tests-n"></p><p class="under" id="tests-l"></p><p class="gap" id="tests-gap"></p></div></section>
+<section id="model"><div class="col wide"><h2 id="model-h">The model: a text file beside your tests</h2><pre class="code" id="model-code"></pre></div>
+	<div class="col side"><svg id="model-svg" viewBox="0 0 430 470"></svg></div></section>
+<section id="walk"><h2 id="walk-h"></h2><canvas id="dots" width="2440" height="900"></canvas>
+	<div class="row"><p class="count good"><b id="walk-ok">0</b> agree</p><p class="count bad"><b id="walk-bad">0</b> differ</p><p class="note" id="walk-note"></p></div></section>
+<section id="fail"><h2>One of them, step by step</h2><ol class="path" id="fail-path"></ol><div class="verdict" id="fail-verdict"></div><div class="term small" id="t-fail"></div></section>
+<section id="fix"><h2 id="fix-h"></h2><pre class="code" id="fix-code"></pre><div class="term small" id="t-fix"></div></section>
+<section id="race"><h2 id="race-h"></h2><svg id="race-svg" viewBox="0 0 1200 500"></svg></section>
+<section id="raceout"><h2 id="raceout-h"></h2><div class="term" id="t-race"></div><div class="term" id="t-race-ok"></div></section>
+<section id="variants"><h2>The same model, with one protection taken out</h2><pre class="code" id="var-code"></pre><div class="term small" id="t-var"></div><p class="line" id="var-line"></p></section>
+<section id="figures"><div class="col side left"><p class="huge" id="fig-n"></p><p class="under" id="fig-l"></p><p class="gap" id="fig-t"></p></div>
+	<div class="col wide"><h2 id="fig-h"></h2><svg id="fig-svg" viewBox="0 0 720 440"></svg></div></section>
+<section id="first"><h2 id="first-h"></h2><div class="files" id="first-files"></div><div class="term" id="t-first"></div></section>
+<script type="module" src="stage.js"></script>
+</body></html>
