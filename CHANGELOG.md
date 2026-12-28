@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **The test Keycloak can be its own https sign-in provider.** `{oidc.https_issuer}` (`TESTWALK_TEST_OIDC_HTTPS_ISSUER`) is the run's
+  realm at an https address Keycloak reaches and trusts, so a test can have it import an OIDC provider with no internet. A
+  Keycloak made by an earlier testwalk has to be made again for it
+  ([docs/config.md](docs/config.md#host-test-services)).
+- **`testwalk services up` no longer removes a Keycloak made with other settings**, which took the realms of runs in progress along.
+  It keeps it and prints the two commands that make it again, for when no run uses it.
+- **A run no longer fails now and then on a process it has just killed.** A leftover process that took its SIGKILL between two
+  reads of `/proc` was reported as a leak. A process is a leak when the host refuses to let the run kill it.
+- A leaked process is named with its parent and its command line, with what looks like a secret in it replaced by `***`.
 - **`testwalk init models` starts any project.** `python` is a stack of its own (found by `pyproject.toml`, `setup.py`, `manage.py` or
   `requirements.txt`), and a project in Java, Ruby, PHP, Elixir or Swift gets the Python driver, which uses the product from outside.
 - **The first run after `init models` needs no docker.** Without docker on PATH the `tlc` line is written as a comment;

@@ -105,7 +105,7 @@ as Vitest and Playwright write them) does not find, so a .NET tier reports `trx`
 
 Placeholders: `{reports}` (the tier's own report directory), `{repo}` (the repository's root, an absolute
 path: the directory holding the test file), `{select}`, `{pg.host}`, `{pg.port}`, `{pg.database}`, `{pg.app_user}`, `{pg.app_password}`,
-`{pg.app_url}`, `{pg.owner_user}`, `{pg.owner_password}`, `{pg.owner_url}`, `{oidc.issuer}`,
+`{pg.app_url}`, `{pg.owner_user}`, `{pg.owner_password}`, `{pg.owner_url}`, `{oidc.issuer}`, `{oidc.https_issuer}`,
 `{oidc.client_id}`, `{oidc.client_secret}`, `{app.url}`, `{app.port}`, and in a driver tier's driver arguments and `env`
 values `{batch}` and `{batch.dir}`, each batch's name and directory ([scheduling.md](scheduling.md#slots)). Each stands only where its
 value exists, and the reader refuses it anywhere else with its line: a `build` takes none (it runs
@@ -214,6 +214,22 @@ postgres "18" {
 }
 ```
 
+The test Keycloak can be its own https sign-in provider. When it imports an OIDC provider from an https issuer,
+it has to reach the issuer and trust its certificate, so `up` makes it with a certificate for `sso-provider.standardbeagle.com`, a name that leads to
+the container itself (`--add-host`, no DNS entry), and with the authority that signed it in `conf/truststores`, beside the JVM's
+public ones. `{oidc.https_issuer}` (`TESTWALK_TEST_OIDC_HTTPS_ISSUER`) is the run's realm on that name,
+`https://sso-provider.standardbeagle.com/realms/wtt-<run>`: a test gives it to Keycloak as a provider's issuer, and needs no
+internet for it. Only Keycloak can call it, since port 443 is not published; the test itself uses `{oidc.issuer}`, http as
+before. The certificate is made for one container and lasts ten years. Its key goes to docker on stdin and is a file in the
+container that only Keycloak's user reads; the authority's key is dropped once it has signed. Neither is written outside the
+container.
+
+A Keycloak takes these settings only when it is made. `up` keeps one made with other settings, or whose certificate ends within
+90 days, and says so on stderr: making it again takes the realms of every run on it along. When no run uses it,
+`docker rm -f <container>`, with the name `up` prints, and `testwalk services up` make it again on the same port and admin
+password. testwalk up to 0.5.0 keeps the new one too. Until then
+`{oidc.https_issuer}` names an address that Keycloak cannot reach.
+
 `TESTWALK_TEST_SERVICES_PREFIX` replaces the `testwalk-test-` prefix, so the tests of
 `services up` itself make throwaway containers apart from the host's.
 
@@ -320,7 +336,8 @@ Every tier's process gets: `TESTWALK_TEST_RUN` (the run id), `TESTWALK_TEST_TIER
 records go to); with `postgres`, `TESTWALK_TEST_PG_HOST`, `_PORT`, `_DATABASE`, `_APP_USER`,
 `_APP_PASSWORD`, `_APP_URL`, `_OWNER_USER`, `_OWNER_PASSWORD`, `_OWNER_URL` (the URLs as
 `{pg.app_url}` and `{pg.owner_url}` give them); with `keycloak`, `TESTWALK_TEST_OIDC_ISSUER`,
-`_CLIENT_ID`, `_CLIENT_SECRET`, `_USERS` (JSON `{name: {username, password, subject}}`); with `serve`,
+`_HTTPS_ISSUER` (the realm as Keycloak itself reaches it, above), `_CLIENT_ID`,
+`_CLIENT_SECRET`, `_USERS` (JSON `{name: {username, password, subject}}`); with `serve`,
 `TESTWALK_TEST_APP_URL`; and `PLAYWRIGHT_BROWSERS_PATH` (below). These names are the interface; an
 adapter only reads them. A `TESTWALK_TEST_*` variable the runner itself inherited (an outer run's,
 when the runner's own tests run inside a tier) reaches no process of the run: each gets only this
@@ -360,8 +377,8 @@ A database, role or realm is recorded with its
 service's port, and dropped through the admin login the services file holds for that port; one whose
 port the file no longer names is kept and named in the reap's line, never guessed at.
 
-After its own teardown a run checks for leaks: a process of the run still alive and not being
-killed, or a database, role or realm still present, fails the run naming it. A listener is not
+After its own teardown a run checks for leaks: a process of the run the host would not let it
+kill (another user's; named with its parent and its command line, less what looks like a secret), or a database, role or realm still present, fails the run naming it. A listener is not
 checked apart from its process: a socket closes when the last process holding it dies, so a listener
 of the run's can outlive the teardown only in a surviving process, which is the leak named. Not seen:
 a listener held by no process of the run, such as a port docker publishes for a container a test
@@ -1003,6 +1020,9 @@ and with no product failure the tier is `unreadable`, naming them.
 `tman.run` label. `--select` matches the tests' ids. A models tier takes no `run`, `select`, `driver` or
 `reports` other than `junit`; statewalk must be on PATH.
 
+A `statewalk "run"` node takes either `"--driver"` for one driver or `"--binders" "<file>" "--binder" "<name>"` for the
+drivers listed together in a binders file (see "Binders" in statewalk's `docs/cli.md`), not both.
+
 `--expect-violation` on a `check` or `tlc` node marks a model that must break: a copy with its protection taken out, kept
 to show that the model can see the defect.
 
@@ -1124,13 +1144,22 @@ add to it instead.
 
 #### testwalk init models
 
-`testwalk init models [dotnet|ts|go|cpp|rust|kw] [--name <entity>]` (the stack found from the repository's files when
-not named) writes `models/<entity>.kdl`, a starter lifecycle model; `models/README.md`; a statewalk driver skeleton for
-the stack (`models/driver/`: .NET on `Statewalk.DriverKit`, Node, Go, Rust, and Python for C++, which drives the
-built binary); and the tiers: `models` (check and tlc) and the named-only `models-run` (`statewalk run` with the
-driver). A kw app gets `kw check` and `kw verify` lines and a named-only `models-land` tier instead. Files that exist
-are kept. The skeleton answers `unsupported` until each binding is written against the product's public surface,
-so nothing is reported passed before it is checked. Starter projects per stack are in `templates/`.
+`testwalk init models [dotnet|ts|go|cpp|rust|python|kw] [--name <entity>] [--seams]` writes a starter lifecycle model in
+`models/<entity>.kdl` (default `item`), `models/README.md`, a statewalk driver skeleton in `models/driver/`, and two
+tiers: `models` (`check`, plus `tlc` when docker is on `PATH` and commented out otherwise) and the named-only `models-run`
+(`statewalk run` with the driver). `--seams` adds Go pause points.
+
+If you omit the language, testwalk picks the driver from the project files in the current directory. .NET (using
+`Statewalk.DriverKit`), Node, Go, and Rust each get their own driver. Python (`pyproject.toml`, `setup.py`, `manage.py`,
+`requirements.txt`) and C++ get the Python driver, which drives the product from outside; so does a directory whose only
+project file is `pom.xml`, `build.gradle`, `build.gradle.kts`, `Gemfile`, `composer.json`, `mix.exs`, or `Package.swift`.
+Pass `python` to get the Python driver anywhere. A kw app gets `kw check` and `kw verify` lines and a named-only
+`models-land` tier instead.
+
+Existing model and driver files are kept. The new tiers are added to the test file, or printed for you to merge if a
+`models` tier is already there. Each skeleton action returns `unsupported` until you write it, so statewalk reports it as
+not checked; a run where nothing was checked ends `vacuous` with the driver's reason. Starter projects per stack are in
+`templates/`.
 
 ## Migrating from worktrack
 

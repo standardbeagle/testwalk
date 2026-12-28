@@ -75,6 +75,7 @@ public sealed class RunRealmTests(HeldRealmRun held, ITestOutputHelper output) :
     public void The_env_contract_names_the_run_s_realm_its_client_a_generated_secret_and_the_export_s_users()
     {
         Assert.Equal($"http://127.0.0.1:{held.Keycloak.Port}/realms/{held.Realm}", Env["TESTWALK_TEST_OIDC_ISSUER"]);
+        Assert.Equal($"https://{KeycloakTls.Host}/realms/{held.Realm}", Env["TESTWALK_TEST_OIDC_HTTPS_ISSUER"]);
         Assert.Equal("app", Env["TESTWALK_TEST_OIDC_CLIENT_ID"]);
         Assert.NotEqual(RealmExports.ExportedSecret, Env["TESTWALK_TEST_OIDC_CLIENT_SECRET"]);
         Assert.Equal(["Bob", "alice"], Users.Select(u => u.Key).Order(StringComparer.Ordinal));

@@ -167,7 +167,7 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
         if (!survivors.IsEmpty && result is not CheckResult.Stopped)
             result = new CheckResult.Fail([
                 .. FindingsOf(result),
-                .. survivors.Select(s => new Finding("leak", $"{s.What} is still there after the run's teardown",
+                .. survivors.Select(s => new Finding("leak", $"{scan.Redact(s.What)} is still there after the run's teardown",
                     $"testwalk reap, once it has ended; its ledger {run}.json is kept until then")),
             ]);
         var wall = TimeSpan.FromTicks(tiers.Sum(t => t.Measure.Wall.Ticks));

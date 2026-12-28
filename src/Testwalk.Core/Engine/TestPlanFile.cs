@@ -31,6 +31,7 @@ public static partial class TestPlanFile
         ["pg.owner_password"] = TestService.Postgres,
         ["pg.owner_url"] = TestService.Postgres,
         ["oidc.issuer"] = TestService.Keycloak,
+        ["oidc.https_issuer"] = TestService.Keycloak,
         ["oidc.client_id"] = TestService.Keycloak,
         ["oidc.client_secret"] = TestService.Keycloak,
         ["app.url"] = TestService.Serve,

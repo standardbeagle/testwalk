@@ -99,6 +99,23 @@ public sealed partial class TestPlanFileTests
         Assert.False(unit.QueryCost);
     }
 
+    [Fact]
+    public void A_tier_that_needs_keycloak_names_its_realm_s_issuers()
+    {
+        var plan = TestPlanFile.Read("""
+            keycloak "26" {
+              realm "realm.json"
+            }
+            tier "sso" {
+              needs "keycloak"
+              run "check" "{oidc.issuer}" "{oidc.https_issuer}"
+              reports "none"
+            }
+            """);
+
+        Assert.Equal<string>(["check", "{oidc.issuer}", "{oidc.https_issuer}"], plan.Tiers.Single().Run.Argv);
+    }
+
     // The module nodes are the project's map: each module's paths, names, tests and uses, in file order.
     [Fact]
     public void A_file_s_modules_are_read_into_the_plan()
