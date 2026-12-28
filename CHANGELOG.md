@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.0 (2026-12-28)
 
 - **The test Keycloak can be its own https sign-in provider.** `{oidc.https_issuer}` (`TESTWALK_TEST_OIDC_HTTPS_ISSUER`) is the run's
   realm at an https address Keycloak reaches and trusts, so a test can have it import an OIDC provider with no internet. A
