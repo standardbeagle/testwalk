@@ -105,7 +105,7 @@ as Vitest and Playwright write them) does not find, so a .NET tier reports `trx`
 
 Placeholders: `{reports}` (the tier's own report directory), `{repo}` (the repository's root, an absolute
 path: the directory holding the test file), `{select}`, `{pg.host}`, `{pg.port}`, `{pg.database}`, `{pg.app_user}`, `{pg.app_password}`,
-`{pg.app_url}`, `{pg.owner_user}`, `{pg.owner_password}`, `{pg.owner_url}`, `{oidc.issuer}`,
+`{pg.app_url}`, `{pg.owner_user}`, `{pg.owner_password}`, `{pg.owner_url}`, `{oidc.issuer}`, `{oidc.https_issuer}`,
 `{oidc.client_id}`, `{oidc.client_secret}`, `{app.url}`, `{app.port}`, and in a driver tier's driver arguments and `env`
 values `{batch}` and `{batch.dir}`, each batch's name and directory ([scheduling.md](scheduling.md#slots)). Each stands only where its
 value exists, and the reader refuses it anywhere else with its line: a `build` takes none (it runs
@@ -214,6 +214,22 @@ postgres "18" {
 }
 ```
 
+The test Keycloak can be its own https sign-in provider. When it imports an OIDC provider from an https issuer,
+it has to reach the issuer and trust its certificate, so `up` makes it with a certificate for `sso-provider.standardbeagle.com`, a name that leads to
+the container itself (`--add-host`, no DNS entry), and with the authority that signed it in `conf/truststores`, beside the JVM's
+public ones. `{oidc.https_issuer}` (`TESTWALK_TEST_OIDC_HTTPS_ISSUER`) is the run's realm on that name,
+`https://sso-provider.standardbeagle.com/realms/wtt-<run>`: a test gives it to Keycloak as a provider's issuer, and needs no
+internet for it. Only Keycloak can call it, since port 443 is not published; the test itself uses `{oidc.issuer}`, http as
+before. The certificate is made for one container and lasts ten years. Its key goes to docker on stdin and is a file in the
+container that only Keycloak's user reads; the authority's key is dropped once it has signed. Neither is written outside the
+container.
+
+A Keycloak takes these settings only when it is made. `up` keeps one made with other settings, or whose certificate ends within
+90 days, and says so on stderr: making it again takes the realms of every run on it along. When no run uses it,
+`docker rm -f <container>`, with the name `up` prints, and `testwalk services up` make it again on the same port and admin
+password. testwalk up to 0.5.0 keeps the new one too. Until then
+`{oidc.https_issuer}` names an address that Keycloak cannot reach.
+
 `TESTWALK_TEST_SERVICES_PREFIX` replaces the `testwalk-test-` prefix, so the tests of
 `services up` itself make throwaway containers apart from the host's.
 
@@ -320,7 +336,8 @@ Every tier's process gets: `TESTWALK_TEST_RUN` (the run id), `TESTWALK_TEST_TIER
 records go to); with `postgres`, `TESTWALK_TEST_PG_HOST`, `_PORT`, `_DATABASE`, `_APP_USER`,
 `_APP_PASSWORD`, `_APP_URL`, `_OWNER_USER`, `_OWNER_PASSWORD`, `_OWNER_URL` (the URLs as
 `{pg.app_url}` and `{pg.owner_url}` give them); with `keycloak`, `TESTWALK_TEST_OIDC_ISSUER`,
-`_CLIENT_ID`, `_CLIENT_SECRET`, `_USERS` (JSON `{name: {username, password, subject}}`); with `serve`,
+`_HTTPS_ISSUER` (the realm as Keycloak itself reaches it, above), `_CLIENT_ID`,
+`_CLIENT_SECRET`, `_USERS` (JSON `{name: {username, password, subject}}`); with `serve`,
 `TESTWALK_TEST_APP_URL`; and `PLAYWRIGHT_BROWSERS_PATH` (below). These names are the interface; an
 adapter only reads them. A `TESTWALK_TEST_*` variable the runner itself inherited (an outer run's,
 when the runner's own tests run inside a tier) reaches no process of the run: each gets only this

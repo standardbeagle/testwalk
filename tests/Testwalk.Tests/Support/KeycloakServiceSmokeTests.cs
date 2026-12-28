@@ -1,4 +1,6 @@
+using System.Text.Json.Nodes;
 using Testwalk.Engine;
+using Testwalk.Runs;
 using Testwalk.Tests;
 
 namespace Testwalk.Tests;
@@ -31,8 +33,7 @@ public sealed class KeycloakServiceSmokeTests(KeycloakServiceFixture services) :
         Assert.Equal($"{keycloak.Container}  keycloak 26  127.0.0.1:{keycloak.Port}  healthy", status.Stdout.Trim());
     }
 
-    // Keycloak's JVM settings are its environment, fixed at creation: a container made without this build's is made
-    // again by `up`, on the same port and admin password, and comes up healthy with them.
+    // Keycloak's JVM settings are its environment, fixed at creation; the label says which ones a container has.
     [Fact]
     public async Task A_keycloak_carries_this_build_s_heap_and_settings_label_and_up_again_keeps_it()
     {
@@ -42,6 +43,10 @@ public sealed class KeycloakServiceSmokeTests(KeycloakServiceFixture services) :
         var label = $"{{{{index .Config.Labels \"{HostServiceImage.ConfigLabel}\"}}}}";
         Assert.Equal(digest, (await Docker.RunAsync(["container", "inspect", "-f", label, keycloak.Container], null, CancellationToken.None)).Trim());
 
+        // testwalk up to 0.5.0, on the same host, removes a Keycloak without its own digest under either label.
+        var earlier = $"{{{{index .Config.Labels \"{HostServiceImage.EarlierConfigLabel}\"}}}}";
+        Assert.Equal("a9742349f38567b9", (await Docker.RunAsync(["container", "inspect", "-f", earlier, keycloak.Container], null, CancellationToken.None)).Trim());
+
         var again = await services.RunServices("up");
 
         Assert.True(again.Exit == 0, again.ToString());
@@ -50,4 +55,117 @@ public sealed class KeycloakServiceSmokeTests(KeycloakServiceFixture services) :
         Assert.Contains("JAVA_OPTS_KC_HEAP=-Xms256m -Xmx1024m", env);
     }
 
+    // Keycloak imports a provider from an https issuer only when it trusts its certificate: its own realm is such an issuer, with the
+    // container on no network at all, and stops being one when the authority is taken out.
+    [Fact]
+    public async Task Keycloak_imports_a_run_s_realm_as_its_own_https_provider_with_no_network_and_refuses_it_without_the_authority()
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(10));
+        var container = services.Keycloak.Container;
+        using var ground = RunnerGround.Create(HeldRealmRun.PlanWithTier);
+        HostServicesFile.Write(HostServicesFile.PathUnder(ground.Home), services.Services);
+        ground.Write("tests/realm.json", RealmExports.App().ToJsonString());
+        ground.Cases("auth", "a passed 0.01");
+        ground.HoldTier("auth");
+        var held = await ground.UntilHeld("auth", HostServicesFixture.Run(ground));
+        var issuer = held.Env["TESTWALK_TEST_OIDC_HTTPS_ISSUER"];
+        var realm = $"wtt-{held.Env["TESTWALK_TEST_RUN"]}";
+        try
+        {
+            await Docker.RunAsync(["network", "disconnect", "bridge", container], null, deadline.Token);
+            try
+            {
+                Assert.Equal("0", (await Docker.RunAsync(["container", "inspect", "-f", "{{len .NetworkSettings.Networks}}", container], null, deadline.Token)).Trim());
+
+                var imported = JsonNode.Parse(await Import(container, realm, issuer, deadline.Token))!;
+
+                Assert.Equal(issuer, (string?)imported["issuer"]);
+                Assert.Equal($"{issuer}/protocol/openid-connect/token", (string?)imported["tokenUrl"]);
+            }
+            finally
+            {
+                await Docker.RunAsync(["network", "connect", "bridge", container], null, CancellationToken.None);
+            }
+
+            await Docker.RunAsync(["exec", "-u", "0", container, "rm", KeycloakTls.AuthorityPath], null, deadline.Token);
+            await Docker.RunAsync(["restart", container], null, deadline.Token);
+            await Docker.WaitHealthyAsync(container, deadline.Token);
+
+            await Assert.ThrowsAsync<DockerException>(() => Import(container, realm, issuer, deadline.Token));
+            Assert.Contains("PKIX path building failed", await Docker.RunAsync(["logs", container], null, deadline.Token));
+        }
+        finally
+        {
+            var run = await held.Release();
+            Assert.True(run.Exit == 0, run.ToString());
+        }
+    }
+
+    // Asked inside the container, which needs no network, with the admin password its environment holds.
+    private static Task<string> Import(string container, string realm, string issuer, CancellationToken ct) => Docker.RunAsync(
+        ["exec", container, "bash", "-c", """
+            cli=/opt/keycloak/bin/kcadm.sh
+            $cli config credentials --server http://localhost:8080 --realm master --user "$KC_BOOTSTRAP_ADMIN_USERNAME" --password "$KC_BOOTSTRAP_ADMIN_PASSWORD" 2>/dev/null || exit 9
+            $cli create identity-provider/import-config -r "$1" -o -b "{\"providerId\":\"oidc\",\"fromUrl\":\"$2/.well-known/openid-configuration\"}"
+            """, "import", realm, issuer], null, ct);
+
+    [Fact]
+    public async Task The_private_key_is_readable_by_keycloak_alone_and_443_is_not_published()
+    {
+        var container = services.Keycloak.Container;
+
+        Assert.Equal("400 1000", (await Docker.RunAsync(["exec", container, "stat", "-c", "%a %u", KeycloakTls.KeyPath], null, CancellationToken.None)).Trim());
+        Assert.Equal("8080/tcp", (await Docker.RunAsync(["container", "inspect", "-f", "{{range $port, $_ := .HostConfig.PortBindings}}{{$port}}{{end}}", container], null, CancellationToken.None)).Trim());
+        Assert.DoesNotContain("PRIVATE KEY", services.Up.Stdout + services.Up.Stderr);
+        Assert.DoesNotContain("PRIVATE KEY", await Docker.RunAsync(["container", "inspect", container], null, CancellationToken.None));
+    }
+
+    // Between its creation and its certificate a Keycloak is not whole: a run that needs it does not start it, and the next `up` makes it again.
+    [Fact]
+    public async Task A_container_that_never_started_is_absent_to_a_run()
+    {
+        var half = services.Keycloak with { Container = $"{services.Prefix}half-kc26" };
+        var image = HostServiceImage.All.Single(i => i.Kind == HostServiceKind.Keycloak).Image;
+        try
+        {
+            await Docker.RunAsync(["create", "--name", half.Container, "--label", TmanRunLabel.For(Environment.GetEnvironmentVariable("TMAN_RUN_ID")),
+                "--memory", "64m", "--memory-swap", "64m", image], null, CancellationToken.None);
+
+            var (started, absent) = await ServicesCommand.StartStoppedAsync(Docker, [half], CancellationToken.None);
+
+            Assert.Empty(started);
+            Assert.Equal<string>([half.Container], absent);
+        }
+        finally
+        {
+            await Docker.RunAsync(["rm", "-f", half.Container], null, CancellationToken.None);
+        }
+    }
+
+    // Making a Keycloak again takes the realms of every run on it along, so `up` leaves that to the host's owner. A
+    // stand-in that is never healthy: what `up` does with it is decided before it waits.
+    [Fact]
+    public async Task Up_keeps_a_keycloak_made_with_other_settings_and_says_how_to_make_it_again()
+    {
+        using var ground = RunnerGround.Create(HeldRealmRun.PlanWithTier);
+        var old = services.Keycloak with { Container = $"{services.Prefix}old-kc26", Port = 1 };
+        HostServicesFile.Write(HostServicesFile.PathUnder(ground.Home), [old]);
+        var image = HostServiceImage.All.Single(i => i.Kind == HostServiceKind.Keycloak).Image;
+        try
+        {
+            var id = await Docker.RunAsync(["run", "-d", "--name", old.Container, "--label", TmanRunLabel.For(Environment.GetEnvironmentVariable("TMAN_RUN_ID")),
+                "--memory", "64m", "--memory-swap", "64m", "--health-cmd", "false", "--health-interval", "1s", "--health-retries", "1", "--entrypoint", "sleep", image, "600"], null, CancellationToken.None);
+
+            var up = await ground.Run("services", "up");
+
+            Assert.Contains($"{old.Container} was made with other settings than this build's", up.Stderr);
+            Assert.Contains($"`docker rm -f {old.Container}` and `testwalk services up`", up.Stderr);
+            Assert.Contains($"{old.Container}: kept", up.Stdout);
+            Assert.Equal(id.Trim(), (await Docker.RunAsync(["container", "inspect", "-f", "{{.Id}}", old.Container], null, CancellationToken.None)).Trim());
+        }
+        finally
+        {
+            await Docker.RunAsync(["rm", "-f", old.Container], null, CancellationToken.None);
+        }
+    }
 }
