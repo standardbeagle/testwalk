@@ -159,7 +159,12 @@ public static class ProcFs
         {
             return false;
         }
-        var span = environ.AsSpan();
+        return HoldsEntry(environ, entry);
+    }
+
+    /// <summary>Whether <paramref name="span"/>, entries each ended by a zero, holds the whole entry <paramref name="entry"/>.</summary>
+    internal static bool HoldsEntry(ReadOnlySpan<byte> span, ReadOnlySpan<byte> entry)
+    {
         var from = 0;
         while (from < span.Length)
         {

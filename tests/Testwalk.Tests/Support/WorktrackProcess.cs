@@ -44,6 +44,8 @@ public sealed class WorktrackProcess : IAsyncDisposable
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             RedirectStandardInput = true,
+            StandardOutputEncoding = System.Text.Encoding.UTF8,
+            StandardErrorEncoding = System.Text.Encoding.UTF8,
             UseShellExecute = false,
         };
         foreach (var arg in new[] { "exec", "--runtimeconfig", Stem + ".runtimeconfig.json", "--depsfile", Stem + ".deps.json", Stem + ".dll" })
@@ -142,6 +144,11 @@ public sealed class WorktrackProcess : IAsyncDisposable
 
     private void Signal(int signal)
     {
+        if (OperatingSystem.IsWindows())
+        {
+            _process.Kill();   // no signals there: a kill is all there is
+            return;
+        }
         using var kill = Process.Start(new ProcessStartInfo("kill", [$"-{signal}", _process.Id.ToString(System.Globalization.CultureInfo.InvariantCulture)]))!;
         kill.WaitForExit();
     }

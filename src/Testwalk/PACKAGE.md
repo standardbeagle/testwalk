@@ -21,4 +21,4 @@ cd testwalk/samples/members && testwalk
 - **Live failures** on stderr and as JSON lines, flakes retried and labelled, per-run Postgres and Keycloak, and one
   verdict.
 
-Linux (WSL2 on Windows, a Linux container or VM on a Mac), .NET 10. Docs: https://dev.standardbeagle.com/testwalk/ · Source: https://github.com/standardbeagle/testwalk
+Linux, macOS or Windows, .NET 10. Docs: https://dev.standardbeagle.com/testwalk/ · Source: https://github.com/standardbeagle/testwalk

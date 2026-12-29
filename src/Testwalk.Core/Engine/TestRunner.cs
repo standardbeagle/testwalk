@@ -92,9 +92,7 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
     {
         // On every way out, a throw's included: a check left open would show as running for good.
         await using var reporter = request.Checks;
-        var setsid = ProgramPath.Resolve(RunProcesses.Host.Launcher, request.Repo, Environment.GetEnvironmentVariable("PATH"));
-        if (setsid is null)
-            return new CheckResult.Missing($"{HostTools.NotOnPath(RunProcesses.Host.Launcher)}. The runner starts each process in its own session with it");
+        if (RunProcesses.Host.Missing() is { } missing) return new CheckResult.Missing(missing);
 
         using var orphans = RunProcesses.Host.Adopt();
         var run = Ulid.NewUlid().ToString().ToLowerInvariant();
@@ -115,7 +113,7 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
         {
             ledger.Add(new LedgerDirectory(runDirectory));
             Directory.CreateDirectory(runDirectory);
-            var processes = new LedgeredProcesses(ledger, setsid, request.Repo, scan, runDirectory);
+            var processes = new LedgeredProcesses(ledger, request.Repo, scan, runDirectory);
             try
             {
                 if (await RunBuildsAsync(request, run, processes, builds, ct)

@@ -96,7 +96,7 @@ public sealed class CheckReporter : IAsyncDisposable
         var mode = environment(Variable);
         if (mode == "off" || environment(Engine.RunLedger.RunVariable) is { Length: > 0 }) return None;
         var path = environment("PATH");
-        var bctl = (environment("HOME") is { Length: > 0 } home ? ProgramPath.Resolve(Path.Combine(home, ".beagle-term", "bctl"), workingDirectory, path) : null)
+        var bctl = (HostTools.Home(environment) is { Length: > 0 } home ? ProgramPath.Resolve(Path.Combine(home, ".beagle-term", "bctl"), workingDirectory, path) : null)
             ?? ProgramPath.Resolve("beaglectl", workingDirectory, path)
             ?? ProgramPath.Resolve("bctl", workingDirectory, path);
         return bctl is null ? None : new(bctl, ProgramPath.Resolve("setsid", workingDirectory, path), Path.GetFullPath(workingDirectory), mode == "verbose" ? stderr : null, time);

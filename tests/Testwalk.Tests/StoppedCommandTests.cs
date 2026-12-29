@@ -6,7 +6,7 @@ namespace Testwalk.Tests;
 /// </summary>
 public sealed class StoppedCommandTests
 {
-    [Fact]
+    [LinuxFact]
     public async Task Services_up_stopped_while_it_waits_exits_143_and_says_so()
     {
         if (OperatingSystem.IsWindows()) return;     // a shell script stands in for docker

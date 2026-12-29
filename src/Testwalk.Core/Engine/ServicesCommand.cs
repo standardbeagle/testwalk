@@ -238,8 +238,9 @@ public static partial class ServicesCommand
     {
         // Two at once would each pick a port and a password and write the file, and only one
         // container would be made: the file would keep a password its container does not have.
-        // 0700 as the file's writer makes it; the runner is Linux's alone (it reads /proc).
-        if (!OperatingSystem.IsLinux()) throw new PlatformNotSupportedException("the host's test services are brought up on Linux only");
+        // 0700 as the file's writer makes it.
+        if (!OperatingSystem.IsLinux())
+            return await FailAsync(stderr, CheckExitCodes.Missing, "the host's test services (postgres, keycloak) are brought up on Linux only; run the tiers that need them there");
         Directory.CreateDirectory(Path.GetDirectoryName(file)!, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         FileStream held;
         try

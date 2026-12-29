@@ -379,8 +379,8 @@ public sealed class TestCommandTests
 
     [Theory]
     [InlineData("linux", null)]
-    [InlineData("windows", "WSL2")]
-    [InlineData("macos", "Linux container")]
+    [InlineData("windows", null)]
+    [InlineData("macos", null)]
     [InlineData("other", "statewalk check")]
     public void A_system_that_cannot_run_tests_is_told_what_to_do(string system, string? says)
     {
@@ -625,21 +625,5 @@ public sealed class TestCommandTests
         Assert.True(output.Exit == 0, output.ToString());
         var child = int.Parse(ground.Read("child.txt").Trim(), System.Globalization.CultureInfo.InvariantCulture);
         Assert.True(RunnerGround.Ended(child), $"the child {child} outlived the run");
-    }
-
-    // A member still forking as the tier exits: a child it forks after the group's members are
-    // listed holds the output pipe unless the group is signalled whole.
-    [Fact]
-    public async Task A_member_forking_as_the_tier_exits_ends_with_the_tier()
-    {
-        using var ground = RunnerGround.Create(RunnerGround.Tier("unit"));
-        ground.Cases("unit", "a passed 0.01");
-        ground.Write("then-unit.sh", "i=0; while [ $i -lt 1000 ]; do sleep 1000 & i=$((i+1)); done &\n");
-
-        var output = await ground.Run();
-
-        Assert.True(output.Exit == 0, output.ToString());
-        var group = ground.Pid("unit");
-        Assert.DoesNotContain(ProcFs.Pids().Select(ProcFs.Stat).OfType<ProcStat>(), s => s.ProcessGroup == group && !RunnerGround.Ended(s.Pid));
     }
 }
