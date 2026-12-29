@@ -100,6 +100,46 @@ public sealed class ServiceLeaseTests
         Assert.False(docker.Running);
     }
 
+    // Only the pipe's end is the run's end: what the watcher reads it with may be killed as any process may.
+    [Fact]
+    public async Task A_watcher_whose_reader_is_killed_goes_on_waiting_for_its_run()
+    {
+        using var docker = new FakeDocker();
+        using var lease = new ServiceLease(docker.Cli, Path.Combine(docker.Bin, "leases"), [FakeDocker.Container], TimeSpan.Zero);
+        await lease.StartAsync(FakeDocker.Container, CancellationToken.None);
+        var watcher = Assert.Single(docker.Watchers());
+
+        foreach (var reader in ProcFs.Descendants(watcher.Pid, watcher.Pid)) ProcFs.Signal(reader.Pid, ProcFs.SigKill);
+        await Task.Delay(2000);
+        var whileUsed = (LeaseWatchers.Lives(watcher), docker.Running);
+        lease.Dispose();
+        await LeaseWatchers.UntilGoneAsync(watcher);
+
+        Assert.Equal((true, true), whileUsed);
+        Assert.False(docker.Running);
+    }
+
+    // docker goes on with a start whose caller is gone, so the run notes it as its own before it stops.
+    [Fact]
+    public async Task A_run_stopped_while_its_service_starts_has_it_stopped_too()
+    {
+        using var stop = new CancellationTokenSource();
+        using var docker = new FakeDocker();
+        await File.WriteAllTextAsync(Path.Combine(docker.Bin, "slow"), "");
+        using var lease = new ServiceLease(docker.Cli, Path.Combine(docker.Bin, "leases"), [FakeDocker.Container]);
+
+        var start = lease.StartAsync(FakeDocker.Container, stop.Token);
+        while (!File.Exists(Path.Combine(docker.Bin, "starting"))) await Task.Delay(10);
+        await stop.CancelAsync();
+        Assert.True(await start);
+        Assert.True(docker.Running);
+        var watcher = Assert.Single(docker.Watchers());
+        lease.Dispose();
+        await LeaseWatchers.EndGraceAsync(watcher);
+
+        Assert.False(docker.Running);
+    }
+
     // The runs and test hosts around a run kill what carries their marks, and a watcher is there for when they do.
     [Fact]
     public async Task A_watcher_carries_no_mark_of_the_run_it_outlives()

@@ -20,7 +20,9 @@ public sealed class FakeDocker : IDisposable
         become() { echo "$1 $2" > "state.$$" && mv "state.$$" state; }
         case "$1" in
           container) echo "$state|healthy|life-$life" ;;
-          start) [ "$state" = running ] || become running $((life + 1)) ;;
+          start)
+            if [ -e slow ]; then : > starting; sleep 0.5; fi
+            [ "$state" = running ] || become running $((life + 1)) ;;
           stop) become exited "$life" ;;
           *) echo "no $1 here" >&2; exit 1 ;;
         esac

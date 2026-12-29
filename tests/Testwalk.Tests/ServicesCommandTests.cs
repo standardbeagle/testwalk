@@ -127,6 +127,8 @@ public sealed class ServicesCommandTests(PostgresServiceFixture services) : ICla
         using var lease = Lease();
         var (started, absent) = await ServicesCommand.StartStoppedAsync(Docker, lease, [services.Postgres], deadline.Token);
         var again = await ServicesCommand.StartStoppedAsync(Docker, lease, [services.Postgres], deadline.Token);
+        // Wanted from here on: the lease's end stops it under none of the other tests of this class.
+        await services.RunServices("up");
 
         Assert.Equal(services.Postgres.Container, Assert.Single(started));
         Assert.Empty(absent);
