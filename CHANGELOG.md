@@ -16,6 +16,8 @@
   is left ([docs/config.md](docs/config.md#a-service-that-goes-away-during-a-run)).
 - **A dead link on `PATH` no longer aborts the run.** A link whose target is gone, loops or can't be reached ended testwalk with an
   unhandled exception. It is now passed over, as a shell does, and the next `PATH` folder is searched.
+- **Runs that start at the same time all clean up old Postgres templates.** A run stopped at a template another run had just dropped, and
+  passed over one still being dropped, so old templates could outlive it. Runs now take turns, and what can't be dropped no longer keeps the rest.
 
 ## 0.6.0 (2026-12-29)
 
