@@ -27,7 +27,8 @@ internal sealed class FakeBeagleTerm
             printf '{"id":"chk-%s","args":"%s","got":%s}\n' "$$" "$*" "$record" >> "$dir/records"
             echo "{\"id\":\"chk-$$\"}"
             """);
-        if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(bctl, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        if (OperatingSystem.IsWindows()) File.WriteAllText(bctl + ".cmd", "@sh \"%~dp0/bctl\" %*\r\n");
+        else File.SetUnixFileMode(bctl, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         ground.Checks = true;
         return fake;
     }
@@ -104,7 +105,7 @@ public sealed class CheckReporterTests
         Assert.Equal(("failed", 2, 0, 1), (end.GetProperty("state").GetString(), end.GetProperty("failed").GetInt32(), end.GetProperty("errors").GetInt32(), end.GetProperty("exitCode").GetInt32()));
         var tests = end.GetProperty("failedTests").EnumerateArray().ToArray();
         Assert.Equal(["adds", "lost"], tests.Select(t => t.GetProperty("name").GetString()));
-        Assert.Equal((Path.Combine(ground.Repo, "src/sum.test.ts"), 12), (tests[0].GetProperty("file").GetString(), tests[0].GetProperty("line").GetInt32()));
+        Assert.Equal((Path.GetFullPath("src/sum.test.ts", ground.Repo), 12), (tests[0].GetProperty("file").GetString(), tests[0].GetProperty("line").GetInt32()));
         Assert.False(tests[1].TryGetProperty("file", out _));
         var placed = Assert.Single(end.GetProperty("diagnostics").EnumerateArray());
         Assert.Equal(("adds: expected 3 to be 4", 12, 5), (placed.GetProperty("message").GetString(), placed.GetProperty("line").GetInt32(), placed.GetProperty("col").GetInt32()));
@@ -116,9 +117,10 @@ public sealed class CheckReporterTests
         using var ground = RunnerGround.Create("build \"sh\" \"build.sh\"\n" + RunnerGround.Tier("unit"));
         ground.Write("src/A.cs", "");
         ground.Write("build.sh", """
-            echo "$PWD/src/A.cs(3,9): warning CS0168: unused [$PWD/a.csproj]"
-            echo "$PWD/src/A.cs(12,5): error CS1002: ; expected [$PWD/a.csproj]"
-            echo "$PWD/src/A.cs(12,5): error CS1002: ; expected [$PWD/a.csproj]"
+            here=$(pwd -W 2>/dev/null || pwd)   # as Windows writes it, where Git's sh has a way of its own
+            echo "$here/src/A.cs(3,9): warning CS0168: unused [$here/a.csproj]"
+            echo "$here/src/A.cs(12,5): error CS1002: ; expected [$here/a.csproj]"
+            echo "$here/src/A.cs(12,5): error CS1002: ; expected [$here/a.csproj]"
             exit 1
             """);
         var beagleterm = FakeBeagleTerm.In(ground);
@@ -129,7 +131,7 @@ public sealed class CheckReporterTests
         var end = beagleterm.End("testwalk build");
         Assert.Equal(("build", 1, 1), (end.GetProperty("kind").GetString(), end.GetProperty("errors").GetInt32(), end.GetProperty("warnings").GetInt32()));
         var error = end.GetProperty("diagnostics")[0];
-        Assert.Equal(("; expected", "CS1002", Path.Combine(ground.Repo, "src/A.cs"), 12),
+        Assert.Equal(("; expected", "CS1002", Path.GetFullPath("src/A.cs", ground.Repo), 12),
             (error.GetProperty("message").GetString(), error.GetProperty("code").GetString(), error.GetProperty("file").GetString(), error.GetProperty("line").GetInt32()));
     }
 
@@ -210,7 +212,7 @@ public sealed class CheckReporterTests
         Assert.False(File.Exists(Path.Combine(ground.Home, ".beagle-term", "records")));
     }
 
-    [Fact]
+    [UnixFact]
     public async Task AStoppedRunEndsItsCheckAsCancelled()
     {
         using var ground = RunnerGround.Create(RunnerGround.Tier("unit"));
@@ -422,7 +424,7 @@ public sealed class SourceLocationsTests : IDisposable
 
     private string Touch(string relative)
     {
-        var path = Path.Combine(_repo, relative);
+        var path = Path.GetFullPath(relative, _repo);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         File.WriteAllText(path, "");
         return path;
