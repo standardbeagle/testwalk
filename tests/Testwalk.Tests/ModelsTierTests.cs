@@ -59,29 +59,20 @@ public sealed class ModelsPlanTests
 public sealed class FirstModelTests
 {
     [Fact]
-    public async Task The_written_files_run_at_once_say_what_is_not_bound_and_pass_once_it_is()
+    public async Task The_written_files_fail_until_the_driver_reaches_the_product()
     {
         using var sample = new SampleGround("models");
         File.Delete(Path.Combine(sample.Repo, "testwalk.kdl"));
         sample.Write("pyproject.toml", "");
         _ = ModelsInit.Init(sample.Repo, ["--name", "order"], docker: false).ToList();
 
-        var first = await sample.RunAsync([]);
-        Assert.True(first.Exit == 0, first.ToString());
-        Assert.Contains(first.Lines, l => l.Contains("statewalk check models/order.kdl: 1 passed"));
-
-        Directory.CreateDirectory(Path.Combine(sample.Repo, "models/features"));
-        using (var gen = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("statewalk", ["gen", "models/order.kdl", "--out", "models/features"]) { WorkingDirectory = sample.Repo, RedirectStandardOutput = true })!)
-        {
-            await gen.StandardOutput.ReadToEndAsync();
-            await gen.WaitForExitAsync();
-            Assert.Equal(0, gen.ExitCode);
-        }
-        var unbound = await sample.RunAsync(["--tier", "models-run"]);
-        Assert.True(unbound.Exit == Testwalk.Reports.CheckExitCodes.Vacuous, unbound.ToString());
-        var reason = unbound.Result.GetProperty("reason").GetString();
-        Assert.Contains("each was skipped", reason);
-        Assert.Contains("reset is not bound yet", reason);
+        var unbound = await sample.RunAsync([]);
+        Assert.True(unbound.Exit == Testwalk.Reports.CheckExitCodes.Fail, unbound.ToString());
+        Assert.Contains(unbound.Lines, l => l.Contains("statewalk check models/order.kdl: 1 passed"));
+        var undriven = unbound.Of("fail").Single();
+        Assert.Equal("driven models/order.kdl", undriven.GetProperty("test").GetString());
+        Assert.Contains("no application code ran", undriven.GetProperty("message").GetString());
+        Assert.Contains("reset is not bound yet", undriven.GetProperty("message").GetString());
 
         // The bindings a user would write, against a product that is a dictionary.
         var driver = Path.Combine(sample.Repo, "models/driver/driver.py");
@@ -104,7 +95,7 @@ public sealed class FirstModelTests
             """);
         File.WriteAllText(driver, text);
 
-        var bound = await sample.RunAsync(["--tier", "models-run"]);
+        var bound = await sample.RunAsync([]);
         Assert.True(bound.Exit == 0, bound.ToString());
         Assert.Contains(bound.Lines, l => l.Contains("statewalk run models/order.kdl: 88 passed, 0 failed, 0 not checked"));
 

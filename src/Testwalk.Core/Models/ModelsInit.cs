@@ -8,8 +8,8 @@ namespace Testwalk.Models;
 
 /// <summary>
 /// <c>testwalk init models [stack] [--name entity]</c>: a <c>models</c> directory with one starter lifecycle model, a
-/// statewalk driver skeleton for the project's stack, and the tier lines that check the model on every run and drive
-/// the product through it on demand. A kw app gets its <c>kw check</c> and <c>kw verify</c> lines instead: its
+/// statewalk driver skeleton for the project's stack, and the tier that checks the model and drives the
+/// product through it, which fails until the driver reaches the product. A kw app gets its <c>kw check</c> and <c>kw verify</c> lines instead: its
 /// statechart is its model. Files that exist are kept; the test file is created, or the tiers appended to it, or,
 /// when it already has a <c>models</c> tier, printed for the reader to merge. For Go, <c>--seams</c> adds the pause points
 /// a race model drives the code through: <c>internal/seams</c>, with the test that a normal build holds none of them.
@@ -84,18 +84,18 @@ public static partial class ModelsInit
         if (!File.Exists(plan))
         {
             File.WriteAllText(Path.Combine(repo, ModuleMap.TestwalkFileName), tiers);
-            written.Add($"wrote {ModuleMap.TestwalkFileName} with the models tiers");
+            written.Add($"wrote {ModuleMap.TestwalkFileName} with the models tier");
         }
         else if (File.ReadAllText(plan).Contains("tier \"models\"", StringComparison.Ordinal))
             written.Add($"{Path.GetFileName(plan)} already has a models tier; merge these lines into it:\n{tiers}");
         else
         {
             File.AppendAllText(plan, "\n" + tiers);
-            written.Add($"appended the models tiers to {Path.GetFileName(plan)}");
+            written.Add($"appended the models tier to {Path.GetFileName(plan)}");
         }
         if (stack != "kw")
         {
-            written.Add($"next: statewalk check models/{name}.kdl, then statewalk gen models/{name}.kdl --out models/features (commit the features)");
+            written.Add($"next: statewalk check models/{name}.kdl, then testwalk: the models tier fails until the driver reaches the product");
             written.Add("then bind each action in the driver to the product's public surface; an unbound one answers unsupported, which statewalk reports as not checked, never as passed");
         }
         if (seams)

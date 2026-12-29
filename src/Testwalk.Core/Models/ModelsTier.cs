@@ -85,6 +85,9 @@ public sealed record ModelsTierRun(ProcessOutput Output, ImmutableArray<TestObse
 
     /// <summary>The host's CPU stall while it waited, which was not the tier's either.</summary>
     public TimeSpan WaitedStall { get; init; }
+
+    /// <summary>What each of the tier's models says about the application; empty when tman stopped the tier.</summary>
+    public ImmutableArray<ModelVerdict> Models { get; init; } = [];
 }
 
 /// <summary>
@@ -115,6 +118,9 @@ public sealed class ModelsTier(TestTier tier, Notifier notifier, TextWriter line
     /// <summary>Told how many of the tier's nodes have ended, and of how many; one that is stopped for its room and runs again counts once.</summary>
     public Action<int, int>? Progress { get; init; }
 
+    /// <summary>What each model owes the run. The tier's own nodes alone judge when nothing else is given.</summary>
+    public ModelDuty? Duty { get; init; }
+
     private readonly Lock _told = new();
     private int _ended, _nodes;
 
@@ -130,6 +136,7 @@ public sealed class ModelsTier(TestTier tier, Notifier notifier, TextWriter line
         public readonly StringBuilder Lines = new();
         public readonly StringBuilder Log = new();
         public readonly List<string> Faults = [];
+        public readonly ModelEvidence Evidence = new();
         public bool Failed;
         public ProcessOutput? StoppedByTman;
 
@@ -282,6 +289,8 @@ public sealed class ModelsTier(TestTier tier, Notifier notifier, TextWriter line
         waited += lost.Total;
         waitedStall += lost.Stall;
         var ran = results;
+        ImmutableArray<ModelVerdict> verdicts = [];
+        if (stopped is null) verdicts = await JudgeModelsAsync(groups, results, Duty ?? new ModelDuty([tier], KnownUndriven.None, repo), ct);
         var cases = ran.SelectMany(r => r.Cases).ToList();
         ImmutableArray<TestObservation> seen = [.. cases.Select(c => new TestObservation(tier.Name, c.Id, null, c.Outcome == 'N' ? 'S' : c.Outcome, c.Seconds))];
         if (stopped is not null) return new ModelsTierRun(stopped, seen) { Waited = waited, WaitedStall = waitedStall, Squeezed = squeezed };
@@ -292,10 +301,44 @@ public sealed class ModelsTier(TestTier tier, Notifier notifier, TextWriter line
         if (exit == 0 && faults.Count > 0)
             throw new CheckUnreadableException($"{faults.Count} model check{(faults.Count == 1 ? "" : "s")} did not run, for a driver or tool fault "
                 + $"(never the product's): {string.Join("; ", faults.Take(5))}{(faults.Count > 5 ? $"; and {faults.Count - 5} more" : "")}");
-        return new ModelsTierRun(new ProcessOutput(exit, "", string.Concat(ran.Select(r => r.Log.ToString()))), seen) { Waited = waited, WaitedStall = waitedStall, Squeezed = squeezed };
+        return new ModelsTierRun(new ProcessOutput(exit, "", string.Concat(ran.Select(r => r.Log.ToString()))), seen)
+        {
+            Waited = waited, WaitedStall = waitedStall, Squeezed = squeezed, Models = verdicts,
+        };
 
         Task SayRoomAsync() => lines.WriteLineAsync($"{tier.Name}  ROOM {queue.Slots} of {allowed} slots now"
             + (queue.Slots == 0 ? $": waiting for room with {queue.QueuedCount} models to go" : ""));
+    }
+
+    /// <summary>
+    /// Each model's standing once all its nodes have ended: one that fails its duty is a failed test of the tier, one the project knows to be
+    /// undriven a skipped one, and the tier's lines give the three counts and what each driver has no binding for.
+    /// </summary>
+    private async Task<ImmutableArray<ModelVerdict>> JudgeModelsAsync(List<Group> groups, GroupRun[] results, ModelDuty duty, CancellationToken ct)
+    {
+        var verdicts = ImmutableArray.CreateBuilder<ModelVerdict>();
+        foreach (var group in groups)
+        {
+            var result = results[group.Index];
+            if (duty.Judge(group.Model, group.Checks[0].Tool, result.Evidence) is not { } verdict) continue;
+            verdicts.Add(verdict);
+            if (verdict.Failure is { } why)
+            {
+                ImmutableArray<string> repro = ["testwalk", "--tier", tier.Name, "--select", verdict.Id];
+                result.Cases.Add(new Case(verdict.Id, 'F', null, why, null, repro));
+                result.Failed = true;
+                await notifier.PublishAsync(new TestEvent("fail", run, tier.Name, verdict.Id, verdict.Id, group.Model, null, why, Drivers.Shell.Join(repro), repro), ct);
+            }
+            else if (verdict.Standing == ModelStanding.Undriven)
+            {
+                if (verdict.Known) result.Cases.Add(new Case(verdict.Id, 'S', null, verdict.Why, null, []));
+                await lines.WriteLineAsync($"UNDRIVEN {tier.Name} {verdict.Model}: {verdict.Why}");
+            }
+            if (!verdict.Unbound.IsEmpty)
+                await lines.WriteLineAsync($"UNBOUND {tier.Name} {verdict.Model}: its driver has no binding for {string.Join(", ", verdict.Unbound)}");
+        }
+        if (verdicts.Count > 0) await lines.WriteLineAsync($"{tier.Name}  models: {ModelVerdict.Counts(verdicts.ToImmutable())}");
+        return verdicts.ToImmutable();
     }
 
     private static Batching.Batch Piece(Group group) =>
@@ -384,12 +427,13 @@ public sealed class ModelsTier(TestTier tier, Notifier notifier, TextWriter line
                     {
                         ModelCheck.Kw => [KwCase(check, output, reports, repro)],
                         ModelCheck.Tlc => [TlcCase(check, output, reports, repro)],
-                        _ => StatewalkCases(check, output, repro, tier.Name),
+                        _ => StatewalkCases(check, output, repro, tier.Name, result.Evidence),
                     };
                 }
                 catch (CheckUnreadableException e)
                 {
                     found = [new Case(id, 'N', null, e.Message, null, [])];
+                    result.Evidence.Broken = true;
                 }
                 foreach (var c in found)
                 {
@@ -482,14 +526,14 @@ public sealed class ModelsTier(TestTier tier, Notifier notifier, TextWriter line
 
     /// <summary>
     /// The nodes a selection reaches: each whose id holds a selected item, or whose scenario a selected item names
-    /// (<c>run m.kdl &gt; Scenario</c>); and with a run node, the gen nodes that write the scenarios it reads, so a
+    /// (<c>run m.kdl &gt; Scenario</c>), or whose model's standing does (<c>driven m.kdl</c>); and with a run node, the gen nodes that write the scenarios it reads, so a
     /// selected run never fails for scenarios nobody generated.
     /// </summary>
     public static HashSet<ModelCheck> Picked(ImmutableArray<ModelCheck> models, ImmutableArray<string> selection)
     {
         if (selection.IsDefaultOrEmpty) return [.. models];
         var picked = models.Where(m => selection.Any(s => m.Id.Contains(s, StringComparison.Ordinal)
-            || s.StartsWith(m.Id + " > ", StringComparison.Ordinal))).ToHashSet();
+            || s.StartsWith(m.Id + " > ", StringComparison.Ordinal) || s == ModelVerdict.IdOf(m.Model))).ToHashSet();
         foreach (var run in picked.Where(m => m.Tool == ModelCheck.Statewalk && m.Command == "run").ToList())
             foreach (var gen in models.Where(g => g.Tool == ModelCheck.Statewalk && g.Command == "gen"))
                 if (gen.Args.IndexOf("--out") is var o and >= 0 && o + 1 < gen.Args.Length && run.Args.Skip(1).Contains(gen.Args[o + 1]))
@@ -554,12 +598,14 @@ public sealed class ModelsTier(TestTier tier, Notifier notifier, TextWriter line
         }
     }
 
-    private static List<Case> StatewalkCases(ModelCheck check, ProcessOutput output, ImmutableArray<string> repro, string tierName)
+    private static List<Case> StatewalkCases(ModelCheck check, ProcessOutput output, ImmutableArray<string> repro, string tierName, ModelEvidence evidence)
     {
         var json = LastJson(output.Stdout);
         // exit 3 is a driver or tool fault; a run that got as far as its scenarios still says which ran.
         if (output.ExitCode == 3 && !(check.Command == "run" && json is { } ran && ran.TryGetProperty("scenarios", out _)))
             throw new CheckUnreadableException($"statewalk {check.Command} {check.Model} faulted (exit 3): {Excerpt(output)}");
+        if (output.ExitCode == 2) evidence.Broken = true;
+        else if (json is { } report) evidence.Read(check.Command, report);
         return (check.Command, output.ExitCode, json) switch
         {
             // gen writes the scenarios a later run node reads: it passes by writing them.

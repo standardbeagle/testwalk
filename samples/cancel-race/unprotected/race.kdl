@@ -1,7 +1,7 @@
 // race.kdl with the protection taken out: the store takes every write, so a side whose copy is out of date
 // writes it anyway. This is the code as it is. statewalk check and TLC find the interleaving that breaks it.
 //   statewalk check unprotected/race.kdl
-model "cancel-race-unprotected"
+model "cancel-race-unprotected" kind="concept"
 
 actor "sys" role="system"
 

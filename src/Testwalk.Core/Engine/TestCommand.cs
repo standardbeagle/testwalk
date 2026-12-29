@@ -160,6 +160,8 @@ public static class TestCommand
             return await UsageAsync(stderr, e.In(Path.GetFileName(file)));
         }
 
+        // The whole file's tiers: a run of some of them still knows which other tier drives a model.
+        var declared = plan.Tiers;
         ImmutableArray<TestTier> tiers;
         if (tierNames is null)
             tiers = [.. plan.Tiers.Where(t => !t.NamedOnly)];
@@ -190,6 +192,18 @@ public static class TestCommand
         }
         if (tiers.IsEmpty) return await UsageAsync(stderr, "every tier is named-only; name the ones to run with --tier");
         var status = tellTerminal?.Invoke("starting");
+        var known = Models.KnownUndriven.None;
+        try
+        {
+            if (tiers.Any(t => !t.Models.IsEmpty)) known = await Models.KnownUndriven.ReadAsync(workingDirectory, plan.KnownUndriven, flags.Base, ct);
+        }
+        catch (CheckUnreadableException e)
+        {
+            var unknown = new CheckResult.Unreadable($"whether {Models.KnownUndriven.Node} only got shorter cannot be told: {e.Message}");
+            status?.Ended(unknown, stopped: false);
+            await stdout.WriteLineAsync(CheckCli.Render(Noun, unknown));
+            return CheckExitCodes.For(unknown);
+        }
         // Before the builds: a host without a service the tiers need cannot run them, however long the builds take.
         foreach (var service in ServiceSetup.Needed(plan, tiers))
         {
@@ -262,6 +276,7 @@ public static class TestCommand
                 Tman = Batching.TmanCli.Find(environment, workingDirectory),
                 Environment = environment,
                 Checks = checks,
+                Duty = new Models.ModelDuty(declared, known, workingDirectory),
             }, ct);
         status?.Ended(result, stopped: false);     // the runner told it already, unless it never began
         await stdout.WriteLineAsync(CheckCli.Render(Noun, result));

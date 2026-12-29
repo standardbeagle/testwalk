@@ -60,11 +60,13 @@ internal static class Templates
         |---|---|---|
         | `statewalk check models/{{name}}.kdl` | on save, pre-commit (`testwalk fast`) | the model is sound: invariants hold, no deadlock, every move reachable |
         | `statewalk tlc models/{{name}}.kdl` | pre-commit, CI | TLC agrees, independently |
-        | `statewalk run ... --driver` | CI, against the running product (`testwalk --tier models-run`) | the product does what the model says, every transition, pair and refusal |
+        | `statewalk run ... --driver` | CI, against the running product (`testwalk`) | the product does what the model says, every transition, pair and refusal |
 
         The driver in `driver/` binds each action to the product's **public** surface (its routes, commands or
         controls), never to its internals: a binding that reads the table the action just wrote passes everything.
-        An action not bound yet answers `unsupported`, which statewalk reports as not checked, never as passed.
+        An action not bound yet answers `unsupported`, which statewalk reports as not checked, never as passed. Until the
+        driver reaches the product the tier fails: a model that is only checked tests nothing of the application.
+        A model that thinks a design through, with nothing to drive, says so: `model "idea" kind="concept"`.
 
         Hand-written TLA+ for a concurrent protocol goes in `tla/` and runs as `tlc "models/tla/Protocol.tla"` in
         the models tier.
@@ -72,16 +74,14 @@ internal static class Templates
         """;
 
     public static string Tiers(string name, string driver, bool docker) => $$"""
-        // The models: checked on every run, and by `testwalk fast` on each commit that reaches them.
+        // The model checked, and your product driven through its scenarios, on every run; `testwalk fast` checks it on each commit that reaches it.
+        // The tier fails until the driver reaches your product: a model that drives nothing tests nothing of it.
+        // When the product takes long to start, move the gen and run lines to a tier of their own with `named-only`, and run that tier in CI.
         tier "models" {
           statewalk "check" "models/{{name}}.kdl"
           {{(docker ? "" : "// TLC, a second opinion on the same states; it needs docker: ")}}statewalk "tlc" "models/{{name}}.kdl"
-        }
-
-        // The product driven through the models' scenarios; it needs the product running (or the driver starts it).
-        tier "models-run" {
-          named-only
-          statewalk "run" "models/{{name}}.kdl" "models/features" "--driver" "{{driver}}"
+          statewalk "gen" "models/{{name}}.kdl" "--out" "{batch.dir}/features"
+          statewalk "run" "models/{{name}}.kdl" "{batch.dir}/features" "--driver" "{{driver}}"
         }
 
         """;

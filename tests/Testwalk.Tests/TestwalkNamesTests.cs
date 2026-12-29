@@ -34,7 +34,7 @@ public sealed class TestwalkNamesRunTests
     public async Task A_caller_s_reports_directory_is_read_under_either_name(string variable)
     {
         using var sample = new SampleGround("models");
-        sample.Write("testwalk.kdl", "tier \"models\" {\n  statewalk \"check\" \"lamp.kdl\"\n}\n");
+        sample.Write("testwalk.kdl", "tier \"models\" {\n  statewalk \"check\" \"lamp.kdl\"\n}\n" + SampleGround.DrivenElsewhere("lamp.kdl"));
         var caller = Path.Combine(sample.Home, "caller");
 
         var run = await sample.RunAsync([], new() { [variable] = caller });

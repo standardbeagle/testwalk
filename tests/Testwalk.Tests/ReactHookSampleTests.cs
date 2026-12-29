@@ -82,7 +82,7 @@ public sealed class ReactHookSampleTests
     public async Task The_committed_diagram_is_the_one_the_model_draws(string name, string model, string drawn, string committed)
     {
         using var sample = new SampleGround(name);
-        sample.Write("testwalk.kdl", $"tier \"models\" {{\n  statewalk \"check\" \"{model}\" \"--out\" \"drawn\"\n}}\n");
+        sample.Write("testwalk.kdl", $"tier \"models\" {{\n  statewalk \"check\" \"{model}\" \"--out\" \"drawn\"\n}}\n" + SampleGround.DrivenElsewhere(model));
 
         var run = await sample.RunAsync([]);
 

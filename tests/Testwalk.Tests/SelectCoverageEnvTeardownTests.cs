@@ -93,7 +93,7 @@ public sealed class SelectCoverageEnvTeardownTests
     public async Task A_run_with_no_database_passes_where_the_database_driver_cannot_load()
     {
         using var sample = new SampleGround("models");
-        sample.Write("testwalk.kdl", "tier \"models\" {\n  statewalk \"check\" \"lamp.kdl\"\n}\n");
+        sample.Write("testwalk.kdl", "tier \"models\" {\n  statewalk \"check\" \"lamp.kdl\"\n}\n" + SampleGround.DrivenElsewhere("lamp.kdl"));
         var tool = Path.Combine(sample.Home, "tool");
         var built = Path.GetDirectoryName(WorktrackProcess.Stem)!;
         foreach (var file in Directory.EnumerateFiles(built, "*", SearchOption.AllDirectories))

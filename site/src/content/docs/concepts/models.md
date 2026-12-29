@@ -55,6 +55,19 @@ a C++ code indexer; [agnt](https://github.com/standardbeagle/agnt/pull/13), a Go
 the tutorial's sample reproduces. [Found in our own tools](/testwalk/start/our-own-tools/) says what each found, and how, with
 links to the fixes.
 
+## What a model proves
+
+A model that is only checked says nothing about your app. Each run counts three kinds apart, in its output and in the result's `models`:
+
+- **driven**: a driver ran the model's scenarios on your app. What passed holds for the app, as far as the driver reaches its real code.
+- **undriven**: the model describes your app and nothing drove it. It is sound, and says nothing about the app.
+- **concept**: the model thinks a design through (`model "lease-idea" kind="concept"`). It never says anything about the app.
+
+An app model that nothing drives **fails the tier**, from its first commit. A concept model never fails for having no driver. Models that had none
+when the rule came go on a list in `testwalk.kdl`, one `known-undriven "models/order.kdl"` each. They pass with a mark, and the list may only get
+shorter: a model added to it fails. The rules are in
+[docs/config.md](https://github.com/standardbeagle/testwalk/blob/main/docs/config.md#what-a-model-proves).
+
 ## Node kinds
 
 | node | does |
@@ -69,15 +82,14 @@ links to the fixes.
 ## Start a model
 
 `testwalk init models` writes a starter lifecycle model, a statewalk driver skeleton for your stack (.NET, Node,
-Go, Rust, or Python driving a C++ binary) and two tiers: `models` (check and tlc) and a named-only `models-run`
-that drives the app:
+Go, Rust, or Python driving a C++ binary) and a `models` tier that checks the model and drives the app:
 
 ```sh
 testwalk init models --name order      # the stack is found from the repository's files, or name it: init models go
 ```
 
-The skeleton answers `unsupported` until you write each binding against your app's public surface, so nothing
-reports passed before it is checked.
+The skeleton answers `unsupported` until you write each binding against your app's public surface, so the tier fails until
+the driver reaches your app.
 
 ## Every commit: testwalk fast
 

@@ -116,6 +116,9 @@ public sealed record TestPlan(
     /// <summary>The modules the file declares (<c>module</c> nodes), which the modules check and module selection read.</summary>
     public ModuleMap Modules { get; init; } = ModuleMap.Empty;
 
+    /// <summary>The application models listed as having had no driver before the rule (<c>known-undriven</c>), as the file spells them.</summary>
+    public ImmutableArray<string> KnownUndriven { get; init; } = [];
+
     /// <summary>Whether the first failure ends a driver tier's run (<c>fail-fast</c>; also <c>--fail-fast</c>).</summary>
     public bool FailFast { get; init; }
 

@@ -199,8 +199,11 @@ scenarios: one per transition and one per pair of transitions, each reached by t
 and refusal scenarios that try actions the model forbids (`--refusals`). testwalk starts the app, runs them with the rest of your tiers, and reports each
 failure as it comes.
 
+A model that nothing drives tests nothing of your app, so the tier fails for one, and a run counts driven, undriven and concept
+models apart ([what a model proves](docs/config.md#what-a-model-proves)).
+
 To start on your own project, `testwalk init models` writes a starter model, an adapter skeleton for your stack
-(.NET, Node, Go, Rust, or Python for C++) and the tiers.
+(.NET, Node, Go, Rust, or Python for C++) and the tier that runs them.
 
 ## It runs the rest of your suite too
 

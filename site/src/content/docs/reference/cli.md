@@ -12,7 +12,7 @@ testwalk kills <folder> [--json]                    which test catches which fau
 testwalk driver <name>                              serve a built-in driver on stdin/stdout
 testwalk reap                                       tear down what dead runs left
 testwalk init dotnet|ts                             write a platform adapter into the repository
-testwalk init models [<stack>] [--name <entity>]    scaffold a lifecycle model, a driver and the models tiers
+testwalk init models [<stack>] [--name <entity>]    scaffold a lifecycle model, a driver and the models tier
 testwalk init models go --seams                     write Go pause points for models that stop the code between two steps
 testwalk fast [--staged] [--all]                    only the model checks and fast tiers a change reaches
 testwalk hook install|uninstall                     a git pre-commit hook running `testwalk fast --staged`
@@ -32,7 +32,7 @@ testwalk --version
 | `--batch-target <duration>` | the duration each driver batch aims at, for every tier (default each tier's `batch-target`, else `20s`) |
 | `--no-history` | neither read nor write the history |
 | `--resume` | go on from a run of the same inputs that was cut short: only the tests it had not proved run ([details](/testwalk/reference/scheduling/#going-on-from-a-run-that-was-cut-short)) |
-| `--base <ref>` | the change is what differs from `<ref>` (default: the merge base with `origin/HEAD`) |
+| `--base <ref>` | the change is what differs from `<ref>` (default: the merge base with `origin/HEAD`); `known-undriven` is compared with it too |
 | `--events none` | leave stdout to the result line alone |
 | `--notify beagleterm[=<process>]` | post each failure to BeagleTerm |
 | `--notify-command '<shell>'` | run a command per failure, with the event JSON on stdin |
@@ -43,7 +43,7 @@ Options come before `--select`, which takes the rest of the line.
 
 - **stderr**: progress, one line per tier, and a `FAIL` line per failure as it happens.
 - **stdout**: a `testwalk.event/1` JSON line per failure or flake as it happens, then the result, which is always
-  the last line.
+  the last line. It counts the tests (`tests`) and, apart from them, the driven, undriven and concept models (`models`).
 - **exit code**: the verdict. See [Tiers and verdicts](/testwalk/concepts/tiers/).
 - **BeagleTerm**: on a host that has it, each tier is also a check in its Checks panel. `TESTWALK_CHECKS=off` turns
   that off. See [Live notification](/testwalk/concepts/notification/#beagleterms-checks-panel).
@@ -56,7 +56,7 @@ Options come before `--select`, which takes the rest of the line.
 - `testwalk reap` removes what dead runs left: databases, roles, realms, containers, processes.
 - `testwalk init dotnet` and `testwalk init ts` write a small adapter that reads the run's environment.
 - `testwalk init models [dotnet|ts|go|cpp|rust|python|kw] [--name <entity>]` writes a starter lifecycle model
-  (`models/item.kdl` by default), a statewalk driver skeleton, and the models tiers. A kw app gets kw tiers
+  (`models/item.kdl` by default), a statewalk driver skeleton, and a models tier that fails until the driver reaches your app. A kw app gets kw tiers
   instead.
   Existing model and driver files are kept; the tiers are added to your test file, or printed for you to merge if it
   already has a `models` tier. For Go, `--seams` writes pause points into

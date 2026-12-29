@@ -74,7 +74,36 @@ public static class ChangeContext
         return Path.GetFullPath(repo);
     }
 
-    private static async Task<string> DefaultBaseAsync(string repo, CancellationToken ct)
+    /// <summary>
+    /// The commit a change is judged against: the merge base with <paramref name="baseRef"/>, else with the remote's default branch,
+    /// else HEAD in a repository with no remote (only uncommitted work is then a change). Null before the first commit. Throws
+    /// <see cref="CheckUnreadableException"/> where git cannot tell, a shallow clone without the default branch among them.
+    /// </summary>
+    public static async Task<string?> BaseCommitAsync(string repo, string? baseRef, CancellationToken ct)
+    {
+        await GitRunner.RunAsync(repo, ["rev-parse", "--show-toplevel"], ct);
+        if (baseRef is not null)
+        {
+            try
+            {
+                return (await GitRunner.RunAsync(repo, ["merge-base", "HEAD", baseRef], ct)).Trim();
+            }
+            catch (CheckUnreadableException)
+            {
+                return (await GitRunner.RunAsync(repo, ["rev-parse", "--verify", $"{baseRef}^{{commit}}"], ct)).Trim();
+            }
+        }
+        if (await RemoteBaseAsync(repo, ct) is { } remote) return remote;
+        if ((await GitRunner.RunAsync(repo, ["rev-parse", "--is-shallow-repository"], ct)).Trim() == "true")
+            throw new CheckUnreadableException("this clone is shallow and has no merge base with the remote's default branch; "
+                + "fetch the whole history (actions/checkout: `fetch-depth: 0`) or name the commit with --base");
+        var head = (await GitRunner.RunAsync(repo, ["rev-parse", "--verify", "--quiet", "HEAD"], [0, 1], ct)).Trim();
+        return head.Length == 0 ? null : head;
+    }
+
+    private static async Task<string> DefaultBaseAsync(string repo, CancellationToken ct) => await RemoteBaseAsync(repo, ct) ?? "HEAD";
+
+    private static async Task<string?> RemoteBaseAsync(string repo, CancellationToken ct)
     {
         foreach (var candidate in new[] { "origin/HEAD", "origin/main", "origin/master" })
         {
@@ -86,6 +115,6 @@ public static class ChangeContext
             {
             }
         }
-        return "HEAD";
+        return null;
     }
 }
