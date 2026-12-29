@@ -57,7 +57,7 @@ public sealed class BatchPlace
         variables["TMPDIR"] = Temp;
         variables["TMP"] = Temp;
         variables["TEMP"] = Temp;
-        // NuGet locks its package folder under TMPDIR unless NUGET_SCRATCH is set; batches keep one lock on the host.
+        // NuGet keeps the locks of its package folder in the temporary directory; batches that restore at once must share them.
         if ((!variables.TryGetValue("NUGET_SCRATCH", out var scratch) || string.IsNullOrEmpty(scratch))
             && string.IsNullOrEmpty(Environment.GetEnvironmentVariable("NUGET_SCRATCH"))
             && NuGetScratch() is { } shared)
@@ -131,6 +131,8 @@ public sealed class BatchPlace
         return clean.ToString().Trim('-');
     }
 
+    // NuGet's own default, so that a plain `dotnet restore` shares the locks too. On Linux, where /tmp is everybody's, NuGet makes that
+    // folder its user's alone, but not one that NUGET_SCRATCH names. Null when it is another user's.
     private static string? NuGetScratch()
     {
         var path = Path.Combine(Path.GetTempPath(), OperatingSystem.IsLinux() ? "NuGetScratch" + Environment.UserName : "NuGetScratch");
