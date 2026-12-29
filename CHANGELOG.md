@@ -29,6 +29,8 @@
   can't serialize) as one test under its method's name. It used to fail a passing one with "dotnet test exited 0 without reporting this test".
 - **Runs that start at the same time all clean up old Postgres templates.** A run stopped at a template another run had just dropped, and
   passed over one still being dropped, so old templates could outlive it. Runs now take turns, and what can't be dropped no longer keeps the rest.
+- **A run keeps the Postgres template it has just built.** When three other templates of the project were started during its migrations, a
+  run dropped its own and failed. An old template that can't be dropped after a build no longer fails the run either: the setup line says it.
 - **Batches that restore NuGet packages at the same time no longer break each other.** Each batch has its own `TMPDIR`, and NuGet kept the
   locks of the shared package folder there, so a first run could fail with "Could not find file". Batches and the listing now share
   NuGet's default scratch folder through `NUGET_SCRATCH`, unless you or the tier set it.
