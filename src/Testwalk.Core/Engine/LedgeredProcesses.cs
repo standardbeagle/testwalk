@@ -87,14 +87,12 @@ public sealed class LedgeredProcesses(RunLedger ledger, string setsid, string wo
         {
             await stopped.DisposeAsync();
             var since = Stopwatch.StartNew();
-            while (since.Elapsed < EndWait && ((recorded is not null && Lives(recorded.Pid, recorded.StartTime)) || below.Any(p => Lives(p.Pid, p.StartTime))))
+            while (since.Elapsed < EndWait && ((recorded is not null && ProcFs.Lives(recorded.Pid, recorded.StartTime)) || below.Any(p => ProcFs.Lives(p.Pid, p.StartTime))))
                 await Task.Delay(10, CancellationToken.None);
             throw;
         }
         scan.Text($"the output of {label}", output.Stdout + "\n" + output.Stderr);
         return output;
-
-        static bool Lives(int pid, long startTime) => ProcFs.Stat(pid) is { HasEnded: false } now && now.StartTime == startTime;
     }
 
     /// <summary>

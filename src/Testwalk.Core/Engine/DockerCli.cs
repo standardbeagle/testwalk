@@ -15,6 +15,9 @@ public sealed class DockerException(string message) : Exception(message);
 /// </summary>
 public sealed class DockerCli(string docker)
 {
+    /// <summary>The docker this runs.</summary>
+    public string Program => docker;
+
     /// <summary>The docker CLI on <paramref name="path"/>, or null when this host has none.</summary>
     public static DockerCli? Find(string? path) =>
         ProgramPath.Resolve("docker", Directory.GetCurrentDirectory(), path) is { } docker ? new DockerCli(docker) : null;
