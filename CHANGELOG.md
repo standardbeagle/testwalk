@@ -27,6 +27,9 @@
   unhandled exception. It is now passed over, as a shell does, and the next `PATH` folder is searched.
 - **The dotnet driver reports a theory whose cases are known only when it runs** (`DisableDiscoveryEnumeration = true`, or data xUnit
   can't serialize) as one test under its method's name. It used to fail a passing one with "dotnet test exited 0 without reporting this test".
+- **The dotnet driver runs generic theories** (`Holds<T>(T value)`). Each used to fail with "without reporting this test", because the
+  type arguments in a case's name were taken for part of the method's. In a solution, a test whose argument or message holds a line like
+  `Exit code: 1` no longer makes passing theories fail.
 - **Runs that start at the same time all clean up old Postgres templates.** A run stopped at a template another run had just dropped, and
   passed over one still being dropped, so old templates could outlive it. Runs now take turns, and what can't be dropped no longer keeps the rest.
 - **A run keeps the Postgres template it has just built.** When three other templates of the project were started during its migrations, a
