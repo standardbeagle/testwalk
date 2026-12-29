@@ -356,12 +356,12 @@ public sealed class RunPostgresLifecycleTests(ITestOutputHelper output)
             var run = await HostServicesFixture.Run(ground);
 
             Assert.True(run.Exit == 0, run.ToString());
-            Assert.False(await Exists(admin, stale), $"{stale} is the host's least recently used template and survived a run");
-            Assert.True(await Exists(admin, locked), $"{locked}'s lock was held and a run dropped it");
+            Assert.False(await Exists(admin, stale), $"{stale} is the host's least recently used template and survived a run:\n{run}");
+            Assert.True(await Exists(admin, locked), $"{locked}'s lock was held and a run dropped it:\n{run}");
             var dropped = new List<string>();
             foreach (var name in recent)
                 if (!await Exists(admin, name)) dropped.Add(name);
-            Assert.True(dropped.Count == 0, $"a run dropped {string.Join(", ", dropped)}, among the host's {RunPostgres.TemplatesKeptOnHost} most recently used");
+            Assert.True(dropped.Count == 0, $"a run dropped {string.Join(", ", dropped)}, among the host's {RunPostgres.TemplatesKeptOnHost} most recently used:\n{run}");
         }
         finally
         {
@@ -386,11 +386,74 @@ public sealed class RunPostgresLifecycleTests(ITestOutputHelper output)
             var run = await HostServicesFixture.Run(ground);
 
             Assert.True(run.Exit == 0, run.ToString());
-            Assert.False(await Exists(admin, half), $"{half} is not a template and survived a run");
+            Assert.False(await Exists(admin, half), $"{half} is not a template and survived a run:\n{run}");
         }
         finally
         {
             await DropArranged(admin, half);
+        }
+    }
+
+    // The first run is held in the middle of its drop by a comment not yet committed, whose lock on the database DROP waits for.
+    [Fact]
+    public async Task A_run_beside_one_that_is_dropping_a_template_ends_with_it_gone()
+    {
+        var mark = PostgresGround.NewMark();
+        using var first = await PostgresGround.Create($"{Project}.beside", mark);
+        using var second = await PostgresGround.Create($"{Project}.beside", mark);
+        var admin = PostgresAdmin.Admin(await SharedTestServices.Postgres());
+        var stale = ForeignTemplate();
+        try
+        {
+            await PostgresGround.Execute(admin, $"CREATE DATABASE {stale} STRATEGY FILE_COPY");
+            await using var holder = await admin.OpenConnectionAsync();
+            await using var held = await HoldDatabase(holder, stale);
+            var dropping = HostServicesFixture.Run(first);
+            await Until(admin, DropWaits(stale), dropping);
+
+            var beside = HostServicesFixture.Run(second);
+            await Until(admin, "select exists(select from pg_locks where locktype = 'advisory' and not granted)", beside);
+            var goneAtItsEnd = beside.ContinueWith(_ => Exists(admin, stale), TaskScheduler.Default).Unwrap();
+            if (beside.IsCompleted) await goneAtItsEnd;
+            await held.CommitAsync();
+            var (a, b) = (await dropping, await beside);
+
+            Assert.True(a.Exit == 0, a.ToString());
+            Assert.True(b.Exit == 0, b.ToString());
+            Assert.False(await goneAtItsEnd, $"{stale} was being dropped by one run and survived the run beside it:\n{b}");
+        }
+        finally
+        {
+            await DropArranged(admin, stale);
+        }
+    }
+
+    // Three to drop, in the order the prune takes them: held at the first, the run finds the second gone and still drops the third.
+    [Fact]
+    public async Task A_template_that_is_gone_when_its_turn_comes_does_not_stop_the_prune()
+    {
+        using var ground = await PostgresGround.Create($"{Project}.gone", PostgresGround.NewMark());
+        var admin = PostgresAdmin.Admin(await SharedTestServices.Postgres());
+        string[] doomed = [.. Enumerable.Range(0, 3).Select(_ => ForeignTemplate()).Order(StringComparer.Ordinal)];
+        try
+        {
+            foreach (var name in doomed) await PostgresGround.Execute(admin, $"CREATE DATABASE {name} STRATEGY FILE_COPY");
+            await using var holder = await admin.OpenConnectionAsync();
+            await using var held = await HoldDatabase(holder, doomed[0]);
+            var running = HostServicesFixture.Run(ground);
+            await Until(admin, DropWaits(doomed[0]), running);
+            await PostgresGround.Execute(admin, $"DROP DATABASE {doomed[1]}");
+            await held.CommitAsync();
+
+            var run = await running;
+
+            Assert.True(run.Exit == 0, run.ToString());
+            Assert.False(await Exists(admin, doomed[2]), $"{doomed[2]} is not a template and survived a run:\n{run}");
+            Assert.DoesNotContain("template prune", run.Stderr);
+        }
+        finally
+        {
+            foreach (var name in doomed) await DropArranged(admin, name);
         }
     }
 
@@ -435,6 +498,24 @@ public sealed class RunPostgresLifecycleTests(ITestOutputHelper output)
 
     private static async Task<bool> Exists(NpgsqlDataSource admin, string name) =>
         await PostgresGround.Scalar(admin, $"select count(*) from pg_database where datname = '{name}'") is 1L;
+
+    /// <summary>A transaction holding a lock on the database <paramref name="name"/>, which a drop of it waits for.</summary>
+    private static async Task<NpgsqlTransaction> HoldDatabase(NpgsqlConnection holder, string name)
+    {
+        var held = await holder.BeginTransactionAsync();
+        await using var comment = new NpgsqlCommand($"COMMENT ON DATABASE {name} IS 'held'", holder, held);
+        await comment.ExecuteNonQueryAsync();
+        return held;
+    }
+
+    private static string DropWaits(string name) =>
+        $"select exists(select from pg_stat_activity where wait_event_type = 'Lock' and query like 'DROP DATABASE%{name}%')";
+
+    /// <summary>Returns once <paramref name="condition"/> holds on the service or <paramref name="run"/> has ended.</summary>
+    private static async Task Until(NpgsqlDataSource admin, string condition, Task run)
+    {
+        while (!run.IsCompleted && await PostgresGround.Scalar(admin, condition) is not true) await Task.Delay(10);
+    }
 
     private static async Task DropArranged(NpgsqlDataSource admin, string name)
     {
