@@ -44,7 +44,7 @@ public static partial class ModelsInit
             $"no project file found here to tell the language by; name the driver's: init models {string.Join("|", Stacks)} "
             + "(python suits a product in any language: the driver uses it from outside, by its routes or commands)");
 
-        if (seams && stack != "go")
+        if (seams && !Templates.Embeds(stack, "seams"))
             throw new AdapterInitRefusedException($"--seams writes Go pause points, and the stack here is {stack}" + (stack == "dotnet" ? "; for .NET they are the package Statewalk.Seams" : ""));
 
         void Write(string relative, string content)
@@ -75,7 +75,7 @@ public static partial class ModelsInit
             var (files, driver) = Templates.Driver(stack, name, machine);
             foreach (var (path, content) in files) Write(path, content);
             if (seams)
-                foreach (var (path, content) in Templates.GoSeams()) Write(path, content);
+                foreach (var (path, content) in Templates.Embedded(stack, "seams")) Write(path, content);
             tiers = Templates.Tiers(name, driver, docker);
             if (!docker) written.Add("docker is not on this host's PATH, so the `statewalk \"tlc\"` line is a comment for now; `statewalk check` explores the same states without it");
         }

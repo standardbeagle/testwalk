@@ -113,15 +113,25 @@ internal static class Templates
         _ => ([("models/driver/driver.py", Python(name, machine))], "python3 models/driver/driver.py"),
     };
 
-    /// <summary>The Go pause points: this assembly's Models/GoSeams files, for the repository's internal/seams.</summary>
-    public static IEnumerable<(string Path, string Content)> GoSeams()
+    /// <summary>The files this assembly holds for a stack, by what they are: their folder under Models, and the one they are written into.</summary>
+    private static readonly ImmutableDictionary<(string Stack, string What), (string Folder, string Into)> EmbeddedFiles =
+        new Dictionary<(string, string), (string, string)>
+        {
+            [("go", "seams")] = ("GoSeams", "internal/seams"),
+        }.ToImmutableDictionary();
+
+    public static bool Embeds(string stack, string what) => EmbeddedFiles.ContainsKey((stack, what));
+
+    /// <summary>The embedded files of a stack, as they are written into the repository; none when it has no such set.</summary>
+    public static IEnumerable<(string Path, string Content)> Embedded(string stack, string what)
     {
-        const string prefix = "Testwalk.Models.GoSeams/";
+        if (!EmbeddedFiles.TryGetValue((stack, what), out var set)) yield break;
+        var prefix = $"Testwalk.Models.{set.Folder}/";
         var assembly = typeof(Templates).Assembly;
         foreach (var name in assembly.GetManifestResourceNames().Where(n => n.StartsWith(prefix, StringComparison.Ordinal)).Order(StringComparer.Ordinal))
         {
             using var reader = new StreamReader(assembly.GetManifestResourceStream(name)!);
-            yield return ($"internal/seams/{name[prefix.Length..]}", reader.ReadToEnd());
+            yield return ($"{set.Into}/{name[prefix.Length..]}", reader.ReadToEnd());
         }
     }
 
