@@ -339,10 +339,15 @@ public sealed class RunnerGround : IDisposable
 /// <summary>A tier holding mid-run: its env contract, and the release that lets it end.</summary>
 public sealed record HeldTier(string ReleaseFifo, Dictionary<string, string> Env, Task<RunnerOutput> Run)
 {
-    /// <summary>Lets the tier end and waits for its run, so a failed assertion never leaves a run writing into a ground being deleted.</summary>
+    /// <summary>
+    /// Lets the tier end and waits for its run, so a failed assertion never leaves a run writing into a ground being deleted.
+    /// The FIFO is opened to read as well: to write alone waits for a reader, and a run that was stopped has none left.
+    /// </summary>
     public async Task<RunnerOutput> Release()
     {
-        await File.WriteAllTextAsync(ReleaseFifo, "go\n");
+        await using var release = new FileStream(ReleaseFifo, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite);
+        await release.WriteAsync("go\n"u8.ToArray());
+        await release.FlushAsync();
         return await Run;
     }
 }

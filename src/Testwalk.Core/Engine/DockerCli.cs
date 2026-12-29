@@ -54,7 +54,8 @@ public sealed class DockerCli(string docker)
     /// readiness test and its bound: a container that cannot get healthy turns <c>unhealthy</c>
     /// once its start period and retries run out, and one that exits says <c>die</c>; either throws
     /// quoting the container's log. The events are read from the start of the container's current
-    /// life, so a change before this call is still seen; nothing here waits on a clock.
+    /// life, so a change before this call is still seen; nothing here waits on a clock. A wait that
+    /// is cancelled says what the container was doing.
     /// </summary>
     public async Task WaitHealthyAsync(string container, CancellationToken ct)
     {
@@ -90,9 +91,28 @@ public sealed class DockerCli(string docker)
             }
             throw new DockerException($"docker events for {container} ended before it was healthy: {(await stderr).Trim()}");
         }
+        catch (OperationCanceledException e) when (ct.IsCancellationRequested)
+        {
+            throw new OperationCanceledException($"{container} was not healthy when the wait for it was stopped; {await LastSeenAsync(container)}", e, ct);
+        }
         finally
         {
             if (!events.HasExited) events.Kill();
+        }
+    }
+
+    /// <summary>What <paramref name="container"/> is doing, for a wait already cancelled: asked with a bound of its own, since docker may be what hangs.</summary>
+    private async Task<string> LastSeenAsync(string container)
+    {
+        using var bound = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        try
+        {
+            var state = await InspectAsync(container, bound.Token);
+            return state is { } seen ? (await NotHealthy(container, $"it is {seen.State}, {seen.Health}", bound.Token)).Message : "it no longer exists";
+        }
+        catch (Exception e) when (e is DockerException or OperationCanceledException)
+        {
+            return $"docker does not say why ({e.Message})";
         }
     }
 
@@ -121,6 +141,10 @@ public sealed class DockerCli(string docker)
         catch (CheckUnreadableException e)
         {
             throw new DockerException(e.Message);
+        }
+        catch (OperationCanceledException e) when (ct.IsCancellationRequested)
+        {
+            throw new OperationCanceledException($"docker {string.Join(' ', args.Take(2))} had not ended when it was stopped", e, ct);
         }
     }
 }

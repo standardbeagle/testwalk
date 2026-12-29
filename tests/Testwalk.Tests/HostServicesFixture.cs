@@ -141,8 +141,15 @@ public abstract partial class HostServicesFixture : IAsyncLifetime
         // 300 s), so the fixture waits long enough for a loaded host, and a hung one still ends.
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(600));
         var (stdout, stderr) = (new StringWriter(), new StringWriter());
-        var exit = await TestCommand.RunAsync(["services", .. args], Environment, UpDirectory, TimeProvider.System, new CpuPressure(), stdout, stderr, deadline.Token);
-        return new RunnerOutput(exit, stdout.ToString(), stderr.ToString());
+        try
+        {
+            var exit = await TestCommand.RunAsync(["services", .. args], Environment, UpDirectory, TimeProvider.System, new CpuPressure(), stdout, stderr, deadline.Token);
+            return new RunnerOutput(exit, stdout.ToString(), stderr.ToString());
+        }
+        catch (OperationCanceledException e) when (deadline.IsCancellationRequested)
+        {
+            throw new TimeoutException($"`services {string.Join(' ', args)}` did not end within 600 s: {e.Message}\nstdout:\n{stdout}\nstderr:\n{stderr}", e);
+        }
     }
 
     public async Task InitializeAsync()
@@ -159,11 +166,12 @@ public abstract partial class HostServicesFixture : IAsyncLifetime
     // killed before its fixture's end. One named for a live process is that process's.
     private static async Task RemoveDeadOwnersContainersAsync()
     {
-        var names = await Docker.RunAsync(["ps", "-a", "--filter", $"name={ContainerPrefix}", "--format", "{{.Names}}"], null, CancellationToken.None);
+        using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+        var names = await Docker.RunAsync(["ps", "-a", "--filter", $"name={ContainerPrefix}", "--format", "{{.Names}}"], null, deadline.Token);
         foreach (var name in names.Split('\n', StringSplitOptions.RemoveEmptyEntries))
         {
             if (OwnedName().Match(name) is { Success: true } m && !RunnerGround.OwnerAlive($"{m.Groups[1].Value}.{m.Groups[2].Value}"))
-                await Docker.RunAsync(["rm", "-f", "-v", name], null, CancellationToken.None);
+                await Docker.RunAsync(["rm", "-f", "-v", name], null, deadline.Token);
         }
     }
 
@@ -179,10 +187,11 @@ public abstract partial class HostServicesFixture : IAsyncLifetime
 
     public async Task DisposeAsync()
     {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(2));
         try
         {
             foreach (var service in HostServicesFile.Read(File))
-                await Docker.RunAsync(["rm", "-f", "-v", service.Container], null, CancellationToken.None);
+                await Docker.RunAsync(["rm", "-f", "-v", service.Container], null, deadline.Token);
         }
         finally
         {
