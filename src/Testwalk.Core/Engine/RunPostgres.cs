@@ -51,7 +51,7 @@ public sealed class RunPostgres(HostService service, PostgresPlan plan, string r
     /// <summary>The comment a cloned template carries: <c>wtt-last-used=&lt;unix seconds&gt;</c>.</summary>
     public const string UseStampPrefix = "wtt-last-used=";
 
-    /// <summary>The advisory lock a run holds while it drops templates: <c>wtt_drop</c> in ASCII.</summary>
+    /// <summary>The advisory lock a run holds while it prunes the host's templates: <c>wtt_drop</c> in ASCII.</summary>
     private const long DropLock = 0x7774745f64726f70;
 
     public string Database => PostgresAdmin.Identifier($"wtt_{run}");
@@ -259,12 +259,11 @@ public sealed class RunPostgres(HostService service, PostgresPlan plan, string r
     /// <summary>
     /// Drops all but the newest <see cref="TemplatesKept"/> of the project's templates, each only
     /// when its own lock is free (no run is cloning or building it at this moment; one that is keeps
-    /// it until a later build). One run drops at a time, as in <see cref="PruneTemplatesAsync"/>.
+    /// it until a later build).
     /// </summary>
     private static async Task DropOldTemplatesAsync(NpgsqlConnection session, string project, CancellationToken ct)
     {
         var old = new List<string>();
-        await LockAsync(session, "pg_advisory_lock", DropLock, ct);
         await using (var list = new NpgsqlCommand("select datname from pg_database where datname like $1 order by oid desc offset $2", session))
         {
             list.Parameters.AddWithValue($"wtt\\_tpl\\_{project}\\_%");
@@ -273,7 +272,6 @@ public sealed class RunPostgres(HostService service, PostgresPlan plan, string r
             while (await rows.ReadAsync(ct)) old.Add(rows.GetString(0));
         }
         foreach (var name in old) await TryDropTemplateAsync(session, name, ct);
-        await LockAsync(session, "pg_advisory_unlock", DropLock, ct);
     }
 
     /// <summary>
@@ -293,7 +291,8 @@ public sealed class RunPostgres(HostService service, PostgresPlan plan, string r
         var kept = new List<string>();
         try
         {
-            await LockAsync(session, "pg_advisory_lock", DropLock, ct);
+            // Bounded below the command timeout, which would end the run: a wait this long is said like any failure here, and the run goes on.
+            await PostgresAdmin.ExecuteAsync(session, $"select set_config('lock_timeout', '20s', true); select pg_advisory_lock({DropLock.ToString(CultureInfo.InvariantCulture)})", ct);
             try
             {
                 await using (var list = new NpgsqlCommand("""

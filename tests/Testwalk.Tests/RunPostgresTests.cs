@@ -442,7 +442,7 @@ public sealed class RunPostgresLifecycleTests(ITestOutputHelper output)
             await using var held = await HoldDatabase(holder, doomed[0]);
             var running = HostServicesFixture.Run(ground);
             await Until(admin, DropWaits(doomed[0]), running);
-            await PostgresGround.Execute(admin, $"DROP DATABASE {doomed[1]}");
+            await PostgresGround.Execute(admin, $"DROP DATABASE IF EXISTS {doomed[1]}");
             await held.CommitAsync();
 
             var run = await running;
