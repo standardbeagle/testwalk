@@ -99,12 +99,12 @@ public sealed class KeycloakServiceSmokeTests(KeycloakServiceFixture services) :
         }
         Assert.True(run.Exit == 0, run.ToString());
 
-        // After the run: a restart can take longer than the 60 s a run has. The import goes into master, the run's realm being gone.
+        // After the run: a restart can take longer than the 60 s a run has. The import is of master, the run's realm being gone.
         await Docker.RunAsync(["exec", "-u", "0", container, "rm", KeycloakTls.AuthorityPath], null, _deadline.Token);
         await Docker.RunAsync(["restart", container], null, _deadline.Token);
         await Docker.WaitHealthyAsync(container, _deadline.Token);
 
-        await Assert.ThrowsAsync<DockerException>(() => Import(container, "master", issuer, _deadline.Token));
+        await Assert.ThrowsAsync<DockerException>(() => Import(container, "master", issuer.Replace(realm, "master", StringComparison.Ordinal), _deadline.Token));
         Assert.Contains("PKIX path building failed", await Docker.RunAsync(["logs", container], null, _deadline.Token));
     }
 
