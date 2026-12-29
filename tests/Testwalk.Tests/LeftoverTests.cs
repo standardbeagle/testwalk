@@ -75,6 +75,23 @@ public sealed class LeftoverTests
         Assert.Empty(Directory.GetFiles(ground.Ledgers));
     }
 
+    // A member still forking as the tier exits: a child it forks while the group is killed holds the output pipe, and
+    // the run with it, unless the kill reaches that one too.
+    [UnixFact]
+    public async Task A_member_forking_as_the_tier_exits_ends_with_the_tier()
+    {
+        using var ground = RunnerGround.Create(RunnerGround.Tier("unit"));
+        ground.Cases("unit", "a passed 0.01");
+        ground.Write("then-unit.sh", "i=0; while [ $i -lt 1000 ]; do sleep 1000 & i=$((i+1)); done &\n");
+
+        var output = await ground.Run();
+
+        Assert.True(output.Exit == 0, output.ToString());
+        using var ps = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("ps", ["-axo", "pgid=,stat="]) { RedirectStandardOutput = true })!;
+        var groups = (await ps.StandardOutput.ReadToEndAsync()).Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => l.Split(' ', StringSplitOptions.RemoveEmptyEntries));
+        Assert.DoesNotContain(groups, g => g[0] == $"{ground.Pid("unit")}" && g[1][0] != 'Z');
+    }
+
     // git's objects are read-only, and Windows deletes no such file.
     [Fact]
     public async Task A_run_s_directory_goes_with_the_read_only_files_in_it()

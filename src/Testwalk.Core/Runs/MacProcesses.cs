@@ -42,6 +42,14 @@ public sealed class MacProcesses : UnixProcesses
     protected override bool GroupIsOurs(LedgerProcess process) =>
         _groupEnded.TryAdd(process, true) && All().Any(s => s.ProcessGroup == process.Pid && s.StartTime >= process.StartTime);
 
+    // macOS signals the members it listed, so a child that one forks meanwhile lives on: again, until none is left.
+    protected override void KillWhole(int group)
+    {
+        var since = Stopwatch.StartNew();
+        do base.KillWhole(group);
+        while (All().Any(s => s.ProcessGroup == group && !s.HasEnded) && since.Elapsed < StandstillWait);
+    }
+
     protected override ProcStat? Stat(int pid)
     {
         var read = Read([Kern, KernProc, KernProcPid, pid]);

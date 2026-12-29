@@ -33,6 +33,9 @@ public abstract class UnixProcesses : IRunProcesses
     /// <summary>Whether the group of <paramref name="process"/>, which this process started and which has ended, still holds what it left.</summary>
     protected abstract bool GroupIsOurs(LedgerProcess process);
 
+    /// <summary>SIGKILL to every member of <paramref name="group"/>, one forked meanwhile among them.</summary>
+    protected virtual void KillWhole(int group) => ProcFs.Signal(-group, ProcFs.SigKill);
+
     /// <summary>Whether the environment of <paramref name="pid"/> holds the whole entry <paramref name="entry"/>.</summary>
     protected abstract bool EnvironmentHolds(int pid, ReadOnlySpan<byte> entry);
 
@@ -86,12 +89,12 @@ public abstract class UnixProcesses : IRunProcesses
         if (Stat(process.Pid) is { } now)
         {
             if (now.StartTime != process.StartTime) return;
-            ProcFs.Signal(-process.Pid, ProcFs.SigKill);
+            KillWhole(process.Pid);
             ProcFs.Signal(process.Pid, ProcFs.SigKill);
             return;
         }
         if (ownRun && GroupIsOurs(process))
-            ProcFs.Signal(-process.Pid, ProcFs.SigKill);
+            KillWhole(process.Pid);
     }
 
     /// <summary>
@@ -121,7 +124,7 @@ public abstract class UnixProcesses : IRunProcesses
         return [.. below.Select(p => new LedgerProcess(p.Pid, p.StartTime))];
     }
 
-    private static readonly TimeSpan StandstillWait = TimeSpan.FromSeconds(2);
+    protected static readonly TimeSpan StandstillWait = TimeSpan.FromSeconds(2);
 
     // Stops the process and all below it; each one that took the signal is in `below` as soon as it did, parents first.
     private void StopTree(LedgerProcess process, List<ProcStat> below)
@@ -213,7 +216,7 @@ public abstract class UnixProcesses : IRunProcesses
         }
         foreach (var group in proven)
         {
-            ProcFs.Signal(-group, ProcFs.SigKill);
+            KillWhole(group);
             if (unmarked.Remove(group, out var rest))
                 members.AddRange(rest.Select(s => (s, ProcFs.Signal(s.Pid, ProcFs.SigKill), Named(s))));
         }
