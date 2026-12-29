@@ -88,6 +88,16 @@ Go, Rust, or Python driving a C++ binary) and a `models` tier that checks the mo
 testwalk init models --name order      # the stack is found from the repository's files, or name it: init models go
 ```
 
+For Python, Node and Go the driver comes with a kit, `statewalk_io.py`, `.mjs` or `.go` beside it. The kit reads
+statewalk's requests, calls your functions and turns an exception into a fault. It is a file in your repository, not a package.
+
+- **Replies:** each function takes the request and returns `done()`, `refused(code)` or `unsupported(why)`; `observe` returns
+  `ok(state)` (`State(name)` in Go).
+- **Waiting:** `wait_until("the job to end", read, holds, limit=10)` reads until `holds(value)`, and at the limit fails with
+  the last value it saw. It is `waitUntil` in Node and `WaitUntil` in Go.
+- **Time:** give your app a `Clock`'s `now`, `set` it in `reset`, and serve with `advance=clock.advance`. An action with
+  `clock by="PT31S"` in the model then moves the app 31 seconds on, with no sleep.
+
 The skeleton answers `unsupported` until you write each binding against your app's public surface, so the tier fails until
 the driver reaches your app.
 

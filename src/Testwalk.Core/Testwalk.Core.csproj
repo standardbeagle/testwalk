@@ -18,6 +18,10 @@
     <EmbeddedResource Include="Engine/Adapters/legacy-ts/*" LogicalName="Testwalk.Engine.Adapters/legacy-ts/%(Filename)%(Extension)" />
     <!-- The Go pause points `testwalk init models` writes into a repository when asked for them. -->
     <EmbeddedResource Include="Models/GoSeams/*" LogicalName="Testwalk.Models.GoSeams/%(Filename)%(Extension)" />
+    <!-- The driver kits `testwalk init models` writes beside a driver, one per language. -->
+    <EmbeddedResource Include="Models/DriverKits/go/*" LogicalName="Testwalk.Models.DriverKits/go/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Models/DriverKits/python/*.py" LogicalName="Testwalk.Models.DriverKits/python/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Models/DriverKits/ts/*" LogicalName="Testwalk.Models.DriverKits/ts/%(Filename)%(Extension)" />
     <!-- The live reporters the JavaScript drivers write beside a run's reports. -->
     <EmbeddedResource Include="Drivers/Builtin/Reporters/*" LogicalName="Testwalk.Drivers.Reporters/%(Filename)%(Extension)" />
   </ItemGroup>

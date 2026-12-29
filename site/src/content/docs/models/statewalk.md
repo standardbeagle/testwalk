@@ -68,7 +68,7 @@ An adapter (statewalk calls it a driver) is a program that speaks JSON lines: `h
 [samples/members/driver.py](https://github.com/standardbeagle/testwalk/blob/main/samples/members/driver.py), with the
 JSON-lines loop in
 [statewalk_io.py](https://github.com/standardbeagle/testwalk/blob/main/samples/members/statewalk_io.py).
-A .NET adapter can use the `Statewalk.DriverKit` library. The [tutorial](/testwalk/start/tutorial/#3-the-adapter) shows
+`testwalk init models` writes that loop for Python, Node and Go; a .NET adapter can use the `Statewalk.DriverKit` library. The [tutorial](/testwalk/start/tutorial/#3-the-adapter) shows
 each function beside the arrows it serves.
 
 ## In testwalk

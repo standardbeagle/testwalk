@@ -58,13 +58,13 @@ func lease(worker string) error {
 
 // ack hands back the lease the worker holds, live or not, as a worker that finished late would.
 func ack(worker string) error { return q.Ack(leases[worker]) }
-
-// expire lets the time a lease lasts go by.
-func expire(by time.Duration) { now = now.Add(by) }
 ```
 
-The rest of [`models/driver/main.go`](https://github.com/standardbeagle/testwalk/blob/main/samples/jobqueue/models/driver/main.go)
-is the JSON-lines loop statewalk talks to.
+`expire` is not a function here. The queue is made with the kit's test clock, `queue.New(ttl, clock.Now)`, and the
+driver is served with `Advance: clock.Advance`, which moves that clock by the time the model states.
+
+Both are in [`models/driver/main.go`](https://github.com/standardbeagle/testwalk/blob/main/samples/jobqueue/models/driver/main.go).
+The JSON-lines loop statewalk talks to is `statewalk_io.go` beside it, the driver kit `testwalk init models` writes for Go.
 
 ## The run
 
