@@ -13,7 +13,7 @@ export PATH="$PATH:$HOME/.dotnet/tools"                    # if your shell canno
 testwalk --version
 ```
 
-The tools land in `~/.dotnet/tools` (`%USERPROFILE%\.dotnet\tools` on Windows). With WSL2, install them inside WSL2. To update:
+The tools land in `~/.dotnet/tools` (`%USERPROFILE%\.dotnet\tools` on Windows). To update:
 
 ```sh
 dotnet tool update -g Testwalk
@@ -22,21 +22,28 @@ dotnet tool update -g Statewalk
 
 ## Where it runs
 
-`testwalk` runs test tiers on Linux. On Windows, run it inside WSL2 (`wsl --install` sets it up). On a Mac, run it
-in a Linux container or virtual machine.
+`testwalk` runs test tiers on Linux, macOS and Windows. On each it ends every process a run started: when the run ends, when
+you stop it, and after it was killed (on Windows at once, on Linux and macOS when the next run or `testwalk reap` starts).
 
-On macOS and Windows you can run `testwalk init models`, `statewalk check` and `statewalk run --driver` directly.
+Three things differ:
+
+- `postgres` and `keycloak` services run on Linux only.
+- Only on Linux can testwalk measure how busy the processor was. On macOS and Windows a tier that misses a
+  [time limit](/testwalk/concepts/tiers/) gets a warning and does not fail for it.
+- macOS hides the environment of the programs it comes with, such as `/bin/sleep`. If your tests start one of those in a session
+  of its own and its parent ends, testwalk cannot tell that it belongs to the run and leaves it running.
 
 ## What it needs
 
 | for | you need |
 |---|---|
 | installing the tools | the [.NET 10 SDK](https://dotnet.microsoft.com/download) |
-| test tiers | Linux, git, `setsid` from util-linux |
+| test tiers | git, and on Linux `setsid` from util-linux |
 | a driver tier | that language's toolchain: `dotnet`, `go`, CMake and `ctest`, `node`, `cargo` |
 | checking a model | [statewalk](https://github.com/standardbeagle/statewalk) on `PATH` |
 | driving your app with a model | what the driver is written in, such as `python3` or `node` |
-| `tlc` nodes, `postgres` and `keycloak` services | a working docker |
+| `tlc` nodes | a working docker |
+| `postgres` and `keycloak` services | Linux and a working docker |
 
 `statewalk check` does not need docker and explores the same states as `statewalk tlc`. When docker is not on `PATH`,
 `testwalk init models` leaves the `tlc` line commented out.
