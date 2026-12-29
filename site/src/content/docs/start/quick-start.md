@@ -8,8 +8,8 @@ description: Run testwalk on the sample app, then set it up for your own project
 The repository ships a small team-members web app with a state bug its seven unit tests miss: remove someone
 before they sign in, restore them, and the app makes them an active member.
 
-Run the sample on Linux, macOS or Windows. You need git, the
-[.NET 10 SDK](https://dotnet.microsoft.com/download), Python 3, and on Linux `setsid` (from util-linux, already on most systems). The sample uses
+Run the sample on Linux (WSL2 on Windows, or a Linux container or VM on a Mac). You need git, `setsid` (from util-linux,
+already on most systems), the [.NET 10 SDK](https://dotnet.microsoft.com/download), and Python 3. The sample uses
 Python's standard library only, and testwalk starts the app on a free port.
 
 ```sh

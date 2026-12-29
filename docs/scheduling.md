@@ -148,7 +148,7 @@ again, it goes on.
 - In a models tier, a model's command that was stopped runs again whole. One that runs a container (`tlc`, `kw verify`) ends first.
 - A tier with a `run` command gives nothing back.
 - The time without room does not count as the tier's. A tier that had less room than it could use is only warned about its budget.
-- While a tier follows the file, a file beside it with the extension `follows` holds `{"pid": 123, "startTicks": 456}` (Linux only: elsewhere the file is followed and nobody is told).
+- While a tier follows the file, a file beside it with the extension `follows` holds `{"pid": 123, "startTicks": 456}`.
 - A scheduler that stopped the whole run sets `TMAN_RESTART` when it starts it again. The run then goes on as with `--resume`.
 
 ## The change

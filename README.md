@@ -56,8 +56,9 @@ on the docs site has the details.
 
 ## Try it
 
-testwalk runs on Linux, macOS and Windows. You need git, the .NET 10 SDK, Python 3 for this sample, and on Linux util-linux
-`setsid` (most distributions have it). If testwalk cannot find a tool like `setsid`,
+testwalk runs tests on Linux: use WSL2 on Windows, or a Linux container or VM on a Mac. (`testwalk init models`,
+`statewalk check`, and `statewalk run --driver` run directly on Windows and macOS.) You need git, util-linux `setsid` (most
+distributions have both), the .NET 10 SDK, and Python 3 for this sample. If testwalk cannot find a tool like `setsid`,
 `statewalk`, or `python3`, it tells you how to install it. You do not need docker for the starter model.
 
 ```sh
