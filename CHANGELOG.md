@@ -7,6 +7,8 @@
   summary, and keeps the realm in its ledger for `testwalk reap`.
 - **A run whose Postgres or Keycloak has gone says so and ends early**, as `unreadable`, instead of failing every test that
   is left ([docs/config.md](docs/config.md#a-service-that-goes-away-during-a-run)).
+- **A dead link on `PATH` no longer aborts the run.** A link whose target is gone, loops or can't be reached ended testwalk with an
+  unhandled exception. It is now passed over, as a shell does, and the next `PATH` folder is searched.
 
 ## 0.6.0 (2026-12-29)
 
