@@ -91,6 +91,8 @@ public sealed partial class DotnetDriver : IBuiltinDriver
         var cases = new Dictionary<string, DriverEvent>(StringComparer.Ordinal);
         var cutShort = false;
         var inName = false;
+        // The test platform's result, its arguments and message as the test wrote them, up to the "  from <assembly>" line.
+        var inResult = false;
 
         async Task Flush()
         {
@@ -111,6 +113,7 @@ public sealed partial class DotnetDriver : IBuiltinDriver
             var m = _platform ? PlatformResult().Match(line) : VstestMatch(line, name => !reported.Contains(name) && (wanted.Contains(name) || listed.Contains(name)));
             if (m.Success)
             {
+                inResult = _platform;
                 await Flush();
                 inName = false;
                 var name = m.Groups["name"].Value.Trim();
@@ -131,7 +134,8 @@ public sealed partial class DotnetDriver : IBuiltinDriver
                 if (outcome != DriverOutcome.Fail) await Flush();
                 return;
             }
-            cutShort |= _platform && PlatformCutShort().IsMatch(line);
+            inResult &= !line.StartsWith("  from ", StringComparison.Ordinal);
+            cutShort |= _platform && !inResult && PlatformCutShort().IsMatch(line);
             if (pending is null) return;
             if (inName)
             {
@@ -194,8 +198,12 @@ public sealed partial class DotnetDriver : IBuiltinDriver
 
     private ImmutableArray<string> Repro(string id) => ["dotnet", "test", .. Target(), .. Filter([id])];
 
-    // A theory's display name carries its arguments: the method is the name before them.
-    private static string MethodOf(string id) => id.IndexOf('(') is var paren and > 0 ? id[..paren] : id;
+    // A theory's display name carries its arguments, and a generic one's their types ("Holds<Int32>(x: 1)"): the method is the name before them.
+    private static string MethodOf(string id)
+    {
+        var name = id.IndexOf('(') is var paren and > 0 ? id[..paren] : id;
+        return name.EndsWith('>') && name.IndexOf('<') is var types and > 0 ? name[..types] : name;
+    }
 
     private static string? SuiteOf(string id) => MethodOf(id) is var m && m.LastIndexOf('.') is var dot and > 0 ? m[..dot] : null;
 
