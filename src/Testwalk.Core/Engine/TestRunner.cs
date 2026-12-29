@@ -92,15 +92,11 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
     {
         // On every way out, a throw's included: a check left open would show as running for good.
         await using var reporter = request.Checks;
-        var setsid = ProgramPath.Resolve("setsid", request.Repo, Environment.GetEnvironmentVariable("PATH"));
+        var setsid = ProgramPath.Resolve(RunProcesses.Host.Launcher, request.Repo, Environment.GetEnvironmentVariable("PATH"));
         if (setsid is null)
-            return new CheckResult.Missing($"{HostTools.NotOnPath("setsid")}. The runner starts each process in its own session with it");
+            return new CheckResult.Missing($"{HostTools.NotOnPath(RunProcesses.Host.Launcher)}. The runner starts each process in its own session with it");
 
-        // An orphan of the run (one that left its session and lost its parent) stays this process's
-        // descendant, so the teardown finds it below this process rather than across the host.
-        ProcFs.BecomeChildSubreaper();
-        // ...and an orphan that ends is reaped then, not left a zombie whose pid and group still read as alive.
-        using var orphans = OrphanReaper.Arm();
+        using var orphans = RunProcesses.Host.Adopt();
         var run = Ulid.NewUlid().ToString().ToLowerInvariant();
         var ledger = RunLedger.Open(request.LedgerDirectory, run, request.Repo);
         var runDirectory = Path.Combine(Path.GetTempPath(), $"testwalk-test-{run}");

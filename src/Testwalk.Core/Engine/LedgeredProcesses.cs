@@ -32,9 +32,6 @@ namespace Testwalk.Engine;
 /// </summary>
 public sealed class LedgeredProcesses(RunLedger ledger, string setsid, string workingDirectory, CredentialScan scan, string runDirectory)
 {
-    // Read one line; exec the command only if it came (EOF means the runner died first).
-    private const string Gate = "read -r go || exit 1; exec \"$@\"";
-
     /// <summary>How long a killed process may take to be gone (one that waits for a disk, say) before the cancel is thrown all the same.</summary>
     private static readonly TimeSpan EndWait = TimeSpan.FromSeconds(2);
 
@@ -45,7 +42,7 @@ public sealed class LedgeredProcesses(RunLedger ledger, string setsid, string wo
     /// Runs <paramref name="argv"/> in the repository with this process's environment, less every
     /// <c>TESTWALK_TEST_*</c> variable it inherited, plus colour off (<see cref="PlainOutput"/>), then <paramref name="variables"/>, output bounded, and returns what it printed once it and every
     /// process it left in its group are gone. A cancel ends it with everything below it, a session of its own or not
-    /// (<see cref="LedgerTeardown.KillTree"/>), and is thrown once they have ended, whatever exit the kill gave the command. A program the host lacks is
+    /// (<see cref="IRunProcesses.KillTree"/>), and is thrown once they have ended, whatever exit the kill gave the command. A program the host lacks is
     /// <see cref="CheckToolMissingException"/>, found as a shell standing in the repository would.
     /// <paramref name="label"/> names it to the credentials scan (<c>tier 'unit'</c>), never by its
     /// argv, which may carry a secret.
@@ -58,15 +55,15 @@ public sealed class LedgeredProcesses(RunLedger ledger, string setsid, string wo
             Started: process => recorded = Release(process, argv),
             // What the command left in its group (a background child holding the output pipes) ends
             // with it, so the output reaches its end and nothing outlives the step that made it.
-            Exited: _ => LedgerTeardown.KillGroup(recorded!, ownRun: true));
+            Exited: _ => RunProcesses.Host.KillGroup(recorded!, ownRun: true));
         // The tree goes first, while the command still stands above it: once that is dead nothing says whose its children were.
         using var kill = new CancellationTokenSource();
-        IReadOnlyList<ProcStat> below = [];
+        IReadOnlyList<LedgerProcess> below = [];
         await using var stopped = ct.Register(() =>
         {
             try
             {
-                if (recorded is not null) below = LedgerTeardown.KillTree(recorded);
+                if (recorded is not null) below = RunProcesses.Host.KillTree(recorded);
                 Killed?.Invoke();
             }
             finally
@@ -87,7 +84,7 @@ public sealed class LedgeredProcesses(RunLedger ledger, string setsid, string wo
         {
             await stopped.DisposeAsync();
             var since = Stopwatch.StartNew();
-            while (since.Elapsed < EndWait && ((recorded is not null && ProcFs.Lives(recorded.Pid, recorded.StartTime)) || below.Any(p => ProcFs.Lives(p.Pid, p.StartTime))))
+            while (since.Elapsed < EndWait && ((recorded is not null && RunProcesses.Host.Lives(recorded)) || below.Any(RunProcesses.Host.Lives)))
                 await Task.Delay(10, CancellationToken.None);
             throw;
         }
@@ -197,18 +194,16 @@ public sealed class LedgeredProcesses(RunLedger ledger, string setsid, string wo
             ?? throw new CheckToolMissingException(argv[0].Contains('/')
                 ? $"'{argv[0]}' is not an executable file in {workingDirectory}"
                 : HostTools.NotOnPath(argv[0]));
-        return [setsid, "/bin/sh", "-c", Gate, "testwalk-test-gate", program, .. argv.AsSpan()[1..]];
+        return RunProcesses.Host.Gated(setsid, program, argv.AsSpan()[1..]);
     }
 
     // Records the gate's pid in the ledger, then lets it exec the command.
     private LedgerProcess Release(Process process, ImmutableArray<string> argv)
     {
-        var stat = ProcFs.Stat(process.Id)
+        var recorded = RunProcesses.Host.Find(process.Id)
             ?? throw new CheckUnreadableException($"'{argv[0]}' (pid {process.Id}) ended before its gate read its input");
-        var recorded = new LedgerProcess(process.Id, stat.StartTime);
         ledger.Add(recorded);
-        process.StandardInput.Write("go\n");
-        process.StandardInput.Flush();
+        RunProcesses.Host.Release(process);
         return recorded;
     }
 
@@ -272,11 +267,11 @@ public sealed class RunningProcess
         }
     }
 
-    /// <summary>Sends <paramref name="signal"/> to the process's group.</summary>
-    public void Signal(int signal) => ProcFs.Signal(-_recorded.Pid, signal);
+    /// <summary>Asks the process's group to stop.</summary>
+    public void AskToStop() => RunProcesses.Host.AskToStop(_recorded);
 
     /// <summary>SIGKILL to the process's group, unless the pid has passed to another process.</summary>
-    public void Kill() => LedgerTeardown.KillGroup(_recorded, ownRun: true);
+    public void Kill() => RunProcesses.Host.KillGroup(_recorded, ownRun: true);
 
     /// <summary>The exit, or that it still runs, and what it printed, as a finding states a process: cut past <see cref="ChildOutput.ExcerptBytes"/>, the whole kept (<see cref="ProcessOutput.Cited"/>).</summary>
     public string Cited()
@@ -394,10 +389,10 @@ public sealed class DriverProcess : IAsyncDisposable
         return _process.ExitCode;
     }
 
-    public void Kill() => LedgerTeardown.KillGroup(_recorded, ownRun: true);
+    public void Kill() => RunProcesses.Host.KillGroup(_recorded, ownRun: true);
 
     // Stopped in the middle: what its tests started goes with it, in whatever session it is.
-    private void KillTree() => LedgerTeardown.KillTree(_recorded);
+    private void KillTree() => RunProcesses.Host.KillTree(_recorded);
 
     public async ValueTask DisposeAsync()
     {

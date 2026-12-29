@@ -78,7 +78,7 @@ public sealed class WarmServer
     public async Task<bool> StopAsync(TimeProvider time, CancellationToken ct)
     {
         if (Process.Exited.IsCompleted) return false;
-        Process.Signal(ProcFs.SigTerm);
+        Process.AskToStop();
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var grace = WakeTimer.At(time, time.GetUtcNow() + _plan.StopGrace, stop.Token);
         var killed = await Task.WhenAny(Process.Exited, grace) != Process.Exited;
