@@ -24,6 +24,9 @@
   unhandled exception. It is now passed over, as a shell does, and the next `PATH` folder is searched.
 - **Runs that start at the same time all clean up old Postgres templates.** A run stopped at a template another run had just dropped, and
   passed over one still being dropped, so old templates could outlive it. Runs now take turns, and what can't be dropped no longer keeps the rest.
+- **Batches that restore NuGet packages at the same time no longer break each other.** Each batch has its own `TMPDIR`, and NuGet kept the
+  locks of the shared package folder there, so a first run could fail with "Could not find file". Batches and the listing now share
+  NuGet's default scratch folder through `NUGET_SCRATCH`, unless you or the tier set it.
 
 ## 0.6.0 (2026-12-29)
 

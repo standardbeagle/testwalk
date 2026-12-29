@@ -73,6 +73,8 @@ it asks it for room instead of guessing, and never stops or changes anything tma
 the batch ends. Its processes get, in their environment:
 
 - `TMPDIR` (and `TMP`, `TEMP`): a temporary directory of the batch's own, so two batches never write the same file;
+- `NUGET_SCRATCH`, unless you or the tier set it: NuGet's own default folder in the temporary directory testwalk was started
+  with. NuGet keeps the locks of its package folder there, so batches that restore at once must share it;
 - `TESTWALK_BATCH`: the batch's name, unique in the run (`k3j9x2-unit-b4`), for instance names, database names, ports;
 - `TESTWALK_BATCH_DIR`: the batch's directory.
 
