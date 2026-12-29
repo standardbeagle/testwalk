@@ -88,7 +88,7 @@ public static class TestCommand
         // After the system: a hook that runs `testwalk fast` where no run starts would stop every commit.
         if (args.Count > 0 && args[0] == "hook")
             return await GitHook.RunAsync([.. args.Skip(1)], workingDirectory, stdout, stderr, ct);
-        if (environment("HOME") is not { Length: > 0 } home)
+        if (HostTools.Home(environment) is not { Length: > 0 } home)
             return await UsageAsync(stderr, "HOME is not set; the run's ledger lives under ~/.local/state/testwalk/test-runs");
         var ledgers = RunLedger.DirectoryUnder(home);
         var servicesFile = HostServicesFile.PathUnder(home);

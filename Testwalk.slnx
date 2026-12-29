@@ -9,6 +9,7 @@
     <Project Path="models/KeptDriver/KeptDriver.csproj" />
     <Project Path="models/LedgerDriver/LedgerDriver.csproj" />
     <Project Path="models/ProgramStatusDriver/ProgramStatusDriver.csproj" />
+    <Project Path="models/RunProcessesDriver/RunProcessesDriver.csproj" />
     <Project Path="models/ServiceLeaseDriver/ServiceLeaseDriver.csproj" />
   </Folder>
   <Folder Name="/tests/">

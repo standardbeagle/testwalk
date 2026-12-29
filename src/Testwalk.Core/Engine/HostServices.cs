@@ -106,7 +106,7 @@ public static class HostServicesFile
     /// <summary>Writes <paramref name="services"/> to <paramref name="path"/>: directory 0700, a 0600 temporary file renamed over it.</summary>
     public static void Write(string path, IEnumerable<HostService> services)
     {
-        // 0600 is a Unix mode, and the runner is Linux's alone (it reads /proc).
+        // 0600 is a Unix mode, and the services are Linux's alone (their lease reads /proc).
         if (!OperatingSystem.IsLinux()) throw new PlatformNotSupportedException("the host's test services file is written on Linux only");
         var directory = Path.GetDirectoryName(path)!;
         Directory.CreateDirectory(directory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);

@@ -163,14 +163,14 @@ public sealed class TlcOutputTests
     public void The_container_mounts_the_modules_directory_read_only_and_writes_no_trace_spec()
     {
         var check = new ModelCheck("tlc", ["models/tla/Proto.tla", "--config", "models/tla/Proto_bug.cfg", "-deadlock"], 3) { Tool = ModelCheck.Tlc };
-        var argv = TlcContainer.Plan(check, "/repo", "/home/u/.cache/statewalk/tla2tools-1.8.0.jar").DockerArgv("run-7");
+        var argv = TlcContainer.Plan(check, Path.GetFullPath("/repo"), "/home/u/.cache/statewalk/tla2tools-1.8.0.jar").DockerArgv("run-7");
 
         Assert.Equal(["docker", "run", "--label", "tman.run=run-7"], argv[..4].ToArray());
         Assert.Contains("--rm", argv);
         Assert.Equal("none", argv[argv.IndexOf("--network") + 1]);
-        Assert.Contains("/repo/models/tla:/spec:ro", argv);
+        Assert.Contains($"{Path.GetFullPath("/repo/models/tla")}:/spec:ro", argv);
         // As the caller, so a container never leaves the caller anything it cannot remove.
-        Assert.Equal(TlcContainer.CallerUser(), argv[argv.IndexOf("--user") + 1]);
+        Assert.Equal(TlcContainer.CallerUser(), argv.IndexOf("--user") is >= 0 and var user ? argv[user + 1] : null);
         Assert.Contains("-noGenerateSpecTE", argv);
         Assert.Equal(["-config", "Proto_bug.cfg", "-deadlock", "Proto.tla"], argv[^4..].ToArray());
     }
@@ -181,7 +181,7 @@ public sealed class TlcOutputTests
     public void The_containers_memory_is_limited_and_Javas_heap_is_half_of_it(string? size, string limit, string heap)
     {
         var check = new ModelCheck("tlc", size is null ? ["Proto.tla"] : ["Proto.tla", "--memory", size], 3) { Tool = ModelCheck.Tlc };
-        var argv = TlcContainer.Plan(check, "/repo", "/jar").DockerArgv("run-7");
+        var argv = TlcContainer.Plan(check, Path.GetFullPath("/repo"), "/jar").DockerArgv("run-7");
 
         Assert.Equal((limit, limit), (argv[argv.IndexOf("--memory") + 1], argv[argv.IndexOf("--memory-swap") + 1]));
         Assert.Equal(heap, argv[argv.IndexOf("java") + 1]);

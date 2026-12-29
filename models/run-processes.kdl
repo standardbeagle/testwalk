@@ -1,0 +1,113 @@
+// The processes of one run, as src/Testwalk.Core/Runs/RunProcesses.cs owns them on Linux and macOS: a step of the run, an orphan it
+// left in a session of its own, and a runner that may be killed at any moment. Whatever happens, nothing runs that the ledger does
+// not name, and nothing is left once the run has torn itself down or the next one has reaped it.
+//   statewalk check run-processes.kdl
+// Each rule is needed: RunProcessesModelTests takes one away at a time, and the check must then fail.
+// The driver (RunProcessesDriver/) drives the real IRunProcesses, RunLedger, LedgerTeardown and LedgerReaper with real processes.
+// Windows needs no reap: there the runner's job object ends with the runner, and everything in it too (LeftoverTests).
+model "run-processes"
+
+actor "runner" role="system"
+
+machine "Runner" {
+    state "Waits" initial=#true observe="not started"
+    state "Runs" observe="its process lives, its ledger is open"
+    state "Killed" terminal=#true observe="SIGKILL took it alone, before it could tear down"
+    state "Over" terminal=#true observe="it has torn down"
+    instance "runner"
+
+    action "begin" {
+        move from="Waits" to="Runs" {
+            effect machine="Ledger" from="NoLedger" to="Open"
+        }
+        roles "system"
+    }
+    action "tearDown" {
+        move from="Runs" to="Over" {
+            effect machine="Step" from="Runs" to="Ended"
+            effect machine="Orphan" from="Runs" to="Ended"
+            effect machine="Ledger" from="Open" to="Cleared"
+            effect machine="Ledger" from="Names" to="Cleared"
+        }
+        requires "not (step is Held)"
+        roles "system"
+    }
+    // A held step reads the end of its input and ends without having run anything.
+    action "kill" environment=#true {
+        move from="Runs" to="Killed" {
+            effect machine="Step" from="Held" to="Ended"
+        }
+        roles "system"
+    }
+}
+
+machine "Step" {
+    state "NotStarted" initial=#true terminal=#true observe="no process"
+    state "Held" observe="its process lives and has not begun its program"
+    state "Runs" terminal=#true observe="its program runs"
+    state "Ended" terminal=#true observe="its process is gone"
+    instance "step"
+
+    action "hold" {
+        move from="NotStarted" to="Held"
+        requires "runner is Runs"
+        roles "system"
+    }
+    action "release" {
+        move from="Held" to="Runs" {
+            effect machine="Ledger" from="Open" to="Names"
+        }
+        requires "runner is Runs"
+        roles "system"
+    }
+    // Its group goes with it; what left the group does not.
+    action "end" {
+        move from="Runs" to="Ended"
+        requires "runner is Runs"
+        roles "system"
+    }
+}
+
+machine "Orphan" {
+    state "NoOrphan" initial=#true terminal=#true observe="none was left"
+    state "Runs" terminal=#true observe="in a session of its own, its parent gone"
+    state "Ended" terminal=#true observe="its process is gone"
+    instance "orphan"
+
+    action "leave" {
+        move from="NoOrphan" to="Runs"
+        requires "step is Runs"
+        roles "system"
+    }
+}
+
+machine "Ledger" {
+    state "NoLedger" initial=#true terminal=#true observe="no file"
+    state "Open" terminal=#true observe="the file names the runner and no process"
+    state "Names" terminal=#true observe="the file names the step"
+    state "Cleared" terminal=#true observe="the file is deleted"
+    instance "ledger"
+
+    action "reap" {
+        move from="Open" to="Cleared"
+        move from="Names" to="Cleared" {
+            effect machine="Step" from="Runs" to="Ended"
+            effect machine="Orphan" from="Runs" to="Ended"
+        }
+        requires "runner is Killed"
+        roles "system"
+    }
+    // Another run's reap leaves a living one alone.
+    action "reapTooEarly" {
+        move from="Names" to="Names"
+        requires "runner is Runs"
+        roles "system"
+    }
+}
+
+// A process that nobody could find again never runs.
+invariant "what-runs-is-named" "(step is Runs or orphan is Runs) => ledger is Names"
+// A run that has ended by itself left nothing.
+invariant "a-run-that-is-over-left-nothing" "runner is Over => (not (step is Runs) and not (orphan is Runs))"
+// Nothing waits for a runner that is gone.
+invariant "nothing-is-held-for-a-dead-runner" "step is Held => runner is Runs"

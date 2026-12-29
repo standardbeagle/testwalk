@@ -216,7 +216,11 @@ public static class LedgerTeardown
         {
             try
             {
-                if (Directory.Exists(directory.Path)) Directory.Delete(directory.Path, recursive: true);
+                if (!Directory.Exists(directory.Path)) continue;
+                // Windows deletes no read-only file, and git's objects are.
+                if (OperatingSystem.IsWindows())
+                    foreach (var file in new DirectoryInfo(directory.Path).EnumerateFiles("*", OwnFiles).Where(f => f.IsReadOnly)) file.IsReadOnly = false;
+                Directory.Delete(directory.Path, recursive: true);
             }
             catch (Exception e) when (e is UnauthorizedAccessException or IOException)
             {
@@ -226,6 +230,9 @@ public static class LedgerTeardown
         }
         return survivors.ToImmutable();
     }
+
+    // Not through a link: what it leads to is not the run's.
+    private static readonly EnumerationOptions OwnFiles = new() { RecurseSubdirectories = true, IgnoreInaccessible = false, AttributesToSkip = FileAttributes.ReparsePoint };
 
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     private static async Task<List<LedgerSurvivor>> DropServicesAsync(LedgerRecord record, ImmutableArray<HostService> services, TimeSpan? within)

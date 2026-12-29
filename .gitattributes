@@ -1,0 +1,2 @@
+# Scripts and models are read as they stand, on Windows too: a sh script with CRLF does not run.
+* text=auto eol=lf

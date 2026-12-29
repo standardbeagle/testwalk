@@ -55,6 +55,9 @@ internal sealed class TempDir : IDisposable
 
     public void Dispose()
     {
+        // Windows deletes no read-only file, and git's objects are.
+        if (OperatingSystem.IsWindows())
+            foreach (var file in new DirectoryInfo(Path).EnumerateFiles("*", SearchOption.AllDirectories)) file.IsReadOnly = false;
         try { Directory.Delete(Path, recursive: true); }
         catch (IOException) { }
     }

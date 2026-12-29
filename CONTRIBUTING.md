@@ -6,7 +6,7 @@ you can send; pull requests are welcome too.
 ## What you need
 
 - .NET SDK 10 (`global.json` pins `10.0.100`, rolling forward to later feature bands).
-- git, and util-linux `setsid` (Linux; testwalk puts each run in its own process group).
+- git, and on Linux util-linux `setsid` (testwalk puts each run in its own process group).
 - Docker, for the integration tests: they use a shared Postgres 18 and Keycloak 26 on your machine.
 - The toolchains of the drivers you touch: Go 1.24 or later, CMake and a C++ compiler with GoogleTest, Node 22
   or later, Python 3 for the models samples, and [statewalk](https://github.com/standardbeagle/statewalk) on

@@ -252,8 +252,7 @@ public sealed class KeptResults : IAsyncDisposable
             try
             {
                 if (now - File.GetLastWriteTimeUtc(path) <= MaxAge) continue;
-                using var held = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
-                File.Delete(path);
+                using var held = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose);
             }
             catch (IOException)
             {

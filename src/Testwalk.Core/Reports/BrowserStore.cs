@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using Testwalk.Git;
+using Testwalk.Runs;
 
 namespace Testwalk.Reports;
 
@@ -41,7 +42,7 @@ public static class BrowserStore
     public static async Task<string> PrepareEngineShellAsync(CancellationToken ct)
     {
         var store = Environment.GetEnvironmentVariable(PathVariable) is { Length: > 0 } named ? named
-            : Environment.GetEnvironmentVariable("HOME") is { Length: > 0 } home ? StoreUnder(home)
+            : HostTools.Home(Environment.GetEnvironmentVariable) is { Length: > 0 } home ? StoreUnder(home)
             : throw new CheckToolMissingException($"this host has no browser store: set HOME or {PathVariable}");
         var driver = Path.Combine(AppContext.BaseDirectory, ".playwright");
         var revision = EngineShellRevision(driver);
