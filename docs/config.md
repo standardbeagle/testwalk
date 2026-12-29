@@ -378,11 +378,19 @@ service's port, and dropped through the admin login the services file holds for 
 port the file no longer names is kept and named in the reap's line, never guessed at.
 
 After its own teardown a run checks for leaks: a process of the run the host would not let it
-kill (another user's; named with its parent and its command line, less what looks like a secret), or a database, role or realm still present, fails the run naming it. A listener is not
+kill (another user's; named with its parent and its command line, less what looks like a secret), or a database, role or realm still present, or one whose service does not answer, fails the run naming it; its ledger is kept, so
+`testwalk reap` drops it once the service answers. A run that could not be judged (`unreadable`) stays so and names it too. A listener is not
 checked apart from its process: a socket closes when the last process holding it dies, so a listener
 of the run's can outlive the teardown only in a surviving process, which is the leak named. Not seen:
 a listener held by no process of the run, such as a port docker publishes for a container a test
 started through docker's daemon.
+
+### A service that goes away during a run
+
+When a test of a driver tier fails, the run asks the Postgres and the Keycloak the tier needs for a login. If one does not
+answer, the tier ends there and the run is `unreadable`, naming the service: that failure is
+not counted as a test's. A test that failed while the service still answered fails the run. A `command` or `models` tier runs to its own end; if it fails and a
+service it needs does not answer then, it is `unreadable` in the same way.
 
 ### Measurement and the verdict
 

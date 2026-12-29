@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **A test service that stops answering no longer aborts the run.** A Keycloak that took the connection and never answered at
+  teardown ended testwalk with an unhandled exception after 100 s, and with no summary. The run now waits 15 s, ends with its
+  summary, and keeps the realm in its ledger for `testwalk reap`.
+- **A run whose Postgres or Keycloak has gone says so and ends early**, as `unreadable`, instead of failing every test that
+  is left ([docs/config.md](docs/config.md#a-service-that-goes-away-during-a-run)).
+
 ## 0.6.0 (2026-12-29)
 
 - **An application model that nothing drives fails its tier.** `statewalk check` never starts the application, and a model that was only checked used to

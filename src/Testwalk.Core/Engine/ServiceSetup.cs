@@ -60,6 +60,31 @@ public static class ServiceSetup
         return new SetupVerdict("services", string.Join("; ", done.Select(s => s.Detail)), done.Max(s => s.Wall), result);
     }
 
+    /// <summary>
+    /// Which host service <paramref name="tier"/> needs no longer answers its admin's login, and how it does not; null when
+    /// each does. Asked when a test has failed: without its service a test says nothing of the change.
+    /// </summary>
+    public static async Task<string?> GoneAsync(TestPlan plan, TestTier tier, ImmutableArray<HostService> services, CancellationToken ct)
+    {
+        foreach (var needed in Needed(plan, [tier]))
+        {
+            var host = HostFor(plan, needed, services)!;
+            try
+            {
+                await ServicesCommand.ProveAdminAsync(host, ct);
+            }
+            catch (PostgresException e) when (e.SqlState != PostgresErrorCodes.CannotConnectNow)
+            {
+                // An answer all the same (too many clients: the tests' own doing), unless it is stopping or starting.
+            }
+            catch (Exception e) when (e is KeycloakException or HttpRequestException or NpgsqlException)
+            {
+                return $"{host.Name} on {HostService.Host}:{host.Port} has gone: {e.Message}";
+            }
+        }
+        return null;
+    }
+
     private sealed record Step(string Detail, TimeSpan Wall, CheckResult Result);
 
     private static async Task<Step> PostgresAsync(PostgresPlan plan, RunPostgres postgres, HostService host, string run, LedgeredProcesses processes, RunValues values,

@@ -432,7 +432,7 @@ public static partial class ServicesCommand
     }
 
     /// <summary>Proves the admin credentials the file records are the service's, by a login and its status alone.</summary>
-    private static async Task ProveAdminAsync(HostService service, CancellationToken ct)
+    internal static async Task ProveAdminAsync(HostService service, CancellationToken ct)
     {
         if (service.Kind == HostServiceKind.Postgres)
         {

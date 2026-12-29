@@ -12,7 +12,8 @@ public sealed class KeycloakTimeoutTests
 {
     private const string Plan = "keycloak \"26\" {\n  realm \"tests/realm.json\"\n}\n";
 
-    // One test per batch. "held" says it runs, waits until the test lets it go on, and fails.
+    // One test per batch. "held" says it runs, waits until the test lets it go on, and fails. A file "early-fails" fails the
+    // first test, "passes-first" has "held" report a pass before, and "mute" has it report nothing.
     private const string Driver = """
         import json, os, sys, time
         def send(o):
@@ -28,10 +29,13 @@ public sealed class KeycloakTimeoutTests
                 for i in req["ids"]:
                     with open("order.txt", "a") as f: f.write(i + "\n")
                     if i == "held":
+                        if os.path.exists("passes-first"): send({"id": rid, "op": "event", "test": i, "outcome": "pass", "seconds": 0.01})
                         open("holding", "w").close()
                         while not os.path.exists("go"): time.sleep(0.01)
-                    ev = {"id": rid, "op": "event", "test": i, "outcome": "fail" if i == "held" else "pass", "seconds": 0.01}
-                    if i == "held": ev["message"] = "no sign-in"
+                    if i == "held" and os.path.exists("mute"): continue
+                    fails = i == "held" or i == "early" and os.path.exists("early-fails")
+                    ev = {"id": rid, "op": "event", "test": i, "outcome": "fail" if fails else "pass", "seconds": 0.01}
+                    if fails: ev["message"] = "no sign-in"
                     send(ev)
                 send({"id": rid, "op": "done", "exitCode": 0})
             elif op == "bye":
@@ -76,12 +80,16 @@ public sealed class KeycloakTimeoutTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => new KeycloakAdmin(keycloak.Service).RealmExistsAsync("app", stop.Token));
     }
 
-    [Fact]
-    public async Task A_driver_tier_whose_keycloak_has_gone_ends_at_the_next_failure_naming_it_and_blames_no_test()
+    [Theory]
+    [InlineData("reports-its-failure")]
+    [InlineData("passes-first")]
+    [InlineData("mute")]
+    public async Task A_driver_tier_whose_keycloak_has_gone_ends_at_the_next_failure_naming_it_and_blames_no_test(string held)
     {
         using var keycloak = new FakeKeycloak();
         using var ground = Ground(Plan + "tier \"e2e\" {\n  driver-command \"python3\" \"driver.py\"\n  needs \"keycloak\"\n}\n", keycloak.Service);
         ground.Write("driver.py", Driver);
+        ground.Write(held, "");
         var running = ground.Run();
         await HoldingAsync(ground, running);
 
@@ -92,10 +100,43 @@ public sealed class KeycloakTimeoutTests
         Assert.True(run.Exit == CheckExitCodes.Unreadable, run.ToString());
         Assert.Equal("unreadable", run.Result);
         Assert.Contains($"keycloak 26 on 127.0.0.1:{keycloak.Service.Port} has gone", run.Stdout);
-        Assert.Contains("is still there after the run's teardown", run.Stdout);
+        Assert.Contains("2 of its tests without a result", run.Stdout);
+        Assert.Contains("is still there after the run's teardown", run.Json.GetProperty("reason").GetString());
         Assert.Empty(run.Events);
         Assert.Equal(["early", "held"], ground.Read("order.txt").Split('\n', StringSplitOptions.RemoveEmptyEntries));
         Assert.Single(Directory.GetFiles(ground.Ledgers, "*.json"));
+    }
+
+    [Fact]
+    public async Task A_failure_from_before_the_keycloak_went_still_fails_the_run()
+    {
+        using var keycloak = new FakeKeycloak();
+        using var ground = Ground(Plan + "tier \"e2e\" {\n  driver-command \"python3\" \"driver.py\"\n  needs \"keycloak\"\n  flake-retries 0\n}\n", keycloak.Service);
+        ground.Write("driver.py", Driver);
+        ground.Write("early-fails", "");
+        var running = ground.Run();
+        await HoldingAsync(ground, running);
+
+        keycloak.Dispose();
+        ground.Write("go", "");
+        var run = await running;
+
+        Assert.True(run.Exit == CheckExitCodes.Fail, run.ToString());
+        Assert.Contains(run.Messages(), m => m.Contains("early failed", StringComparison.Ordinal));
+        Assert.DoesNotContain(run.Messages(), m => m.Contains("held failed", StringComparison.Ordinal));
+        Assert.Contains("has gone", run.Stderr);
+    }
+
+    [Fact]
+    public async Task A_postgres_that_refuses_the_login_has_answered_and_one_nobody_listens_at_has_gone()
+    {
+        var plan = TestPlanFile.Read("postgres \"18\" {\n  schema \"db\"\n  migrate \"true\"\n  app-role \"app\"\n}\n" + RunnerGround.Tier("db", "  needs \"postgres\"\n"));
+        var postgres = await SharedTestServices.Postgres();
+
+        Assert.Null(await ServiceSetup.GoneAsync(plan, plan.Tiers[0], [postgres with { AdminPassword = "not-its-password" }], CancellationToken.None));
+        var gone = await ServiceSetup.GoneAsync(plan, plan.Tiers[0], [postgres with { Port = Runs.LoopbackPort.Pick() }], CancellationToken.None);
+
+        Assert.Contains("postgres 18 on 127.0.0.1", gone);
     }
 
     [Fact]
