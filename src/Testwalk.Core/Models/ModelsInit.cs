@@ -8,7 +8,7 @@ namespace Testwalk.Models;
 
 /// <summary>
 /// <c>testwalk init models [stack] [--name entity]</c>: a <c>models</c> directory with one starter lifecycle model, a
-/// statewalk driver skeleton for the project's stack, and the tier that checks the model and drives the
+/// statewalk driver skeleton for the project's stack (for Python, Node and Go on a kit that speaks the protocol), and the tier that checks the model and drives the
 /// product through it, which fails until the driver reaches the product. A kw app gets its <c>kw check</c> and <c>kw verify</c> lines instead: its
 /// statechart is its model. Files that exist are kept; the test file is created, or the tiers appended to it, or,
 /// when it already has a <c>models</c> tier, printed for the reader to merge. For Go, <c>--seams</c> adds the pause points
@@ -44,7 +44,7 @@ public static partial class ModelsInit
             $"no project file found here to tell the language by; name the driver's: init models {string.Join("|", Stacks)} "
             + "(python suits a product in any language: the driver uses it from outside, by its routes or commands)");
 
-        if (seams && stack != "go")
+        if (seams && !Templates.Embeds(stack, "seams"))
             throw new AdapterInitRefusedException($"--seams writes Go pause points, and the stack here is {stack}" + (stack == "dotnet" ? "; for .NET they are the package Statewalk.Seams" : ""));
 
         void Write(string relative, string content)
@@ -73,9 +73,11 @@ public static partial class ModelsInit
             Write($"models/{name}.kdl", Templates.Model(name, machine));
             Write("models/README.md", Templates.Readme(name));
             var (files, driver) = Templates.Driver(stack, name, machine);
-            foreach (var (path, content) in files) Write(path, content);
+            // The kit belongs to the skeleton written on it: beside a driver that was there before, its Go names could clash.
+            var kit = files.Any(f => File.Exists(Path.Combine(repo, f.Path))) ? [] : Templates.Embedded(stack, "kit").ToList();
+            foreach (var (path, content) in files.Concat(kit)) Write(path, content);
             if (seams)
-                foreach (var (path, content) in Templates.GoSeams()) Write(path, content);
+                foreach (var (path, content) in Templates.Embedded(stack, "seams")) Write(path, content);
             tiers = Templates.Tiers(name, driver, docker);
             if (!docker) written.Add("docker is not on this host's PATH, so the `statewalk \"tlc\"` line is a comment for now; `statewalk check` explores the same states without it");
         }

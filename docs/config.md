@@ -1225,7 +1225,9 @@ add to it instead.
 `models` tier: `check`, `tlc` (commented out when docker is not on `PATH`), `gen`, and `run` with the driver. `--seams` adds Go pause points.
 
 If you omit the language, testwalk picks the driver from the project files in the current directory. .NET (using
-`Statewalk.DriverKit`), Node, Go, and Rust each get their own driver. Python (`pyproject.toml`, `setup.py`, `manage.py`,
+`Statewalk.DriverKit`), Node, Go, and Rust each get their own driver. The Python, Node and Go drivers come with a kit beside
+them (`statewalk_io.py`, `.mjs`, `.go`), a file of yours to change: it speaks statewalk's protocol, and has a wait helper and a test clock.
+A driver that was there before is kept, and gets no kit. Python (`pyproject.toml`, `setup.py`, `manage.py`,
 `requirements.txt`) and C++ get the Python driver, which drives the product from outside; so does a directory whose only
 project file is `pom.xml`, `build.gradle`, `build.gradle.kts`, `Gemfile`, `composer.json`, `mix.exs`, or `Package.swift`.
 Pass `python` to get the Python driver anywhere. A kw app gets `kw check` and `kw verify` lines and a named-only

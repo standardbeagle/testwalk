@@ -17,9 +17,9 @@ page lists what works well alongside them.
 
 | You want to | Use |
 |---|---|
-| Write a driver without the protocol code | `Statewalk.DriverKit` on .NET. For other languages `testwalk init models` writes a skeleton in Node, Go, Rust or Python with the protocol in place. See [The models tier](/testwalk/concepts/models/). |
-| Wait for something to finish in a driver | Poll the app until it reaches the expected state or hits a timeout, and include the last state seen in the message. |
-| Test timeouts without sleeping | Give the app a test clock. In the model, put `clock` on the `environment=#true` action for time passing; the driver includes `clock` in its `hello` and moves the app's clock on `advance`. |
+| Write a driver without the protocol code | `Statewalk.DriverKit` on .NET. For Python, Node/TypeScript and Go, `testwalk init models` writes a driver kit, one file, beside the driver; for Rust, a skeleton with the protocol in it. See [The models tier](/testwalk/concepts/models/). |
+| Wait for something to finish in a driver | The kit's `wait_until` (`waitUntil`, `WaitUntil`): it reads until a condition holds, and at its limit fails with the last value seen. In another language, poll the same way. |
+| Test timeouts without sleeping | Give the app a test clock. In the model, put `clock` on the `environment=#true` action for time passing; the driver moves the app's clock when statewalk sends `advance`. The Python, Node and Go kits have a `Clock` for an app whose clock you can pass in; elsewhere, include `clock` in the `hello` and answer `advance` yourself. |
 
 ## Races
 

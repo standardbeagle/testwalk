@@ -77,21 +77,21 @@ public sealed class FirstModelTests
         // The bindings a user would write, against a product that is a dictionary.
         var driver = Path.Combine(sample.Repo, "models/driver/driver.py");
         var text = File.ReadAllText(driver);
-        text = Bound(text, "return {\"result\": \"unsupported\", \"message\": \"reset is not bound yet", "return {\"result\": \"ok\"}");
-        text = Bound(text, "bound = perform.get(", "bound = act");
-        text = Bound(text, "return {\"result\": \"unsupported\", \"message\": \"observe is not bound yet", "return {\"result\": \"ok\", \"state\": ids[req[\"instance\"]], \"fields\": {}}");
-        text = text.Replace("def handle(req):", """
+        text = Bound(text, "return unsupported(\"reset is not bound yet", "return ok()");
+        text = Bound(text, "return unsupported(\"observe is not bound yet", "return ok(ids[request[\"instance\"]])");
+        text = Bound(text, "# \"create\": create,", "**dict.fromkeys([\"create\", \"publish\", \"unpublish\", \"archive\"], act),");
+        text = text.Replace("ACTIONS = {", """
             MOVES = {("None", "create"): "Draft", ("Draft", "publish"): "Active", ("Active", "unpublish"): "Draft",
                      ("Draft", "archive"): "Archived", ("Active", "archive"): "Archived"}
 
-            def act(req):
-                to = MOVES.get((ids.get(req["instance"], "None"), req["action"])) if req["role"] == "owner" else None
+            def act(request):
+                to = MOVES.get((ids.get(request["instance"], "None"), request["action"])) if request["role"] == "owner" else None
                 if to is None:
-                    return {"result": "refused", "code": "no"}
-                ids[req["instance"]] = to
-                return {"result": "done"}
+                    return refused("no")
+                ids[request["instance"]] = to
+                return done()
 
-            def handle(req):
+            ACTIONS = {
             """);
         File.WriteAllText(driver, text);
 
