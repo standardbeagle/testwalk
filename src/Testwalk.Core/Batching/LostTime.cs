@@ -3,7 +3,7 @@ using Testwalk.Engine;
 namespace Testwalk.Batching;
 
 /// <summary>
-/// How much of the clock's time this process did not have: a scheduler froze it, or the machine slept. Found as a look that
+/// How much of the clock's time this process did not have: a scheduler froze it. Found as a look that
 /// comes far later than it was due, the same way <see cref="Silence"/> tells a freeze from a silent test.
 /// </summary>
 public sealed class LostTime : IDisposable
@@ -27,7 +27,19 @@ public sealed class LostTime : IDisposable
         _ = WatchAsync(_done.Token);
     }
 
-    public TimeSpan Total => TimeSpan.FromTicks(Interlocked.Read(ref _ticks));
+    /// <summary>
+    /// All of it until now. Work that saw this grow was overlapped by a pause: its own timers went on, so a time-out it reports from
+    /// then on says nothing. A pause of less than 5 s is not told from a busy host.
+    /// </summary>
+    public TimeSpan Total
+    {
+        get
+        {
+            // After a pause the work's own word may come before the next look is due.
+            LookNow();
+            return TimeSpan.FromTicks(Interlocked.Read(ref _ticks));
+        }
+    }
 
     /// <summary>The host's CPU stall in that time.</summary>
     public TimeSpan Stall => TimeSpan.FromTicks(Interlocked.Read(ref _stall));
@@ -38,12 +50,11 @@ public sealed class LostTime : IDisposable
     /// </summary>
     public async Task<(TimeSpan Time, TimeSpan Stall)> IdleAsync(Task change)
     {
-        LookNow();
-        var (since, lost, stalled, lostStall) = (_time.GetTimestamp(), Total, _pressure?.SomeTotal(), Stall);
+        var (lost, since, stalled, lostStall) = (Total, _time.GetTimestamp(), _pressure?.SomeTotal(), Stall);
         await Task.WhenAny(change);
         // A freeze that ended with the change is counted here, and not once more by the next look.
-        LookNow();
-        var time = _time.GetElapsedTime(since) - (Total - lost);
+        var lostNow = Total;
+        var time = _time.GetElapsedTime(since) - (lostNow - lost);
         var stall = HostLoad.Stalled(stalled, _pressure?.SomeTotal()) - (Stall - lostStall);
         return (time > TimeSpan.Zero ? time : TimeSpan.Zero, stall > TimeSpan.Zero ? stall : TimeSpan.Zero);
     }

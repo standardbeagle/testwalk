@@ -22,28 +22,16 @@ public sealed class KeptModelTests
         Assert.True(JsonDocument.Parse(ModelRun.Json(stdout)).RootElement.GetProperty("ok").GetBoolean(), stdout);
     }
 
-    [Theory]
-    // The lock: a second run may take the notes of one that is going on.
-    [InlineData("(a is CutA or a is DoneA) and tree is Same and notes is Some", "tree is Same and notes is Some", "one-has-the-notes")]
-    // The key: the notes are found whatever the tree is now.
-    [InlineData("(a is CutA or a is DoneA) and tree is Same and notes is Some", "(a is CutA or a is DoneA) and notes is Some", "never-for-another-tree")]
-    // Reading the tree again before a line is written.
-    [InlineData("action \"settle\" {\n        move from=\"Waiting\" to=\"Written\" {\n            effect machine=\"Notes\" from=\"Empty\" to=\"Some\"\n        }\n        requires \"a is RunsA and tree is Same\"",
-        "action \"settle\" {\n        move from=\"Waiting\" to=\"Written\" {\n            effect machine=\"Notes\" from=\"Empty\" to=\"Some\"\n        }\n        requires \"a is RunsA\"", "used-only-when-proved")]
-    // The strike: a pass that did not stand stays in the file.
-    [InlineData("move from=\"Written\" to=\"Refuted\" {\n            effect machine=\"Notes\" from=\"Some\" to=\"Empty\"\n        }", "move from=\"Written\" to=\"Refuted\"", "used-only-when-proved")]
-    public async Task Without_a_rule_the_check_finds_the_fault(string rule, string without, string invariant)
+    [Fact]
+    public async Task Without_a_rule_the_check_finds_the_fault()
     {
-        var text = await File.ReadAllTextAsync(Model);
-        Assert.Equal(2, text.Split(rule).Length);
         using var temp = new TempDir();
-        var broken = Path.Combine(temp.Path, "kept.kdl");
-        await File.WriteAllTextAsync(broken, text.Replace(rule, without, StringComparison.Ordinal));
 
-        var (exit, stdout, _) = await ModelRun.Statewalk(["check", broken, "--out", Path.Combine(temp.Path, "out"), "--json"]);
+        var (exit, stdout, stderr) = await ModelRun.Statewalk(["check", Model, "--variants", "--out", temp.Path]);
 
-        Assert.True(exit != 0, stdout);
-        Assert.Contains(invariant, ModelRun.Violated(stdout));
+        Assert.True(exit == 0, $"{stdout}\n{stderr}");
+        foreach (var variant in new[] { "two-holders", "found-for-any-tree", "tree-not-read-again", "failed-taken-as-proved", "lost-on-a-stop" })
+            Assert.Contains(variant, stdout);
     }
 
     [Fact]

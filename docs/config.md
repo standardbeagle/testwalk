@@ -984,7 +984,8 @@ placeholders. The command's options (`--fail-fast`, `--no-schedule`, `--no-histo
 
 stdout carries one `testwalk.event/1` JSON line per failure or flake as it happens, then the result line,
 which is still the last line and the same object as before (`--events none` leaves the result alone there), plus
-its counts: `"tests": {"passed": N, "failed": N, "skipped": N, "tiers": {"<tier>": {...}}}`, and for a run with models
+its counts: `"tests": {"passed": N, "failed": N, "skipped": N, "kept": N, "tiers": {"<tier>": {...}}}` (`kept` of the passed were
+[taken over from a run that was cut short](scheduling.md#going-on-from-a-run-that-was-cut-short)), and for a run with models
 `"models": {"driven": N, "undriven": N, "concept": N, "list": [...]}` ([What a model proves](#what-a-model-proves)).
 
 ### The models tier

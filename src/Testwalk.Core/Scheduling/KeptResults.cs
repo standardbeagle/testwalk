@@ -34,7 +34,7 @@ public sealed class KeptResults : IAsyncDisposable
     /// <summary>Notes older than this are not gone on from: what no key names (a service, a cache) has had time to change.</summary>
     public static readonly TimeSpan MaxAge = TimeSpan.FromHours(24);
 
-    /// <summary>How long a pass may wait for its line: the tree is read again at most this often.</summary>
+    /// <summary>How long a pass may wait for its line while its piece runs; at the piece's end its tier settles.</summary>
     public static readonly TimeSpan DefaultSettle = TimeSpan.FromSeconds(5);
 
     private static readonly JsonSerializerOptions Json = new()

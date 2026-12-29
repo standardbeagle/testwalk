@@ -109,6 +109,47 @@ public sealed class KeptRunTests
         Assert.Equal(All, Ran(ground));
     }
 
+    // A run that is killed outright has no moment to write anything, so what a piece proved has to be there before the next begins.
+    [Fact]
+    public async Task What_a_piece_proved_is_on_disk_when_the_next_piece_begins()
+    {
+        using var ground = Ground("t4");
+        using var stop = new CancellationTokenSource();
+        var run = ground.RunUntil(stop.Token, "--slots", "2");
+        // t0 waits in one slot, so the other took t1, t2, t3 and then t4, which waits too.
+        await RoomRunTests.Until(run, () => Ran(ground).Contains("t4"));
+
+        using var cat = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cat",
+            Directory.GetFiles(KeptResults.DirectoryUnder(ground.Home))) { RedirectStandardOutput = true })!;     // the run holds the file
+        var noted = await cat.StandardOutput.ReadToEndAsync();
+        await stop.CancelAsync();
+        await run;
+
+        Assert.Equal(["t1", "t2", "t3"], noted.Split('\n', StringSplitOptions.RemoveEmptyEntries)
+            .Select(l => JsonDocument.Parse(l).RootElement.GetProperty("test").GetString()!).Order(StringComparer.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task The_counts_say_how_much_was_taken_over_whether_the_run_passes_or_fails(bool passes)
+    {
+        using var ground = Ground();
+        var proved = await StopHalfWay(ground);
+        if (passes) File.Delete(Path.Combine(ground.Repo, "out/broken"));
+
+        var output = await ground.Run("--slots", "2", "--resume");
+
+        Assert.Equal(passes ? "pass" : "fail", output.Result);
+        var tests = output.Json.GetProperty("tests");
+        // Each test once, whichever start ran it.
+        Assert.Equal((passes ? 6 : 5, passes ? 0 : 1), (tests.GetProperty("passed").GetInt32(), tests.GetProperty("failed").GetInt32()));
+        Assert.Equal(proved.Length, tests.GetProperty("kept").GetInt32());
+        Assert.Equal(proved.Length, tests.GetProperty("tiers").GetProperty("unit").GetProperty("kept").GetInt32());
+        var summary = JsonDocument.Parse(File.ReadAllText(Path.Combine(ground.Caller, TestRun.SummaryFile))).RootElement;
+        Assert.Equal(proved.Length, summary.GetProperty("tiers")[0].GetProperty("kept").GetInt32());
+    }
+
     [Fact]
     public async Task A_run_its_scheduler_starts_again_goes_on_without_being_asked_to()
     {
