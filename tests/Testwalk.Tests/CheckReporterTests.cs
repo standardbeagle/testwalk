@@ -116,11 +116,10 @@ public sealed class CheckReporterTests
     {
         using var ground = RunnerGround.Create("build \"sh\" \"build.sh\"\n" + RunnerGround.Tier("unit"));
         ground.Write("src/A.cs", "");
-        ground.Write("build.sh", """
-            here=$(pwd -W 2>/dev/null || pwd)   # as Windows writes it, where Git's sh has a way of its own
-            echo "$here/src/A.cs(3,9): warning CS0168: unused [$here/a.csproj]"
-            echo "$here/src/A.cs(12,5): error CS1002: ; expected [$here/a.csproj]"
-            echo "$here/src/A.cs(12,5): error CS1002: ; expected [$here/a.csproj]"
+        ground.Write("build.sh", $"""
+            echo '{ground.Repo}/src/A.cs(3,9): warning CS0168: unused [{ground.Repo}/a.csproj]'
+            echo '{ground.Repo}/src/A.cs(12,5): error CS1002: ; expected [{ground.Repo}/a.csproj]'
+            echo '{ground.Repo}/src/A.cs(12,5): error CS1002: ; expected [{ground.Repo}/a.csproj]'
             exit 1
             """);
         var beagleterm = FakeBeagleTerm.In(ground);

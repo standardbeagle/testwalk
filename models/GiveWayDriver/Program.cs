@@ -132,7 +132,7 @@ sealed class GiveWayDriver : IDriverHandler
     {
         if (Log().LastOrDefault(l => l[1] == command) is not { } last) return command == Plain ? "Unstarted" : "Waits";
         if (last[0] == "end") return "Ended";
-        return ProcFs.Stat(int.Parse(last[2])) is { HasEnded: false } ? "Runs" : "Stopped";
+        return RunProcesses.Host.Find(int.Parse(last[2])) is { } process && RunProcesses.Host.Lives(process) ? "Runs" : "Stopped";
     }
 
     private int Count(string word, string command) => Log().Count(l => l[0] == word && l[1] == command);
