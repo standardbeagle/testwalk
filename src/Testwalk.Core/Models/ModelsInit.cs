@@ -8,7 +8,7 @@ namespace Testwalk.Models;
 
 /// <summary>
 /// <c>testwalk init models [stack] [--name entity]</c>: a <c>models</c> directory with one starter lifecycle model, a
-/// statewalk driver skeleton for the project's stack, and the tier that checks the model and drives the
+/// statewalk driver skeleton for the project's stack (for Python, Node and Go on a kit that speaks the protocol), and the tier that checks the model and drives the
 /// product through it, which fails until the driver reaches the product. A kw app gets its <c>kw check</c> and <c>kw verify</c> lines instead: its
 /// statechart is its model. Files that exist are kept; the test file is created, or the tiers appended to it, or,
 /// when it already has a <c>models</c> tier, printed for the reader to merge. For Go, <c>--seams</c> adds the pause points
@@ -73,7 +73,9 @@ public static partial class ModelsInit
             Write($"models/{name}.kdl", Templates.Model(name, machine));
             Write("models/README.md", Templates.Readme(name));
             var (files, driver) = Templates.Driver(stack, name, machine);
-            foreach (var (path, content) in files) Write(path, content);
+            // The kit belongs to the skeleton written on it: beside a driver that was there before, its Go names could clash.
+            var kit = files.Any(f => File.Exists(Path.Combine(repo, f.Path))) ? [] : Templates.Embedded(stack, "kit").ToList();
+            foreach (var (path, content) in files.Concat(kit)) Write(path, content);
             if (seams)
                 foreach (var (path, content) in Templates.Embedded(stack, "seams")) Write(path, content);
             tiers = Templates.Tiers(name, driver, docker);
