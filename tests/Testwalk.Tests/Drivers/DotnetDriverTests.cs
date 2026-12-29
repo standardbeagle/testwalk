@@ -163,7 +163,7 @@ public sealed class DotnetDriverTests
 
                 [Xunit.Theory]
                 [Xunit.MemberData(nameof(Rows), DisableDiscoveryEnumeration = true)]
-                public void Breaks_once(Row row) => Xunit.Assert.True(row.Number != 2, "the second row broke\nExit code: 1");
+                public void Breaks_once(Row row) => Xunit.Assert.True(row.Number != 2, "the second row broke\nExit code: 1\nTotal tests: Unknown\nTest Run Aborted.");
             }
             """);
         sample.Write("testwalk.kdl", $"tier \"unit\" {{\n  driver \"dotnet\" \"{project}\"\n  flake-retries 0\n}}\n");
@@ -195,8 +195,8 @@ public sealed class DotnetDriverTests
                 public void Dies_on_the_second(int row)
                 {
                     if (row == 1) return;
-                    System.Threading.Thread.Sleep(1000); // until the first row's result is printed
-                    System.Environment.FailFast("died");
+                    System.Threading.Thread.Sleep(3000); // until the first row's result is printed: VSTest sends them in batches
+                    System.Environment.Exit(3); // without a stack trace, which would push that result out of the tail
                 }
             }
             """);
@@ -205,7 +205,8 @@ public sealed class DotnetDriverTests
         var run = await sample.RunAsync([]);
 
         Assert.True(run.Exit == 1, run.ToString());
-        Assert.Contains("Crash.CrashTests.Dies_on_the_second", run.Of("fail").Select(e => e.GetProperty("test").GetString()));
+        var failure = run.Of("fail").First(e => e.GetProperty("test").GetString() == "Crash.CrashTests.Dies_on_the_second");
+        Assert.Contains("assed Crash.CrashTests.Dies_on_the_second(row: 1)", failure.GetProperty("output").GetString());
     }
 
     [Fact]
@@ -235,7 +236,9 @@ public sealed class DotnetDriverTests
         var run = await sample.RunAsync([]);
 
         Assert.True(run.Exit == 1, run.ToString());
-        Assert.Equal("Slow.SlowTests.Hangs_on_the_second", Assert.Single(run.Of("fail")).GetProperty("test").GetString());
+        var failure = Assert.Single(run.Of("fail"));
+        Assert.Equal("Slow.SlowTests.Hangs_on_the_second", failure.GetProperty("test").GetString());
+        Assert.Contains("Passed Slow.SlowTests.Hangs_on_the_second(row: 1)", failure.GetProperty("output").GetString());
     }
 
     private static void WriteVstestProject(SampleGround sample)

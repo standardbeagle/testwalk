@@ -131,7 +131,7 @@ public sealed partial class DotnetDriver : IBuiltinDriver
                 if (outcome != DriverOutcome.Fail) await Flush();
                 return;
             }
-            cutShort |= (_platform ? PlatformCutShort() : VstestCutShort()).IsMatch(line);
+            cutShort |= _platform && PlatformCutShort().IsMatch(line);
             if (pending is null) return;
             if (inName)
             {
@@ -159,8 +159,10 @@ public sealed partial class DotnetDriver : IBuiltinDriver
             _void = $"dotnet test was killed (exit {result.ExitCode}, SIGKILL: the OOM killer or a memory limit) before it reported {ids.Count(i => !reported.Contains(i))} tests";
             return (result.ExitCode, null);
         }
-        // A failure's own message can read like an assembly's exit code; dotnet test then still exits as after failed tests.
-        if (result.ExitCode < 128 && (!cutShort || result.ExitCode is 0 or 2 or 8))
+        // Exit 0, 2 (failed tests) and 8 (no tests) end a whole run; 1 is VSTest's for failed tests and for a run cut short,
+        // and the test platform's for a solution whose projects ended differently.
+        cutShort |= !_platform && VstestCutShort().IsMatch(result.Stderr);
+        if (result.ExitCode is 0 or 2 or 8 || (result.ExitCode == 1 && !cutShort))
             foreach (var passed in cases.Values.Where(c => reported.Add(c.Test))) await emit(passed);
         foreach (var id in ids.Where(i => !reported.Contains(i)))
             await emit(new DriverEvent(id, DriverOutcome.Fail, null, $"dotnet test exited {result.ExitCode} without reporting this test", ToolProcess.Tail(result.Printed), Repro(id)));
@@ -308,8 +310,8 @@ public sealed partial class DotnetDriver : IBuiltinDriver
     [GeneratedRegex(@"[\[(](?:<\s*)?\d[\d.,]*\s*(?:ms|s|m|h)(?:\s+\d[\d.,]*\s*(?:ms|s|m|h))*[\])]\s*$|^  Error Message:")]
     private static partial Regex NameEnd();
 
-    // The test host died, or was stopped, with tests still to run ("Test Run Aborted." itself goes to stderr).
-    [GeneratedRegex(@"^Total tests: Unknown\b")]
+    // The test host died, or was stopped, with tests still to run. VSTest says so on stderr; a failure's message is on stdout.
+    [GeneratedRegex(@"^Test Run (?:Aborted|Canceled)\.", RegexOptions.Multiline)]
     private static partial Regex VstestCutShort();
 
     // The same: an assembly's exit code other than passed (0), failed tests (2) or no tests (8).
