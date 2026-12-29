@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The statewalk driver of models/service-lease.kdl: it drives testwalk's real ServiceLease, with a script for docker. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Statewalk.DriverKit" Version="1.2.0" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Testwalk.Core/Testwalk.Core.csproj" />
+    <!-- A lease's watcher ends as `testwalk services release`: the testwalk.dll beside the library. -->
+    <ProjectReference Include="../../src/Testwalk/Testwalk.csproj" />
+  </ItemGroup>
+</Project>

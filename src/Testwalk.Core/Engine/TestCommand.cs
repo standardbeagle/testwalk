@@ -222,17 +222,20 @@ public static class TestCommand
         // run waits for its health check rather than failing its tiers on a refused connection. Without
         // docker, or for a container the file names but docker does not have, nothing is started and the
         // run goes on as before (its setup then names the service that does not answer).
-        if (ServiceSetup.Needed(plan, tiers).Select(s => ServiceSetup.HostFor(plan, s, services)!).ToArray() is { Length: > 0 } needed
-            && DockerCli.Find(environment("PATH")) is { } docker)
+        var needed = ServiceSetup.Needed(plan, tiers).Select(s => ServiceSetup.HostFor(plan, s, services)!).ToArray();
+        var docker = needed.Length > 0 ? DockerCli.Find(environment("PATH")) : null;
+        // Held until this method is left, whichever way: the last run that lets go has the services it shares stopped.
+        using var lease = docker is null ? null : new ServiceLease(docker, ServiceLease.DirectoryUnder(home), needed.Select(s => s.Container));
+        if (docker is not null && lease is not null)
         {
             try
             {
-                var (started, absent) = await ServicesCommand.StartStoppedAsync(docker, needed, ct);
+                var (started, absent) = await ServicesCommand.StartStoppedAsync(docker, lease, needed, ct);
                 foreach (var container in started) await stderr.WriteLineAsync($"testwalk: started {container}, which was stopped; it is healthy");
                 foreach (var container in absent)
                     await stderr.WriteLineAsync($"testwalk: {servicesFile} names {container}, which docker does not have; `{ServicesCommand.UpCommand}` makes it");
             }
-            catch (DockerException e)
+            catch (Exception e) when (e is DockerException or IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
             {
                 var unready = new CheckResult.Unreadable($"a test service this run needs could not be started: {e.Message}");
                 status?.Ended(unready, stopped: false);

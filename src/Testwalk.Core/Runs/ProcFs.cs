@@ -75,6 +75,9 @@ public static class ProcFs
             text[nameStart..nameEnd]);
     }
 
+    /// <summary>Whether the process that had <paramref name="pid"/> and began at <paramref name="startTime"/> still runs.</summary>
+    public static bool Lives(int pid, long startTime) => Stat(pid) is { HasEnded: false } now && now.StartTime == startTime;
+
     /// <summary>
     /// Every process below <paramref name="root"/> now (its children, theirs, and so on; not the
     /// root) whose pid was assigned no earlier than <paramref name="bornSince"/>'s, parents before

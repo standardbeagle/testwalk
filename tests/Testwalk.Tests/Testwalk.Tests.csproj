@@ -19,6 +19,8 @@
   <ItemGroup>
     <!-- The .NET adapter's one file that needs only the BCL, compiled here to be tested. -->
     <Compile Include="..\..\src\Testwalk.Core\Engine\Adapters\dotnet\ClientCookies.cs" Link="Adapters/ClientCookies.cs" />
+    <!-- The stand-in for docker the driver of models/service-lease.kdl uses. -->
+    <Compile Include="..\..\models\ServiceLeaseDriver\FakeDocker.cs" Link="Support/FakeDocker.cs" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\Testwalk.Core\Testwalk.Core.csproj" />

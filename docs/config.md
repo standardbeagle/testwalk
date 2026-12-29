@@ -175,9 +175,18 @@ bound to `127.0.0.1` with CPU and memory caps: `testwalk services up` makes or s
 credentials generated on the host into `~/.config/testwalk/test-services.kdl`, mode 0600, never
 printed). A tier that needs a service this host lacks is `missing` naming that command.
 
-The services are meant to stop when nothing uses them and start on demand. testwalk does not stop
-them itself: a host may run an idle stopper that `docker stop`s a service no connection or run has
-used for a while, and it should stop, never remove, so the container keeps its port and password.
+The services stop when nothing uses them and start on demand. Two minutes after the last run that uses a service has
+ended, however it ended, the service is stopped (`docker stop`, never a removal, so the container keeps its port and
+password). Runs that follow each other within that time do not wait for a new start: a stopped Keycloak takes about 15 s.
+testwalk stops only a container that a run started. One that somebody started, with `testwalk services up` or
+`docker start`, stays up, and `up` also keeps one that a run started.
+
+The runs that use a service are noted in `~/.local/state/testwalk/service-leases/<container>.json`, so they have to share a
+home directory, and a testwalk up to 0.6.0 notes nothing: use one version on a host. A small shell waits for each run's end.
+A scheduler that clears up what a command left behind with a SIGTERM ends its two minutes early, and the service stops then.
+When the shell is killed outright, the service may stay up; an idle stopper on the host, which stops a service nothing has
+used for a while, covers that.
+
 Before its builds, `testwalk` starts each service its
 tiers need whose container is stopped (`docker start`, never a recreate, so the port and password the
 file keeps stay the container's) and waits for its health check; a start that fails is `unreadable`

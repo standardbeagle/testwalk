@@ -1,0 +1,81 @@
+// One of the host's shared test services and two runs that use it, as src/Testwalk.Core/Engine/ServiceLease.cs shares it: a run
+// starts the service or joins it, and once it has ended its watcher waits the grace period and then stops the service, if a run
+// started it and no other run counts as a user.
+//   statewalk check service-lease.kdl
+// ServiceLeaseModelTests takes the count of the other users away, and the check must then fail.
+// However a run ends (passed, failed, stopped, SIGKILL) is one action, since its watcher sees only that its pipe closed.
+// The driver (ServiceLeaseDriver/) drives the real ServiceLease and its real watchers, with a script for docker.
+model "service-lease"
+
+actor "host" role="system"
+
+machine "Service" {
+    state "Stopped" initial=#true terminal=#true observe="its container does not run"
+    state "ByRun" terminal=#true observe="a run started its container"
+    state "ByHand" terminal=#true observe="somebody else started its container, or asked for it to be up"
+    instance "service"
+
+    action "up" environment=#true {
+        move from="Stopped" to="ByHand"
+        move from="ByRun" to="ByHand"
+        roles "system"
+    }
+    // The host's idle stopper, or a person: never under a run that uses it.
+    action "stopIdle" environment=#true {
+        move from="ByRun" to="Stopped"
+        move from="ByHand" to="Stopped"
+        requires "count(Run, Uses, Unwatched) == 0"
+        roles "system"
+    }
+}
+
+machine "Run" {
+    state "Waits" initial=#true terminal=#true observe="not started"
+    state "Uses" observe="runs, and its watcher waits for its end"
+    state "Unwatched" observe="runs, but its watcher was killed"
+    state "InGrace" observe="has ended; its watcher waits the grace period"
+    state "Gone" terminal=#true observe="has ended, and so has its watcher, by itself"
+    state "Killed" terminal=#true observe="has ended, and nobody released its lease"
+    instance "a"
+    instance "b"
+
+    action "start" {
+        move from="Waits" to="Uses" {
+            effect machine="Service" from="Stopped" to="ByRun"
+        }
+        requires "service is Stopped"
+        roles "system"
+    }
+    action "join" {
+        move from="Waits" to="Uses"
+        requires "not (service is Stopped)"
+        roles "system"
+    }
+    action "end" {
+        move from="Uses" to="InGrace"
+        move from="Unwatched" to="Killed"
+        roles "system"
+    }
+    action "killWatcher" environment=#true {
+        move from="Uses" to="Unwatched"
+        move from="InGrace" to="Killed"
+        roles "system"
+    }
+    action "graceOverLast" environment=#true {
+        move from="InGrace" to="Gone" {
+            effect machine="Service" from="ByRun" to="Stopped"
+        }
+        requires "service is ByRun and count(Run, Uses, Unwatched, InGrace) == 1"
+        roles "system"
+    }
+    action "graceOverOther" environment=#true {
+        move from="InGrace" to="Gone"
+        requires "not (service is ByRun) or count(Run, Uses, Unwatched, InGrace) > 1"
+        roles "system"
+    }
+}
+
+// No run loses a service it uses.
+invariant "a-used-service-runs" "count(Run, Uses, Unwatched) > 0 => not (service is Stopped)"
+// What runs started stays up without them only when a run or its watcher was killed; the host's idle stopper is there for that.
+invariant "nothing-stays-up-for-nobody" "(service is ByRun and count(Run, Uses, Unwatched, InGrace) == 0) => count(Run, Killed) > 0"

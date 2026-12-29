@@ -382,7 +382,7 @@ public static class LedgerTeardown
 
     /// <summary>Whether the runner that wrote <paramref name="record"/> is still the process it names.</summary>
     public static bool RunnerAlive(LedgerRecord record) =>
-        ProcFs.Stat(record.Runner.Pid) is { } stat && stat.StartTime == record.Runner.StartTime && !stat.HasEnded;
+        ProcFs.Lives(record.Runner.Pid, record.Runner.StartTime);
 
     /// <summary>Whether the runner that wrote <paramref name="record"/> is this process: the run's own teardown, not a reap.</summary>
     private static bool RunnerIsThisProcess(LedgerRecord record) =>

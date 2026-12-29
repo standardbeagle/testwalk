@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **A run stops the test services it started.** Two minutes after the last run that uses the host's Postgres or Keycloak has ended,
+  killed runs included, testwalk stops the container; it used to stay up until something else on the host stopped it. A service you
+  started yourself, with `testwalk services up` or `docker start`, stays up
+  ([docs/config.md](docs/config.md#host-test-services)). Runs of testwalk 0.6.0 and earlier are not counted as users, so use one version on a host.
 - **`testwalk init models` writes a driver kit for Python, Node and Go**, one file beside the driver: it reads statewalk's requests, calls
   your functions and answers for them, with a wait helper that names the last value it saw and a test clock that `clock` actions in a
   model move. The skeletons, `samples/members`, `samples/jobqueue` and the Go template are on the kits.
@@ -16,6 +20,8 @@
   before it run again, and so does a models tier's command ([docs/scheduling.md](docs/scheduling.md#a-run-that-was-paused)).
 - **The result counts what was taken over** from a run that was cut short: `kept`, in the result line's `tests` and in each tier of
   `summary.json`, for a run that fails too.
+- **A dead link on `PATH` no longer aborts the run.** A link whose target is gone, loops or can't be reached ended testwalk with an
+  unhandled exception. It is now passed over, as a shell does, and the next `PATH` folder is searched.
 
 ## 0.6.0 (2026-12-29)
 
