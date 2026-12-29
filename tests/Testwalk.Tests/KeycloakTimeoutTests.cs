@@ -71,6 +71,25 @@ public sealed class KeycloakTimeoutTests
         Assert.Contains(realm, File.ReadAllText(Assert.Single(Directory.GetFiles(ground.Ledgers, "*.json"))));
     }
 
+    // A Keycloak's restart outlasted the held run's 60 s; its tier was gone, and the release waited for a reader until the job's limit.
+    [Fact]
+    public async Task A_held_run_that_was_stopped_is_released_with_nobody_left_to_read_it()
+    {
+        using var ground = RunnerGround.Create(RunnerGround.Tier("auth"));
+        ground.Cases("auth", "a passed 0.01");
+        ground.HoldTier("auth");
+        using var stop = new CancellationTokenSource();
+        var held = await ground.UntilHeld("auth", ground.RunUntil(stop.Token));
+        await stop.CancelAsync();
+        await held.Run;
+
+        // Off this thread: opening a FIFO blocks the one that opens it.
+        var run = await Task.Run(held.Release).WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.True(run.Exit == CheckExitCodes.Unreadable, run.ToString());
+        Assert.Contains("the run was stopped", run.ToString());
+    }
+
     [Fact]
     public async Task A_cancellation_the_caller_asked_for_stays_a_cancellation()
     {

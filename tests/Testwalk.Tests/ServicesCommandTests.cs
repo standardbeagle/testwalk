@@ -137,6 +137,33 @@ public sealed class ServicesCommandTests(PostgresServiceFixture services) : ICla
         Assert.Equal(id, await Docker.RunAsync(["container", "inspect", "-f", "{{.Id}}", services.Postgres.Container], null, CancellationToken.None));
     }
 
+    // Its health check goes on failing inside a long start period, as a Keycloak's does that never gets up.
+    [Fact]
+    public async Task A_wait_for_a_container_that_does_not_come_up_says_what_it_waited_for_when_stopped()
+    {
+        var container = $"{services.Prefix}never-up";
+        var image = HostServiceImage.All.Single(i => i.Kind == HostServiceKind.Postgres && i.Major == "18").Image;
+        using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(1));
+        try
+        {
+            await Docker.RunAsync(["run", "-d", "--name", container, "--label", TmanRunLabel.For(Environment.GetEnvironmentVariable("TMAN_RUN_ID")),
+                "--memory", "64m", "--memory-swap", "64m", "--health-cmd", "false", "--health-interval", "1s", "--health-start-period", "300s",
+                "--entrypoint", "sh", image, "-c", "echo still building; exec sleep 600"], null, deadline.Token);
+            using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+
+            var stopped = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Docker.WaitHealthyAsync(container, stop.Token).WaitAsync(deadline.Token));
+
+            Assert.Contains($"{container} was not healthy", stopped.Message);
+            Assert.Contains("running, starting", stopped.Message);
+            Assert.Contains("still building", stopped.Message);
+        }
+        finally
+        {
+            using var cleanup = new CancellationTokenSource(TimeSpan.FromMinutes(1));
+            await Docker.RunAsync(["rm", "-f", container], null, cleanup.Token);
+        }
+    }
+
     [Fact]
     public async Task Start_stopped_makes_nothing_for_a_container_docker_does_not_have()
     {

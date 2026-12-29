@@ -12,8 +12,13 @@ namespace Testwalk.Tests;
 /// </summary>
 [Trait("Tier", "Smoke")]
 [Trait("Service", "keycloak")]
-public sealed class KeycloakServiceSmokeTests(KeycloakServiceFixture services) : IClassFixture<KeycloakServiceFixture>
+public sealed class KeycloakServiceSmokeTests(KeycloakServiceFixture services) : IClassFixture<KeycloakServiceFixture>, IDisposable
 {
+    /// <summary>A test's own bound (xunit makes the class once per test): one that hangs fails, saying what docker was asked, well before the job's limit.</summary>
+    private readonly CancellationTokenSource _deadline = new(TimeSpan.FromMinutes(10));
+
+    public void Dispose() => _deadline.Dispose();
+
     private static readonly DockerCli Docker = DockerCli.Find(Environment.GetEnvironmentVariable("PATH"))
         ?? throw new InvalidOperationException("docker is not on PATH");
 
@@ -39,19 +44,19 @@ public sealed class KeycloakServiceSmokeTests(KeycloakServiceFixture services) :
     {
         var keycloak = services.Keycloak;
         var digest = HostServiceImage.All.Single(i => i.Kind == HostServiceKind.Keycloak).ConfigDigest;
-        var id = await Docker.RunAsync(["container", "inspect", "-f", "{{.Id}}", keycloak.Container], null, CancellationToken.None);
+        var id = await Docker.RunAsync(["container", "inspect", "-f", "{{.Id}}", keycloak.Container], null, _deadline.Token);
         var label = $"{{{{index .Config.Labels \"{HostServiceImage.ConfigLabel}\"}}}}";
-        Assert.Equal(digest, (await Docker.RunAsync(["container", "inspect", "-f", label, keycloak.Container], null, CancellationToken.None)).Trim());
+        Assert.Equal(digest, (await Docker.RunAsync(["container", "inspect", "-f", label, keycloak.Container], null, _deadline.Token)).Trim());
 
         // testwalk up to 0.5.0, on the same host, removes a Keycloak without its own digest under either label.
         var earlier = $"{{{{index .Config.Labels \"{HostServiceImage.EarlierConfigLabel}\"}}}}";
-        Assert.Equal("a9742349f38567b9", (await Docker.RunAsync(["container", "inspect", "-f", earlier, keycloak.Container], null, CancellationToken.None)).Trim());
+        Assert.Equal("a9742349f38567b9", (await Docker.RunAsync(["container", "inspect", "-f", earlier, keycloak.Container], null, _deadline.Token)).Trim());
 
         var again = await services.RunServices("up");
 
         Assert.True(again.Exit == 0, again.ToString());
-        Assert.Equal(id, await Docker.RunAsync(["container", "inspect", "-f", "{{.Id}}", keycloak.Container], null, CancellationToken.None));
-        var env = await Docker.RunAsync(["container", "inspect", "-f", "{{range .Config.Env}}{{println .}}{{end}}", keycloak.Container], null, CancellationToken.None);
+        Assert.Equal(id, await Docker.RunAsync(["container", "inspect", "-f", "{{.Id}}", keycloak.Container], null, _deadline.Token));
+        var env = await Docker.RunAsync(["container", "inspect", "-f", "{{range .Config.Env}}{{println .}}{{end}}", keycloak.Container], null, _deadline.Token);
         Assert.Contains("JAVA_OPTS_KC_HEAP=-Xms256m -Xmx1024m", env);
     }
 
@@ -60,7 +65,6 @@ public sealed class KeycloakServiceSmokeTests(KeycloakServiceFixture services) :
     [Fact]
     public async Task Keycloak_imports_a_run_s_realm_as_its_own_https_provider_with_no_network_and_refuses_it_without_the_authority()
     {
-        using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(10));
         var container = services.Keycloak.Container;
         using var ground = RunnerGround.Create(HeldRealmRun.PlanWithTier);
         HostServicesFile.Write(HostServicesFile.PathUnder(ground.Home), services.Services);
@@ -70,35 +74,38 @@ public sealed class KeycloakServiceSmokeTests(KeycloakServiceFixture services) :
         var held = await ground.UntilHeld("auth", HostServicesFixture.Run(ground));
         var issuer = held.Env["TESTWALK_TEST_OIDC_HTTPS_ISSUER"];
         var realm = $"wtt-{held.Env["TESTWALK_TEST_RUN"]}";
+        RunnerOutput run;
         try
         {
-            await Docker.RunAsync(["network", "disconnect", "bridge", container], null, deadline.Token);
+            await Docker.RunAsync(["network", "disconnect", "bridge", container], null, _deadline.Token);
             try
             {
-                Assert.Equal("0", (await Docker.RunAsync(["container", "inspect", "-f", "{{len .NetworkSettings.Networks}}", container], null, deadline.Token)).Trim());
+                Assert.Equal("0", (await Docker.RunAsync(["container", "inspect", "-f", "{{len .NetworkSettings.Networks}}", container], null, _deadline.Token)).Trim());
 
-                var imported = JsonNode.Parse(await Import(container, realm, issuer, deadline.Token))!;
+                var imported = JsonNode.Parse(await Import(container, realm, issuer, _deadline.Token))!;
 
                 Assert.Equal(issuer, (string?)imported["issuer"]);
                 Assert.Equal($"{issuer}/protocol/openid-connect/token", (string?)imported["tokenUrl"]);
             }
             finally
             {
-                await Docker.RunAsync(["network", "connect", "bridge", container], null, CancellationToken.None);
+                using var reconnect = new CancellationTokenSource(TimeSpan.FromMinutes(1));
+                await Docker.RunAsync(["network", "connect", "bridge", container], null, reconnect.Token);
             }
-
-            await Docker.RunAsync(["exec", "-u", "0", container, "rm", KeycloakTls.AuthorityPath], null, deadline.Token);
-            await Docker.RunAsync(["restart", container], null, deadline.Token);
-            await Docker.WaitHealthyAsync(container, deadline.Token);
-
-            await Assert.ThrowsAsync<DockerException>(() => Import(container, realm, issuer, deadline.Token));
-            Assert.Contains("PKIX path building failed", await Docker.RunAsync(["logs", container], null, deadline.Token));
         }
         finally
         {
-            var run = await held.Release();
-            Assert.True(run.Exit == 0, run.ToString());
+            run = await held.Release();
         }
+        Assert.True(run.Exit == 0, run.ToString());
+
+        // After the run: a restart can take longer than the 60 s a run has. The import is of master, the run's realm being gone.
+        await Docker.RunAsync(["exec", "-u", "0", container, "rm", KeycloakTls.AuthorityPath], null, _deadline.Token);
+        await Docker.RunAsync(["restart", container], null, _deadline.Token);
+        await Docker.WaitHealthyAsync(container, _deadline.Token);
+
+        await Assert.ThrowsAsync<DockerException>(() => Import(container, "master", issuer.Replace(realm, "master", StringComparison.Ordinal), _deadline.Token));
+        Assert.Contains("PKIX path building failed", await Docker.RunAsync(["logs", container], null, _deadline.Token));
     }
 
     // Asked inside the container, which needs no network, with the admin password its environment holds.
@@ -114,10 +121,10 @@ public sealed class KeycloakServiceSmokeTests(KeycloakServiceFixture services) :
     {
         var container = services.Keycloak.Container;
 
-        Assert.Equal("400 1000", (await Docker.RunAsync(["exec", container, "stat", "-c", "%a %u", KeycloakTls.KeyPath], null, CancellationToken.None)).Trim());
-        Assert.Equal("8080/tcp", (await Docker.RunAsync(["container", "inspect", "-f", "{{range $port, $_ := .HostConfig.PortBindings}}{{$port}}{{end}}", container], null, CancellationToken.None)).Trim());
+        Assert.Equal("400 1000", (await Docker.RunAsync(["exec", container, "stat", "-c", "%a %u", KeycloakTls.KeyPath], null, _deadline.Token)).Trim());
+        Assert.Equal("8080/tcp", (await Docker.RunAsync(["container", "inspect", "-f", "{{range $port, $_ := .HostConfig.PortBindings}}{{$port}}{{end}}", container], null, _deadline.Token)).Trim());
         Assert.DoesNotContain("PRIVATE KEY", services.Up.Stdout + services.Up.Stderr);
-        Assert.DoesNotContain("PRIVATE KEY", await Docker.RunAsync(["container", "inspect", container], null, CancellationToken.None));
+        Assert.DoesNotContain("PRIVATE KEY", await Docker.RunAsync(["container", "inspect", container], null, _deadline.Token));
     }
 
     // Between its creation and its certificate a Keycloak is not whole: a run that needs it does not start it, and the next `up` makes it again.
@@ -129,17 +136,18 @@ public sealed class KeycloakServiceSmokeTests(KeycloakServiceFixture services) :
         try
         {
             await Docker.RunAsync(["create", "--name", half.Container, "--label", TmanRunLabel.For(Environment.GetEnvironmentVariable("TMAN_RUN_ID")),
-                "--memory", "64m", "--memory-swap", "64m", image], null, CancellationToken.None);
+                "--memory", "64m", "--memory-swap", "64m", image], null, _deadline.Token);
 
             using var lease = new ServiceLease(Docker, ServiceLease.DirectoryUnder(services.Home), [half.Container], TimeSpan.Zero);
-            var (started, absent) = await ServicesCommand.StartStoppedAsync(Docker, lease, [half], CancellationToken.None);
+            var (started, absent) = await ServicesCommand.StartStoppedAsync(Docker, lease, [half], _deadline.Token);
 
             Assert.Empty(started);
             Assert.Equal<string>([half.Container], absent);
         }
         finally
         {
-            await Docker.RunAsync(["rm", "-f", half.Container], null, CancellationToken.None);
+            using var cleanup = new CancellationTokenSource(TimeSpan.FromMinutes(1));
+            await Docker.RunAsync(["rm", "-f", half.Container], null, cleanup.Token);
         }
     }
 
@@ -155,18 +163,19 @@ public sealed class KeycloakServiceSmokeTests(KeycloakServiceFixture services) :
         try
         {
             var id = await Docker.RunAsync(["run", "-d", "--name", old.Container, "--label", TmanRunLabel.For(Environment.GetEnvironmentVariable("TMAN_RUN_ID")),
-                "--memory", "64m", "--memory-swap", "64m", "--health-cmd", "false", "--health-interval", "1s", "--health-retries", "1", "--entrypoint", "sleep", image, "600"], null, CancellationToken.None);
+                "--memory", "64m", "--memory-swap", "64m", "--health-cmd", "false", "--health-interval", "1s", "--health-retries", "1", "--entrypoint", "sleep", image, "600"], null, _deadline.Token);
 
             var up = await ground.Run("services", "up");
 
             Assert.Contains($"{old.Container} was made with other settings than this build's", up.Stderr);
             Assert.Contains($"`docker rm -f {old.Container}` and `testwalk services up`", up.Stderr);
             Assert.Contains($"{old.Container}: kept", up.Stdout);
-            Assert.Equal(id.Trim(), (await Docker.RunAsync(["container", "inspect", "-f", "{{.Id}}", old.Container], null, CancellationToken.None)).Trim());
+            Assert.Equal(id.Trim(), (await Docker.RunAsync(["container", "inspect", "-f", "{{.Id}}", old.Container], null, _deadline.Token)).Trim());
         }
         finally
         {
-            await Docker.RunAsync(["rm", "-f", old.Container], null, CancellationToken.None);
+            using var cleanup = new CancellationTokenSource(TimeSpan.FromMinutes(1));
+            await Docker.RunAsync(["rm", "-f", old.Container], null, cleanup.Token);
         }
     }
 }
