@@ -1,3 +1,4 @@
+using Testwalk.Drivers;
 using Testwalk.Drivers.Builtin;
 
 namespace Testwalk.Tests;
@@ -174,6 +175,83 @@ public sealed class DotnetDriverTests
         var failure = Assert.Single(run.Of("fail"));
         Assert.Equal("Records.RecordTests.Breaks_once", failure.GetProperty("test").GetString());
         Assert.Contains("the second row broke", failure.GetProperty("message").GetString());
+    }
+
+    // The name of a generic theory's case has its type arguments, "Holds<Int32>(value: 1)", which the method's own name and the filter have not.
+    [Theory]
+    [InlineData("Sample.Tests")]
+    [InlineData("Old.Tests")]
+    public async Task A_generic_theory_is_run_and_told_by_its_method_s_name(string project)
+    {
+        using var sample = new SampleGround("dotnet");
+        if (project == "Old.Tests") WriteVstestProject(sample);
+        sample.Write($"{project}/GenericTests.cs", """
+            namespace Generics;
+
+            public class GenericTests
+            {
+                public static System.Collections.Generic.IEnumerable<object[]> Values() => [[1], ["a"], [new System.Collections.Generic.List<int> { 1 }]];
+
+                [Xunit.Theory]
+                [Xunit.MemberData(nameof(Values), DisableDiscoveryEnumeration = true)]
+                public void Holds_when_run<T>(T value) => Xunit.Assert.NotEqual("", value!.ToString());
+
+                [Xunit.Theory]
+                [Xunit.InlineData(1)]
+                [Xunit.InlineData("a")]
+                public void Holds_when_listed<T>(T value) => Xunit.Assert.NotEqual("", value!.ToString());
+
+                [Xunit.Theory]
+                [Xunit.MemberData(nameof(Values), DisableDiscoveryEnumeration = true)]
+                public void Breaks_on_text<T>(T value) => Xunit.Assert.False(value is string, "text broke");
+            }
+            """);
+        sample.Write("testwalk.kdl", $"tier \"unit\" {{\n  driver \"dotnet\" \"{project}\"\n  flake-retries 0\n}}\n");
+
+        var run = await sample.RunAsync([]);
+
+        Assert.True(run.Exit == 1, run.ToString());
+        var failure = Assert.Single(run.Of("fail"));
+        Assert.Equal("Generics.GenericTests.Breaks_on_text", failure.GetProperty("test").GetString());
+        Assert.Contains("text broke", failure.GetProperty("message").GetString());
+    }
+
+    // One project with failed tests (2) and one the filter leaves empty (8) make dotnet test exit 1, as a crash can.
+    [Fact]
+    public async Task A_test_s_own_text_is_not_read_as_an_assembly_s_exit_code()
+    {
+        using var sample = new SampleGround("dotnet");
+        Directory.CreateDirectory(Path.Combine(sample.Repo, "Other.Tests"));
+        foreach (var file in new[] { "Sample.Tests.csproj", "ArithmeticTests.cs" })
+            File.Copy(Path.Combine(sample.Repo, "Sample.Tests", file), Path.Combine(sample.Repo, "Other.Tests", file.Replace("Sample", "Other")));
+        sample.Write("All.slnx", """<Solution><Project Path="Sample.Tests/Sample.Tests.csproj" /><Project Path="Other.Tests/Other.Tests.csproj" /></Solution>""");
+        sample.Write("Sample.Tests/TextTests.cs", """
+            namespace Texts;
+
+            public record Row(string Text);
+
+            public class TextTests
+            {
+                public static Xunit.TheoryData<Row> Rows => new() { new Row("one\nExit code: 1\nend") };
+
+                [Xunit.Theory]
+                [Xunit.MemberData(nameof(Rows), DisableDiscoveryEnumeration = true)]
+                public void Holds(Row row) => Xunit.Assert.NotNull(row);
+
+                [Xunit.Fact]
+                public void Breaks() => Xunit.Assert.Fail("broke\nExit code: 1\nend");
+            }
+            """);
+        var driver = new DotnetDriver();
+        await driver.StartAsync(sample.Repo, ["All.slnx"], CancellationToken.None);
+        await driver.ListAsync(CancellationToken.None);
+        var events = new List<DriverEvent>();
+
+        var (exit, _) = await driver.RunAsync(["Texts.TextTests.Holds", "Texts.TextTests.Breaks"], sample.Home,
+            e => { events.Add(e); return Task.CompletedTask; }, CancellationToken.None);
+
+        Assert.Equal(1, exit);
+        Assert.Equal([("Texts.TextTests.Breaks", DriverOutcome.Fail), ("Texts.TextTests.Holds", DriverOutcome.Pass)], events.Select(e => (e.Test, e.Outcome)).Order());
     }
 
     [Theory]
