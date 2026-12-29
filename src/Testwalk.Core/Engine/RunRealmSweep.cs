@@ -84,7 +84,7 @@ public static class RunRealmSweep
         return swept.ToImmutable();
     }
 
-    // A call the deadline (or the HTTP client's own timeout) ended, not the caller's stop.
+    // A call the deadline ended, not the caller's stop.
     private static bool Unanswered(Exception e, CancellationToken ct) => e is OperationCanceledException && !ct.IsCancellationRequested;
 
     private static string Why(Exception e, CancellationToken ct, TimeSpan wait) =>

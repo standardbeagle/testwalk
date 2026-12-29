@@ -186,9 +186,10 @@ public static class LedgerTeardown
     /// <paramref name="services"/>, and checks each is gone; then removes its directories. Returns
     /// what is still there afterwards: a process killed but not yet gone is not a survivor, one the
     /// host would not let us kill (another user's) is; a database, role or realm still present, or one whose service
-    /// cannot be reached, is. Nothing here is cancelled: a teardown runs to its end on every way out.
+    /// cannot be reached or does not answer (a Keycloak within <paramref name="within"/>, <see cref="KeycloakAdmin.AnswerWithin"/>), is.
+    /// Nothing here is cancelled: a teardown runs to its end on every way out.
     /// </summary>
-    public static async Task<ImmutableArray<LedgerSurvivor>> TearDownAsync(LedgerRecord record, ImmutableArray<HostService> services)
+    public static async Task<ImmutableArray<LedgerSurvivor>> TearDownAsync(LedgerRecord record, ImmutableArray<HostService> services, TimeSpan? within = null)
     {
         var own = RunnerIsThisProcess(record);
         foreach (var resource in record.Resources.Reverse())
@@ -204,7 +205,7 @@ public static class LedgerTeardown
         {
             try
             {
-                survivors.AddRange(await DropServicesAsync(record, services));
+                survivors.AddRange(await DropServicesAsync(record, services, within));
             }
             catch (Exception e) when (e is FileNotFoundException or FileLoadException or TypeLoadException or BadImageFormatException)
             {
@@ -227,7 +228,7 @@ public static class LedgerTeardown
     }
 
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
-    private static async Task<List<LedgerSurvivor>> DropServicesAsync(LedgerRecord record, ImmutableArray<HostService> services)
+    private static async Task<List<LedgerSurvivor>> DropServicesAsync(LedgerRecord record, ImmutableArray<HostService> services, TimeSpan? within)
     {
         var survivors = new List<LedgerSurvivor>();
         // One admin connection per Postgres for the whole teardown, from the process's pool.
@@ -236,7 +237,7 @@ public static class LedgerTeardown
         {
             foreach (var resource in record.Resources.Reverse())
             {
-                if (await DropAsync(resource, services, sessions) is { } survivor) survivors.Add(survivor);
+                if (await DropAsync(resource, services, sessions, within) is { } survivor) survivors.Add(survivor);
             }
         }
         finally
@@ -248,7 +249,7 @@ public static class LedgerTeardown
 
     /// <summary>Drops one service resource and confirms it is gone; a survivor when it is not, or when its service cannot say.</summary>
     private static async Task<LedgerSurvivor?> DropAsync(LedgerResource resource, ImmutableArray<HostService> services,
-        Dictionary<int, NpgsqlConnection> sessions)
+        Dictionary<int, NpgsqlConnection> sessions, TimeSpan? within)
     {
         if (resource is not (LedgerDatabase or LedgerRole or LedgerRealm)) return null;
         var (kind, name, port, what) = resource switch
@@ -265,7 +266,7 @@ public static class LedgerTeardown
         {
             if (kind == HostServiceKind.Keycloak)
             {
-                var admin = new KeycloakAdmin(service);
+                var admin = new KeycloakAdmin(service, within);
                 await admin.DeleteRealmAsync(name, CancellationToken.None);
                 return await admin.RealmExistsAsync(name, CancellationToken.None) ? new LedgerSurvivor(named) : null;
             }
@@ -496,7 +497,7 @@ public sealed record ReapedRun(string Run, string Ledger, ImmutableArray<LedgerS
 /// </summary>
 public static class LedgerReaper
 {
-    public static async Task<ImmutableArray<ReapedRun>> ReapDeadAsync(string directory, ImmutableArray<HostService> services)
+    public static async Task<ImmutableArray<ReapedRun>> ReapDeadAsync(string directory, ImmutableArray<HostService> services, TimeSpan? within = null)
     {
         if (!Directory.Exists(directory)) return [];
         var reaped = ImmutableArray.CreateBuilder<ReapedRun>();
@@ -524,7 +525,7 @@ public static class LedgerReaper
                 continue;
             }
             if (LedgerTeardown.RunnerAlive(record)) continue;
-            var survivors = await LedgerTeardown.TearDownAsync(record, services);
+            var survivors = await LedgerTeardown.TearDownAsync(record, services, within);
             var checks = record.Checks ?? [];
             if (survivors.IsEmpty)
             {

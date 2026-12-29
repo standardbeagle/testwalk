@@ -142,7 +142,7 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
             {
                 survivors = await LedgerTeardown.TearDownAsync(ledger.Record, request.HostServices.IsDefault ? [] : request.HostServices);
             }
-            catch (Exception e) when (e is not OperationCanceledException)
+            catch (Exception e)
             {
                 // A teardown that throws never crashes the run: its ledger is kept for `testwalk reap`, and the run says so.
                 survivors = [new LedgerSurvivor($"the teardown did not finish ({e.GetType().Name}: {e.Message})")];

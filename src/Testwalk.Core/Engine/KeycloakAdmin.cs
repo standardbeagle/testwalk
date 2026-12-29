@@ -6,7 +6,7 @@ using System.Text.Json.Nodes;
 
 namespace Testwalk.Engine;
 
-/// <summary>Keycloak answered an admin call with a status the runner did not expect; the message names the call and the status, never a body that may hold a secret.</summary>
+/// <summary>Keycloak answered an admin call with a status the runner did not expect, or did not answer it in time; the message names the call and the status, never a body that may hold a secret.</summary>
 public sealed class KeycloakException(string message) : Exception(message);
 
 /// <summary>
@@ -17,9 +17,14 @@ public sealed class KeycloakException(string message) : Exception(message);
 /// Keycloak refuses it (401, the master realm's tokens live a minute and a run's provisioning and
 /// teardown may be minutes apart): then one new token is requested and the call made again. No
 /// clock is read to guess the expiry; the refusal is the answer.</para>
+/// <para>Each request has <paramref name="within"/> (<see cref="AnswerWithin"/>) to be answered; past it the call fails
+/// with a <see cref="KeycloakException"/>. A cancellation the caller asked for stays a cancellation.</para>
 /// </summary>
-public sealed class KeycloakAdmin(HostService service)
+public sealed class KeycloakAdmin(HostService service, TimeSpan? within = null)
 {
+    /// <summary>How long Keycloak may take over one request. The dearest, a realm import, took at most 0.8 s alone and 2.1 s with three others beside it (Keycloak 26, 40 imports).</summary>
+    public static readonly TimeSpan AnswerWithin = TimeSpan.FromSeconds(15);
+
     private static readonly HttpClient Http = new();
 
     // The token each service and admin last got; replaced, never mutated, so a reader sees a whole one.
@@ -112,7 +117,7 @@ public sealed class KeycloakAdmin(HostService service)
     {
         using var request = new HttpRequestMessage(method, new Uri(Url, path)) { Content = content?.Invoke() };
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-        return await Http.SendAsync(request, ct);
+        return await AnswerAsync(request, ct);
     }
 
     private async Task<string> NewTokenAsync(CancellationToken ct)
@@ -126,14 +131,36 @@ public sealed class KeycloakAdmin(HostService service)
         return token;
     }
 
-    private Task<HttpResponseMessage> RequestTokenAsync(CancellationToken ct) =>
-        Http.PostAsync(new Uri(Url, "realms/master/protocol/openid-connect/token"), new FormUrlEncodedContent(new Dictionary<string, string>
+    private async Task<HttpResponseMessage> RequestTokenAsync(CancellationToken ct)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(Url, "realms/master/protocol/openid-connect/token"))
         {
-            ["grant_type"] = "password",
-            ["client_id"] = "admin-cli",
-            ["username"] = service.AdminUser,
-            ["password"] = service.AdminPassword,
-        }), ct);
+            Content = new FormUrlEncodedContent(new Dictionary<string, string>
+            {
+                ["grant_type"] = "password",
+                ["client_id"] = "admin-cli",
+                ["username"] = service.AdminUser,
+                ["password"] = service.AdminPassword,
+            }),
+        };
+        return await AnswerAsync(request, ct);
+    }
+
+    // The whole answer, its body included: what the callers read of it afterwards is in memory.
+    private async Task<HttpResponseMessage> AnswerAsync(HttpRequestMessage request, CancellationToken ct)
+    {
+        var limit = within ?? AnswerWithin;
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        deadline.CancelAfter(limit);
+        try
+        {
+            return await Http.SendAsync(request, deadline.Token);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            throw new KeycloakException($"{request.Method} {request.RequestUri} got no answer within {limit.TotalSeconds:0.#} s");
+        }
+    }
 
     // Keycloak's error body is a short JSON message ({"errorMessage": "..."}); it never echoes the representation sent.
     private static Task<string> ErrorOf(HttpResponseMessage response, CancellationToken ct) => response.Content.ReadAsStringAsync(ct);
