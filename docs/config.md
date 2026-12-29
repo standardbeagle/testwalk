@@ -278,7 +278,8 @@ another run:
   `wtt_<run>_app` (in `app-role` only; NOSUPERUSER, NOCREATEDB, NOCREATEROLE). The app under test
   connects as the app role, so a grant the migrations forgot fails a test rather than shipping, and
   neither a test nor the app is handed the superuser. All but the newest three templates of a
-  project (by oid, the order they were made in) are dropped when no run is cloning them.
+  project (by oid, the order their builds began in) are dropped when no run is cloning them, never
+  the one the run just built. One that can't be dropped is said on the run's setup line and fails nothing.
 
   The run's database is owned by `wtt_<run>_owner`, not by `wtt_owner`: an owner may always
   connect, so a database the group owned would admit every other run's owner role. The template's
