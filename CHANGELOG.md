@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **A dead link on `PATH` no longer aborts the run.** A link whose target is gone, loops or can't be reached ended testwalk with an
+  unhandled exception. It is now passed over, as a shell does, and the next `PATH` folder is searched.
+
 ## 0.5.0 (2026-12-26)
 
 - **A `tlc` node limits TLC's memory: 1024 MB by default, half of it Java's heap; `"--memory" "2g"` gives it more.** Java took up to a

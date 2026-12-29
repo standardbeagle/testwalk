@@ -54,6 +54,19 @@ public static class ProgramPath
         return OrphanReaper.Start(start) ?? throw new InvalidOperationException($"'{program}' started no process");
     }
 
-    private static bool IsExecutable(string file) =>
-        File.Exists(file) && (OperatingSystem.IsWindows() || (File.GetUnixFileMode(file) & UnixFileMode.UserExecute) != 0);
+    /// <summary>
+    /// Whether <paramref name="file"/> can be run. <see cref="File.Exists"/> is true for a link whose target is gone,
+    /// loops or lies in a folder without access, and reading its mode then throws: such a file is not executable.
+    /// </summary>
+    private static bool IsExecutable(string file)
+    {
+        try
+        {
+            return File.Exists(file) && (OperatingSystem.IsWindows() || (File.GetUnixFileMode(file) & UnixFileMode.UserExecute) != 0);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
 }
