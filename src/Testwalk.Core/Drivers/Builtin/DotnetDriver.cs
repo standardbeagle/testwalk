@@ -86,6 +86,11 @@ public sealed partial class DotnetDriver : IBuiltinDriver
         var outcome = DriverOutcome.Pass;
         double? seconds = null;
         var detail = new StringBuilder();
+        // A theory whose cases are known only when it runs is listed by its method's name and printed case by case: a
+        // failed case fails it at once, and it has passed only when the run has ended, not cut short by a crash.
+        var cases = new Dictionary<string, DriverEvent>(StringComparer.Ordinal);
+        var cutShort = false;
+        var inName = false;
 
         async Task Flush()
         {
@@ -107,16 +112,33 @@ public sealed partial class DotnetDriver : IBuiltinDriver
             if (m.Success)
             {
                 await Flush();
+                inName = false;
                 var name = m.Groups["name"].Value.Trim();
-                if (!wanted.Contains(name)) return;
-                pending = name;
-                reported.Add(name);
+                var id = wanted.Contains(name) ? name : MethodOf(name);
+                if (!wanted.Contains(id) || (id != name && reported.Contains(id))) return;
                 outcome = m.Groups["word"].Value.ToLowerInvariant() switch { "passed" => DriverOutcome.Pass, "skipped" => DriverOutcome.Skip, _ => DriverOutcome.Fail };
                 seconds = Seconds(m.Groups["time"].Value);
+                if (id != name && outcome != DriverOutcome.Fail)
+                {
+                    var before = cases.GetValueOrDefault(id);
+                    cases[id] = new DriverEvent(id, before?.Outcome == DriverOutcome.Pass ? DriverOutcome.Pass : outcome,
+                        (before?.Seconds ?? 0) + (seconds ?? 0), null, null, Repro(id));
+                    return;
+                }
+                pending = id;
+                inName = id != name && seconds is null;
+                reported.Add(id);
                 if (outcome != DriverOutcome.Fail) await Flush();
                 return;
             }
+            cutShort |= CutShort().IsMatch(line);
             if (pending is null) return;
+            if (inName)
+            {
+                // An argument's line break: the name runs on to the line with the duration.
+                inName = !NameEnd().IsMatch(line);
+                return;
+            }
             if (!_platform)
             {
                 switch (VstestDetail(line))
@@ -137,6 +159,8 @@ public sealed partial class DotnetDriver : IBuiltinDriver
             _void = $"dotnet test was killed (exit {result.ExitCode}, SIGKILL: the OOM killer or a memory limit) before it reported {ids.Count(i => !reported.Contains(i))} tests";
             return (result.ExitCode, null);
         }
+        if (!cutShort)
+            foreach (var passed in cases.Values.Where(c => reported.Add(c.Test))) await emit(passed);
         foreach (var id in ids.Where(i => !reported.Contains(i)))
             await emit(new DriverEvent(id, DriverOutcome.Fail, null, $"dotnet test exited {result.ExitCode} without reporting this test", ToolProcess.Tail(result.Printed), Repro(id)));
         return (result.ExitCode, null);
@@ -266,15 +290,27 @@ public sealed partial class DotnetDriver : IBuiltinDriver
 
     // VSTest leaves the duration out when it is zero. Such a line reads like a message's own text ("  Failed to connect"),
     // so it is a result only when it names a test still awaited: never the failed one whose message is being read. Such a
-    // name may end in brackets of its own, so it is tried before the duration.
+    // name may end in brackets of its own, so it is tried before the duration. A theory's case is known by its method; an
+    // argument's line break cuts its line before the duration.
     private static Match VstestMatch(string line, Func<string, bool> known)
     {
         var bare = VstestBareResult().Match(line);
-        return bare.Success && known(bare.Groups["name"].Value) ? bare : VstestResult().Match(line);
+        if (bare.Success && known(bare.Groups["name"].Value)) return bare;
+        var timed = VstestResult().Match(line);
+        return !timed.Success && bare.Success && known(MethodOf(bare.Groups["name"].Value)) ? bare : timed;
     }
 
     [GeneratedRegex(@"^  (?<word>Passed|Failed|Skipped) (?<name>.+?)\s*$")]
     private static partial Regex VstestBareResult();
+
+    // The duration that ends a result line's name, or the line after a VSTest name without one.
+    [GeneratedRegex(@"[\[(](?:<\s*)?\d[\d.,]*\s*(?:ms|s|m|h)(?:\s+\d[\d.,]*\s*(?:ms|s|m|h))*[\])]\s*$|^  Error Message:")]
+    private static partial Regex NameEnd();
+
+    // The test host died with tests still to run: VSTest's summary, or a test platform assembly's exit code other than
+    // passed (0), failed tests (2) or no tests (8).
+    [GeneratedRegex(@"^(?:Test Run Aborted\b|Exit code: (?!(?:0|2|8)\s*$))")]
+    private static partial Regex CutShort();
 
     /// <summary>What a console line after a failed VSTest result is to that failure.</summary>
     public enum DetailLine { Keep, Skip, End }

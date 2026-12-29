@@ -35,6 +35,14 @@ public sealed class DotnetDriverUnitTests
         Assert.Null(DotnetDriver.VstestLine("  Failed to connect", n => n == "Ns.T.Later"));
     }
 
+    [Fact]
+    public void A_vstest_theory_case_is_known_by_its_method_and_keeps_its_duration()
+    {
+        Assert.Equal(("Passed", "Ns.T.Rows(row: Row { Text = [a] })", "3 ms"), DotnetDriver.VstestLine("  Passed Ns.T.Rows(row: Row { Text = [a] }) [3 ms]", n => n == "Ns.T.Rows"));
+        Assert.Equal(("Passed", "Ns.T.Rows(row: Row { Text = two", ""), DotnetDriver.VstestLine("  Passed Ns.T.Rows(row: Row { Text = two", n => n == "Ns.T.Rows"));
+        Assert.Null(DotnetDriver.VstestLine("  Failed to connect (refused)", n => n == "Ns.T.Rows"));
+    }
+
     [Theory]
     [InlineData("  Error Message:", DotnetDriver.DetailLine.Keep)]
     [InlineData("Expected: \"abc\"", DotnetDriver.DetailLine.Keep)]
@@ -165,7 +173,39 @@ public sealed class DotnetDriverTests
         Assert.True(run.Exit == 1, run.ToString());
         var failure = Assert.Single(run.Of("fail"));
         Assert.Equal("Records.RecordTests.Breaks_once", failure.GetProperty("test").GetString());
-        Assert.Contains("the second row broke", failure.GetProperty("output").GetString());
+        Assert.Contains("the second row broke", failure.GetProperty("message").GetString());
+    }
+
+    [Theory]
+    [InlineData("Sample.Tests")]
+    [InlineData("Old.Tests")]
+    public async Task A_theory_cut_short_by_a_crash_has_not_passed(string project)
+    {
+        using var sample = new SampleGround("dotnet");
+        if (project == "Old.Tests") WriteVstestProject(sample);
+        sample.Write($"{project}/CrashTests.cs", """
+            namespace Crash;
+
+            public class CrashTests
+            {
+                public static Xunit.TheoryData<int> Rows => new() { 1, 2 };
+
+                [Xunit.Theory]
+                [Xunit.MemberData(nameof(Rows), DisableDiscoveryEnumeration = true)]
+                public void Dies_on_the_second(int row)
+                {
+                    if (row == 1) return;
+                    System.Threading.Thread.Sleep(1000); // until the first row's result is printed
+                    System.Environment.FailFast("died");
+                }
+            }
+            """);
+        sample.Write("testwalk.kdl", $"tier \"unit\" {{\n  driver \"dotnet\" \"{project}\"\n  flake-retries 0\n}}\n");
+
+        var run = await sample.RunAsync([]);
+
+        Assert.True(run.Exit == 1, run.ToString());
+        Assert.Contains("Crash.CrashTests.Dies_on_the_second", run.Of("fail").Select(e => e.GetProperty("test").GetString()));
     }
 
     private static void WriteVstestProject(SampleGround sample)

@@ -16,6 +16,8 @@
   is left ([docs/config.md](docs/config.md#a-service-that-goes-away-during-a-run)).
 - **A dead link on `PATH` no longer aborts the run.** A link whose target is gone, loops or can't be reached ended testwalk with an
   unhandled exception. It is now passed over, as a shell does, and the next `PATH` folder is searched.
+- **The dotnet driver reports a theory whose cases are known only when it runs** (`DisableDiscoveryEnumeration = true`, or data xUnit
+  can't serialize) as one test under its method's name. It used to fail a passing one with "dotnet test exited 0 without reporting this test".
 
 ## 0.6.0 (2026-12-29)
 
