@@ -311,7 +311,7 @@ public sealed partial class DotnetDriver : IBuiltinDriver
     private static partial Regex NameEnd();
 
     // The test host died, or was stopped, with tests still to run. VSTest says so on stderr; a failure's message is on stdout.
-    [GeneratedRegex(@"^Test Run (?:Aborted|Canceled)\.", RegexOptions.Multiline)]
+    [GeneratedRegex(@"^Test Run (?:Aborted|Canceled)\b", RegexOptions.Multiline)]
     private static partial Regex VstestCutShort();
 
     // The same: an assembly's exit code other than passed (0), failed tests (2) or no tests (8).
