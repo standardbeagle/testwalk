@@ -57,6 +57,11 @@ public sealed class BatchPlace
         variables["TMPDIR"] = Temp;
         variables["TMP"] = Temp;
         variables["TEMP"] = Temp;
+        // NuGet keeps the locks of its package folder in the temporary directory; batches that restore at once must share them.
+        if ((!variables.TryGetValue("NUGET_SCRATCH", out var scratch) || string.IsNullOrEmpty(scratch))
+            && string.IsNullOrEmpty(Environment.GetEnvironmentVariable("NUGET_SCRATCH"))
+            && NuGetScratch() is { } shared)
+            variables["NUGET_SCRATCH"] = shared;
         variables[NameVariable] = Name;
         variables[DirectoryVariable] = Directory;
         // The room is this run's to share out; a testwalk that a test starts must not wait for it as well.
@@ -124,5 +129,24 @@ public sealed class BatchPlace
         var clean = new StringBuilder(text.Length);
         foreach (var c in text.ToLowerInvariant()) clean.Append(char.IsAsciiLetterOrDigit(c) ? c : '-');
         return clean.ToString().Trim('-');
+    }
+
+    // NuGet's own default, so that a plain `dotnet restore` shares the locks too. On Linux, where /tmp is everybody's, NuGet makes that
+    // folder its user's alone, but not one that NUGET_SCRATCH names. Null when it is another user's.
+    private static string? NuGetScratch()
+    {
+        var path = Path.Combine(Path.GetTempPath(), OperatingSystem.IsLinux() ? "NuGetScratch" + Environment.UserName : "NuGetScratch");
+        if (!OperatingSystem.IsLinux()) return path;
+        try
+        {
+            const UnixFileMode ownerOnly = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
+            System.IO.Directory.CreateDirectory(path, ownerOnly);
+            File.SetUnixFileMode(path, ownerOnly);
+            return path;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
     }
 }

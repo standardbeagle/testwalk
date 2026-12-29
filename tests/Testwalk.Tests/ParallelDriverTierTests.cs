@@ -263,4 +263,141 @@ public sealed class ParallelDriverTierTests
         Assert.EndsWith("-unit-b0", batch[0]);
         Assert.Equal(batch[2] + "/x", batch[1]);
     }
+
+    private static void RecordScratch(RunnerGround ground) => ground.Write("driver.py", Driver.Replace("for line in sys.stdin:",
+        """
+        with open("seen.jsonl", "a") as _f:
+            _f.write(json.dumps({"tmp": os.environ.get("TMPDIR", ""), "dir": os.environ.get("TESTWALK_BATCH_DIR", ""), "scratch": os.environ.get("NUGET_SCRATCH", "")}) + "\n")
+        for line in sys.stdin:
+        """));
+
+    private static JsonElement[] Seen(RunnerGround ground) =>
+        [.. ground.Read("seen.jsonl").Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => JsonDocument.Parse(l).RootElement)];
+
+    [Fact]
+    public async Task Parallel_batches_restoring_into_an_empty_package_folder_share_a_NuGet_lock()
+    {
+        var feed = Environment.GetEnvironmentVariable("NUGET_PACKAGES") is { Length: > 0 } p
+            ? p : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".nuget", "packages");
+        using var ground = RunnerGround.Create("tier \"unit\" {\n  driver-command \"python3\" \"driver.py\"\n  flake-retries 0\n}\n");
+        var packages = Path.Combine(ground.Root, "packages");
+        for (var r = 0; r < 2; r++) Directory.CreateDirectory(Path.Combine(packages, $"{r}"));
+        ground.Write("NuGet.Config", $"<configuration><packageSources><clear /><add key=\"local\" value=\"{System.Security.SecurityElement.Escape(feed)}\" /></packageSources></configuration>\n");
+        ground.Write("p.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup><TargetFramework>net10.0</TargetFramework><NuGetAudit>false</NuGetAudit></PropertyGroup>
+              <ItemGroup>
+                <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+                <PackageReference Include="xunit" Version="2.9.3" />
+                <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
+              </ItemGroup>
+            </Project>
+            """);
+        ground.Write("driver.py", $$"""
+            import json, os, shutil, subprocess, sys, time
+            pkgs = {{JsonSerializer.Serialize(packages)}}
+            def send(o):
+                sys.stdout.write(json.dumps(o) + "\n"); sys.stdout.flush()
+            for line in sys.stdin:
+                req = json.loads(line)
+                op, rid = req["op"], req["id"]
+                if op == "hello":
+                    send({"id": rid, "op": "hello", "driver": "restore", "version": "1", "protocol": 1, "capabilities": ["list", "run", "parallel"]})
+                elif op == "list":
+                    send({"id": rid, "op": "list", "tests": [{"id": f"t{n}"} for n in range(4)]})
+                elif op == "run":
+                    for i in req["ids"]:
+                        out, msg = "pass", ""
+                        for r in range(2):
+                            d = f"work/{r}/{i}"
+                            os.makedirs(d, exist_ok=True)
+                            shutil.copy("p.csproj", f"{d}/p.csproj")
+                            open(f"ready-{r}-{i}", "w").close()
+                            end = time.monotonic() + 15
+                            while time.monotonic() < end and not os.path.exists("failed") and len([f for f in os.listdir(".") if f.startswith(f"ready-{r}-")]) < 4:
+                                time.sleep(0.01)
+                            if os.path.exists("failed"): break
+                            res = subprocess.run(["dotnet", "restore", f"{d}/p.csproj", "--configfile", "NuGet.Config", "--nologo"],
+                                capture_output=True, text=True, env=dict(os.environ, NUGET_PACKAGES=os.path.join(pkgs, str(r))))
+                            if res.returncode != 0:
+                                open("failed", "w").close()
+                                out, msg = "fail", (res.stdout + res.stderr).strip()
+                                break
+                        ev = {"id": rid, "op": "event", "test": i, "outcome": out, "seconds": 0.1}
+                        if msg: ev["message"] = msg
+                        send(ev)
+                    send({"id": rid, "op": "done", "exitCode": 0})
+                elif op == "bye":
+                    break
+            """);
+
+        var output = await ground.Run("--slots", "4");
+
+        Assert.True(output.Exit == 0, output.ToString());
+        Assert.Empty(output.Events);
+    }
+
+    [Fact]
+    public async Task Listing_and_batches_share_NuGet_s_default_scratch_directory()
+    {
+        using var ground = Ground(Tests("pass", "pass"));
+        RecordScratch(ground);
+        var hostTemp = Path.Combine(ground.Root, "host-tmp");
+        Directory.CreateDirectory(hostTemp);
+        var expected = Path.Combine(hostTemp, OperatingSystem.IsLinux() ? "NuGetScratch" + Environment.UserName : "NuGetScratch");
+
+        await using var process = WorktrackProcess.Start("testwalk", ["--slots", "2"],
+            new Dictionary<string, string>
+            {
+                ["HOME"] = ground.Home, ["TESTWALK_TMAN"] = "off", ["NUGET_SCRATCH"] = "",
+                ["TMPDIR"] = hostTemp, ["TMP"] = hostTemp, ["TEMP"] = hostTemp,
+            }, ground.Repo);
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var exit = await process.Exited(deadline.Token);
+
+        Assert.True(exit == 0, process.Tail());
+        var seen = Seen(ground);
+        Assert.Equal(3, seen.Length);   // the lister, then the two batches
+        Assert.All(seen, s =>
+        {
+            var scratch = s.GetProperty("scratch").GetString()!;
+            Assert.Equal(expected, scratch);
+            Assert.False(scratch.StartsWith(s.GetProperty("tmp").GetString()!, StringComparison.Ordinal));
+        });
+        if (OperatingSystem.IsLinux())
+            Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute, File.GetUnixFileMode(expected));
+    }
+
+    [Fact]
+    public async Task A_tier_s_own_NUGET_SCRATCH_is_kept()
+    {
+        using var ground = Ground(Tests("pass"), "  env \"NUGET_SCRATCH\" \"{batch.dir}/own\"\n");
+        RecordScratch(ground);
+
+        var output = await ground.Run("--slots", "1");
+
+        Assert.True(output.Exit == 0, output.ToString());
+        var seen = Seen(ground);
+        Assert.Equal(2, seen.Length);
+        Assert.All(seen, s => Assert.Equal(s.GetProperty("dir").GetString() + "/own", s.GetProperty("scratch").GetString()));
+    }
+
+    [Fact]
+    public async Task The_caller_s_NUGET_SCRATCH_is_kept()
+    {
+        using var ground = Ground(Tests("pass"));
+        RecordScratch(ground);
+        var callerScratch = Path.Combine(ground.Root, "caller-scratch");
+
+        await using var process = WorktrackProcess.Start("testwalk", ["--slots", "1"],
+            new Dictionary<string, string> { ["HOME"] = ground.Home, ["TESTWALK_TMAN"] = "off", ["NUGET_SCRATCH"] = callerScratch },
+            ground.Repo);
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var exit = await process.Exited(deadline.Token);
+
+        Assert.True(exit == 0, process.Tail());
+        var seen = Seen(ground);
+        Assert.Equal(2, seen.Length);
+        Assert.All(seen, s => Assert.Equal(callerScratch, s.GetProperty("scratch").GetString()));
+    }
 }
