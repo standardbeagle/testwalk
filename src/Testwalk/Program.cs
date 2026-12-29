@@ -15,7 +15,7 @@ Testwalk.Notify.ProgramStatus? status = null;
 try
 {
     return await TestCommand.RunAsync(args, Environment.GetEnvironmentVariable, Environment.CurrentDirectory, TimeProvider.System,
-        new CpuPressure(), Console.Out, Console.Error, stop.Token,
+        Testwalk.Runs.RunProcesses.Host.CpuPressure, Console.Out, Console.Error, stop.Token,
         message => status = Testwalk.Notify.ProgramStatus.Begin(message));
 }
 catch (OperationCanceledException) when (stop.IsCancellationRequested)
