@@ -31,14 +31,15 @@ public sealed class ServiceLease(DockerCli docker, string directory, IEnumerable
     public const string ReleaseVerb = "release";
 
     // A SIGTERM, with which a scheduler clears up what a command left behind, ends the grace period and never the wait for the
-    // run's end. Its pid, for the user's entry, is all it says. None of the run's own streams stay open in it: whoever reads the
-    // run's output would wait for it.
+    // run's end; nor does a kill of the cat, which alone sees that end. Its pid, for the user's entry, is all it says. None of
+    // the run's own streams stay open in it: whoever reads the run's output would wait for it.
     private const string Watcher = """
         exec 2>/dev/null
+        command -v cat >&2 && command -v sleep >&2 || exit 1
         echo $$
         exec >/dev/null
         trap over=1 TERM
-        (trap '' TERM; exec cat)
+        until (trap '' TERM; exec cat); do sleep 1; done
         [ -n "$over" ] || sleep "$1"
         shift
         exec "$@"
@@ -46,6 +47,9 @@ public sealed class ServiceLease(DockerCli docker, string directory, IEnumerable
 
     // flock's answer for a file somebody else holds.
     private const int WouldBlock = 11;
+
+    // How long a run that is stopped may still take over a start it has under way.
+    private static readonly TimeSpan StartFinish = TimeSpan.FromSeconds(10);
 
     private static readonly TimeSpan LockLook = TimeSpan.FromMilliseconds(50);
 
@@ -65,9 +69,12 @@ public sealed class ServiceLease(DockerCli docker, string directory, IEnumerable
         _self ??= await WatchAsync(ct);
         await using var file = await HoldAsync(directory, container, ct);
         var record = Read(file);
-        var started = await ServicesCommand.StartIfStoppedAsync(docker, container, ct);
+        // docker goes on with a start whose caller is gone: a run that is stopped here first notes the start as its own.
+        using var finish = new CancellationTokenSource();
+        await using var stopped = ct.Register(() => finish.CancelAfter(StartFinish));
+        var started = await ServicesCommand.StartIfStoppedAsync(docker, container, finish.Token);
         if (started is null) return null;
-        var startedAt = started.Value ? (await docker.InspectAsync(container, ct))?.StartedAt : record.StartedAt;
+        var startedAt = started.Value ? (await docker.InspectAsync(container, finish.Token))?.StartedAt : record.StartedAt;
         Write(file, new LeaseRecord(startedAt, [.. record.Users.Where(Counts), _self]));
         return started;
     }
@@ -90,21 +97,30 @@ public sealed class ServiceLease(DockerCli docker, string directory, IEnumerable
 
     /// <summary>
     /// Takes the user whose watcher is process <paramref name="watcher"/> off each of <paramref name="containers"/>, and stops
-    /// those that a run started and nobody uses any more.
+    /// those that a run started and nobody uses any more. One that docker fails on does not keep the others up.
     /// </summary>
     public static async Task ReleaseAsync(DockerCli docker, string directory, IEnumerable<string> containers, int watcher, CancellationToken ct)
     {
+        DockerException? failed = null;
         foreach (var container in containers)
         {
             if (!File.Exists(PathOf(directory, container))) continue;
             await using var file = await HoldAsync(directory, container, ct);
             var record = Read(file);
             var left = record with { Users = [.. record.Users.Where(u => u.Watcher.Pid != watcher && Counts(u))] };
-            if (left is { Users.IsEmpty: true, StartedAt: { } ours }
-                && await docker.InspectAsync(container, ct) is { State: "running" } now && now.StartedAt == ours)
-                await docker.RunAsync(["stop", container], null, ct);
             Write(file, left);
+            if (left is not { Users.IsEmpty: true, StartedAt: { } ours }) continue;
+            try
+            {
+                if (await docker.InspectAsync(container, ct) is { State: "running" } now && now.StartedAt == ours)
+                    await docker.RunAsync(["stop", container], null, ct);
+            }
+            catch (DockerException e)
+            {
+                failed = e;
+            }
         }
+        if (failed is not null) throw failed;
     }
 
     private async Task<LeaseUser> WatchAsync(CancellationToken ct)
