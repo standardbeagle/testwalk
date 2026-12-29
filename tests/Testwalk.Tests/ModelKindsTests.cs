@@ -266,8 +266,9 @@ public sealed class ModelsInitTests : IDisposable
         Assert.Contains("machine \"Invoice\"", File.ReadAllText(Path.Combine(_repo.FullName, "models/invoice.kdl")));
         Assert.True(File.Exists(Path.Combine(_repo.FullName, driver)), string.Join('\n', lines));
         var plan = TestPlanFile.Read(File.ReadAllText(Path.Combine(_repo.FullName, "testwalk.kdl")));
-        Assert.Equal(["check models/invoice.kdl", "tlc models/invoice.kdl"], plan.Tiers.Single(t => t.Name == "models").Models.Select(m => m.Id));
-        Assert.Contains(command, plan.Tiers.Single(t => t.Name == "models-run").Models.Single().Args);
+        var models = plan.Tiers.Single().Models;
+        Assert.Equal(["check models/invoice.kdl", "tlc models/invoice.kdl", "gen models/invoice.kdl", "run models/invoice.kdl"], models.Select(m => m.Id));
+        Assert.Contains(command, models[^1].Args);
     }
 
     [Fact]
@@ -314,7 +315,7 @@ public sealed class ModelsInitTests : IDisposable
         var lines = ModelsInit.Init(_repo.FullName, ["python"], docker: false).ToList();
 
         var text = File.ReadAllText(Path.Combine(_repo.FullName, "testwalk.kdl"));
-        Assert.Equal(["check models/item.kdl"], TestPlanFile.Read(text).Tiers.Single(t => t.Name == "models").Models.Select(m => m.Id));
+        Assert.Equal(["check models/item.kdl", "gen models/item.kdl", "run models/item.kdl"], TestPlanFile.Read(text).Tiers.Single(t => t.Name == "models").Models.Select(m => m.Id));
         Assert.Contains("it needs docker: statewalk \"tlc\" \"models/item.kdl\"", text);
         Assert.Contains(lines, l => l.Contains("docker is not on this host's PATH"));
     }

@@ -48,7 +48,7 @@ public sealed class JobqueueSampleTests
     public async Task The_committed_diagram_is_the_one_the_model_draws()
     {
         using var sample = new SampleGround("jobqueue");
-        sample.Write("testwalk.kdl", "tier \"models\" {\n  statewalk \"check\" \"models/jobqueue.kdl\" \"--out\" \"drawn\"\n}\n");
+        sample.Write("testwalk.kdl", "tier \"models\" {\n  statewalk \"check\" \"models/jobqueue.kdl\" \"--out\" \"drawn\"\n}\n" + SampleGround.DrivenElsewhere("models/jobqueue.kdl"));
 
         var run = await sample.RunAsync([]);
 

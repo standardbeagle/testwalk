@@ -42,7 +42,7 @@ public sealed class MembersSampleTests
     {
         using var sample = new SampleGround("members");
         var committed = File.ReadAllText(Path.Combine(sample.Repo, "members.mmd"));
-        sample.Write("testwalk.kdl", "tier \"models\" {\n  statewalk \"check\" \"members.kdl\" \"--out\" \"drawn\"\n}\n");
+        sample.Write("testwalk.kdl", "tier \"models\" {\n  statewalk \"check\" \"members.kdl\" \"--out\" \"drawn\"\n}\n" + SampleGround.DrivenElsewhere("members.kdl"));
 
         var run = await sample.RunAsync([]);
 

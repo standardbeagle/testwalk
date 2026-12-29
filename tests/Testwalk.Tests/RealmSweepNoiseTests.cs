@@ -19,7 +19,7 @@ public sealed class RealmSweepNoiseTests
     public async Task A_run_that_uses_no_Keycloak_never_sweeps_realms_or_warns()
     {
         using var sample = new SampleGround("models");
-        sample.Write("testwalk.kdl", "tier \"models\" {\n  statewalk \"check\" \"lamp.kdl\"\n}\n");
+        sample.Write("testwalk.kdl", "tier \"models\" {\n  statewalk \"check\" \"lamp.kdl\"\n}\n" + SampleGround.DrivenElsewhere("lamp.kdl"));
         UnreachableKeycloak(sample);
 
         var run = await sample.RunAsync([]);

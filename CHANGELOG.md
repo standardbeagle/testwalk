@@ -2,6 +2,13 @@
 
 ## 0.6.0 (2026-12-28)
 
+- **An application model that nothing drives fails its tier.** `statewalk check` never starts the application, and a model that was only checked used to
+  pass like a test of it. Each run now counts driven, undriven and concept models apart, in its output and as `models` in the result line, and names the actions
+  a driver has no binding for beside their model. `kind="concept"` on a `model` node (statewalk 1.9.0) marks a model of a design, which needs no driver
+  ([docs/config.md](docs/config.md#what-a-model-proves)).
+- **To upgrade:** list the application models that have no driver yet, one `known-undriven "models/order.kdl"` each. They pass with a mark. The list may only get
+  shorter: an addition fails, compared with the change's base commit in git, so CI needs that commit (`fetch-depth: 0`).
+- **`testwalk init models` writes one `models` tier, which fails until the driver reaches your product.** It was a tier of checks that passed at once and a named-only `models-run`.
 - **The test Keycloak can be its own https sign-in provider.** `{oidc.https_issuer}` (`TESTWALK_TEST_OIDC_HTTPS_ISSUER`) is the run's
   realm at an https address Keycloak reaches and trusts, so a test can have it import an OIDC provider with no internet. A
   Keycloak made by an earlier testwalk has to be made again for it
@@ -18,7 +25,7 @@
   ending as `unreadable`.
 - **A missing program comes with the step that installs it** (statewalk, docker, setsid, Python, Node.js, Go and others), and on
   macOS and Windows testwalk says where its runs work and what works there already.
-- **A tier whose tests were all skipped says why**: `models-run` before the driver is bound gives the driver's own reason.
+- **A tier whose tests were all skipped says why**, with the reason most of them give.
 - `statewalk "run"` takes `"--binders"` with `"--binder"` in place of `"--driver"`.
 - Errors name the test file they were read from, `testwalk.kdl` or `worktrack-test.kdl`.
 
