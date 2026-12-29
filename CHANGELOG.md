@@ -18,6 +18,8 @@
   unhandled exception. It is now passed over, as a shell does, and the next `PATH` folder is searched.
 - **The dotnet driver reports a theory whose cases are known only when it runs** (`DisableDiscoveryEnumeration = true`, or data xUnit
   can't serialize) as one test under its method's name. It used to fail a passing one with "dotnet test exited 0 without reporting this test".
+- **Runs that start at the same time all clean up old Postgres templates.** A run stopped at a template another run had just dropped, and
+  passed over one still being dropped, so old templates could outlive it. Runs now take turns, and what can't be dropped no longer keeps the rest.
 
 ## 0.6.0 (2026-12-29)
 

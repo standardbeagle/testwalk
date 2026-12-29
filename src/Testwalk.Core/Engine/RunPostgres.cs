@@ -51,6 +51,9 @@ public sealed class RunPostgres(HostService service, PostgresPlan plan, string r
     /// <summary>The comment a cloned template carries: <c>wtt-last-used=&lt;unix seconds&gt;</c>.</summary>
     public const string UseStampPrefix = "wtt-last-used=";
 
+    /// <summary>The advisory lock a run holds while it prunes the host's templates: <c>wtt_drop</c> in ASCII.</summary>
+    private const long DropLock = 0x7774745f64726f70;
+
     public string Database => PostgresAdmin.Identifier($"wtt_{run}");
     public string OwnerRole => PostgresAdmin.Identifier($"wtt_{run}_owner");
     public string AppRole => PostgresAdmin.Identifier($"wtt_{run}_app");
@@ -276,37 +279,59 @@ public sealed class RunPostgres(HostService service, PostgresPlan plan, string r
     /// <see cref="TemplatesKeptOnHost"/> most recently used and the run's own, which it is about to
     /// use, and every <c>wtt_tpl_</c> database that is not a template: a build killed between its
     /// rename and <c>IS_TEMPLATE true</c>, or a drop killed between <c>IS_TEMPLATE false</c> and the
-    /// drop. A build, clone or drop in progress holds the template's lock, so
-    /// <see cref="TryDropTemplateAsync"/> leaves it. A failure never fails the run: it is said in the
-    /// run's Postgres step, and the next run prunes again.
+    /// drop. A build or clone in progress holds the template's lock, so
+    /// <see cref="TryDropTemplateAsync"/> leaves it. One run prunes at a time: the next one waits, then
+    /// lists what is left, so none ends while a template it passed over is still being dropped. A
+    /// failure never fails the run and stops at no template but its own: it is said in the run's
+    /// Postgres step, and the next run prunes again.
     /// </summary>
     private static async Task<string?> PruneTemplatesAsync(NpgsqlConnection session, string current, CancellationToken ct)
     {
         var doomed = new List<string>();
+        var kept = new List<string>();
         try
         {
-            await using (var list = new NpgsqlCommand("""
-                with t as (
-                    select datname, datistemplate,
-                           coalesce(substring(shobj_description(oid, 'pg_database') from $2)::bigint,
-                                    extract(epoch from (pg_stat_file('base/' || oid || '/PG_VERSION', true)).modification)::bigint) as used
-                    from pg_database
-                    where datname ~ '^wtt_tpl_[0-9a-f]{12}_[0-9a-f]{16}$')
-                select datname from t
-                where not datistemplate
-                   or (datname <> $1
-                       and datname not in (select datname from t where datistemplate order by used desc nulls last, datname limit $3))
-                order by datname
-                """, session))
+            // Bounded below the command timeout, which would end the run: a wait this long is said like any failure here, and the run goes on.
+            await PostgresAdmin.ExecuteAsync(session, $"select set_config('lock_timeout', '20s', true); select pg_advisory_lock({DropLock.ToString(CultureInfo.InvariantCulture)})", ct);
+            try
             {
-                list.Parameters.AddWithValue(current);
-                list.Parameters.AddWithValue($"^{UseStampPrefix}([0-9]+)$");
-                list.Parameters.AddWithValue(TemplatesKeptOnHost);
-                await using var rows = await list.ExecuteReaderAsync(ct);
-                while (await rows.ReadAsync(ct)) doomed.Add(rows.GetString(0));
+                await using (var list = new NpgsqlCommand("""
+                    with t as (
+                        select datname, datistemplate,
+                               coalesce(substring(shobj_description(oid, 'pg_database') from $2)::bigint,
+                                        extract(epoch from (pg_stat_file('base/' || oid || '/PG_VERSION', true)).modification)::bigint) as used
+                        from pg_database
+                        where datname ~ '^wtt_tpl_[0-9a-f]{12}_[0-9a-f]{16}$')
+                    select datname from t
+                    where not datistemplate
+                       or (datname <> $1
+                           and datname not in (select datname from t where datistemplate order by used desc nulls last, datname limit $3))
+                    order by datname
+                    """, session))
+                {
+                    list.Parameters.AddWithValue(current);
+                    list.Parameters.AddWithValue($"^{UseStampPrefix}([0-9]+)$");
+                    list.Parameters.AddWithValue(TemplatesKeptOnHost);
+                    await using var rows = await list.ExecuteReaderAsync(ct);
+                    while (await rows.ReadAsync(ct)) doomed.Add(rows.GetString(0));
+                }
+                foreach (var name in doomed)
+                {
+                    try
+                    {
+                        await TryDropTemplateAsync(session, name, ct);
+                    }
+                    catch (PostgresException e)
+                    {
+                        kept.Add($"{name} not dropped ({e.SqlState} {e.MessageText})");
+                    }
+                }
             }
-            foreach (var name in doomed) await TryDropTemplateAsync(session, name, ct);
-            return null;
+            finally
+            {
+                await LockAsync(session, "pg_advisory_unlock", DropLock, ct);
+            }
+            return kept is [] ? null : $"template prune: {string.Join(", ", kept)}";
         }
         catch (PostgresException e)
         {
@@ -333,7 +358,7 @@ public sealed class RunPostgres(HostService service, PostgresPlan plan, string r
         }
     }
 
-    /// <summary>Drops the template <paramref name="name"/> when its lock is free: no run is cloning, building or dropping it.</summary>
+    /// <summary>Drops the template <paramref name="name"/> when its lock is free: no run is cloning or building it. One already gone is dropped.</summary>
     private static async Task TryDropTemplateAsync(NpgsqlConnection session, string name, CancellationToken ct)
     {
         var template = PostgresAdmin.Identifier(name);
@@ -346,6 +371,10 @@ public sealed class RunPostgres(HostService service, PostgresPlan plan, string r
             // DROP DATABASE refuses to run in a transaction block, which one multi-statement command is.
             await PostgresAdmin.ExecuteAsync(session, $"ALTER DATABASE {template} WITH IS_TEMPLATE false", ct);
             await PostgresAdmin.ExecuteAsync(session, $"DROP DATABASE IF EXISTS {template}", ct);
+        }
+        catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.InvalidCatalogName)
+        {
+            // Gone since it was listed, which is what was wanted of it.
         }
         finally
         {
