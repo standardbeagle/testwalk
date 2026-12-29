@@ -1,97 +1,65 @@
-// The statewalk driver for models/order.kdl: JSON lines on stdin and stdout. It binds each action to the orders
-// package's exported API, the product's public surface here, and never reads its internals.
+// The statewalk driver for models/order.kdl. It binds each action to the orders package's exported API, the product's
+// public surface here, and never reads its internals. statewalk_io.go beside it speaks to statewalk.
 package main
 
 import (
-	"bufio"
-	"encoding/json"
 	"errors"
-	"os"
 	"strings"
 
 	"example.com/orders/orders"
 )
 
-type request struct {
-	ID       int    `json:"id"`
-	Op       string `json:"op"`
-	Action   string `json:"action"`
-	Instance string `json:"instance"`
-	Actor    string `json:"actor"`
-	Role     string `json:"role"`
-}
-
-type reply map[string]any
-
 var (
-	store = orders.NewStore()
-	ids   = map[string]int{} // model instance -> the store's id for it
+	store *orders.Store
+	ids   map[string]int // model instance -> the store's id for it
 )
 
-func perform(r request) reply {
-	if r.Action == "draft" { // R1
-		id, err := store.Draft(r.Actor, r.Role)
-		if err != nil {
-			return refused(err)
-		}
-		ids[r.Instance] = id
-		return reply{"result": "done"}
-	}
-	id, ok := ids[r.Instance]
-	if !ok {
-		return reply{"result": "refused", "code": string(orders.NotFound)}
-	}
-	if err := store.Act(id, r.Action, r.Role); err != nil { // R2-R5
-		return refused(err)
-	}
-	return reply{"result": "done"}
+func reset(Request) Reply {
+	store, ids = orders.NewStore(), map[string]int{}
+	return Ok()
 }
 
-func refused(err error) reply {
+func draft(r Request) Reply { // R1
+	id, err := store.Draft(r.Actor, r.Role)
+	if err == nil {
+		ids[r.Instance] = id
+	}
+	return answer(err)
+}
+
+func act(r Request) Reply { // R2-R5
+	id, ok := ids[r.Instance]
+	if !ok {
+		return Refused(string(orders.NotFound))
+	}
+	return answer(store.Act(id, r.Action, r.Role))
+}
+
+func answer(err error) Reply {
 	var code orders.Refusal
 	if errors.As(err, &code) {
-		return reply{"result": "refused", "code": string(code)}
+		return Refused(string(code))
 	}
-	return reply{"result": "fault", "message": err.Error()}
+	if err != nil {
+		return Fault(err)
+	}
+	return Done()
 }
 
-func observe(r request) reply {
+func observe(r Request) Reply {
 	id, ok := ids[r.Instance]
 	if !ok {
-		return reply{"result": "ok", "state": "None", "fields": map[string]any{}}
+		return State("None")
 	}
 	st, _ := store.Status(id)
-	return reply{"result": "ok", "state": strings.ToUpper(string(st[:1])) + string(st[1:]), "fields": map[string]any{}}
+	return State(strings.ToUpper(string(st[:1])) + string(st[1:]))
 }
 
 func main() {
-	in := bufio.NewScanner(os.Stdin)
-	out := json.NewEncoder(os.Stdout)
-	for in.Scan() {
-		var r request
-		if json.Unmarshal(in.Bytes(), &r) != nil {
-			continue
-		}
-		var rep reply
-		switch r.Op {
-		case "hello":
-			rep = reply{"result": "ok", "driver": "orders-go", "adapters": []string{"api"}}
-		case "reset":
-			store, ids = orders.NewStore(), map[string]int{}
-			rep = reply{"result": "ok"}
-		case "perform":
-			rep = perform(r)
-		case "observe":
-			rep = observe(r)
-		case "bye":
-			rep = reply{"result": "ok"}
-		default:
-			rep = reply{"result": "unsupported", "message": r.Op}
-		}
-		rep["id"] = r.ID
-		_ = out.Encode(rep)
-		if r.Op == "bye" {
-			return
-		}
-	}
+	Serve(Driver{
+		Name:    "orders-go",
+		Actions: map[string]func(Request) Reply{"draft": draft, "submit": act, "approve": act, "reject": act, "revise": act, "cancel": act},
+		Observe: observe,
+		Reset:   reset,
+	})
 }
