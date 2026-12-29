@@ -29,9 +29,9 @@ jobs:
       - name: test
         run: dotnet test tests/Testwalk.Tests -c Release --no-build --filter "Tier!=Integration&Tier!=Smoke" --logger "console;verbosity=normal"
 
-  # testwalk runs tests on Linux; what it says and does elsewhere is checked where it is read.
-  first-steps:
-    name: first steps (${{ matrix.os }})
+  # The same tests on the other systems testwalk runs on, and a first model from init to its check.
+  other-systems:
+    name: fast tests (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
@@ -47,25 +47,16 @@ jobs:
         with:
           dotnet-version: '10.0.x'
       - name: build
-        run: dotnet build src/Testwalk -c Release -o out
+        run: dotnet build Testwalk.slnx -c Release
       - name: statewalk
-        run: dotnet tool install --tool-path tools Statewalk
+        run: |
+          dotnet tool install --tool-path tools Statewalk
+          echo "$PWD/tools" >> "$GITHUB_PATH"
+      - name: test
+        run: dotnet test tests/Testwalk.Tests -c Release --no-build --filter "Tier!=Integration&Tier!=Smoke" --logger "console;verbosity=normal"
       - name: a first model, checked by statewalk
         run: |
           mkdir first && cd first && touch pom.xml
-          dotnet ../out/testwalk.dll init models --name order
+          dotnet ../src/Testwalk/bin/Release/net10.0/testwalk.dll init models --name order
           test -f models/driver/driver.py
-          ../tools/statewalk check models/order.kdl
-      - name: a run says where it works
-        run: |
-          cd first
-          code=0; said=$(dotnet ../out/testwalk.dll) || code=$?
-          echo "$code: $said"
-          test "$code" = 5
-          grep -q 'testwalk runs tests on Linux' <<< "$said"
-      - name: no hook is installed that would stop every commit
-        run: |
-          git init -q hooked && cd hooked
-          code=0; dotnet ../out/testwalk.dll hook install || code=$?
-          test "$code" = 5
-          test ! -e .git/hooks/pre-commit
+          statewalk check models/order.kdl
