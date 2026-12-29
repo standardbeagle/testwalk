@@ -3,7 +3,7 @@ using Testwalk.Engine;
 namespace Testwalk.Batching;
 
 /// <summary>
-/// How much of the clock's time this process did not have: a scheduler froze it, or the machine slept. Found as a look that
+/// How much of the clock's time this process did not have: a scheduler froze it. Found as a look that
 /// comes far later than it was due, the same way <see cref="Silence"/> tells a freeze from a silent test.
 /// </summary>
 public sealed class LostTime : IDisposable

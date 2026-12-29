@@ -437,9 +437,19 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
         var lostBefore = _lost!.Total;
         async Task OnEvent(DriverEvent e)
         {
-            if (_lost.Total > lostBefore) return;
+            if (_lost.Total > lostBefore)
+            {
+                // Unless it says otherwise of a test that had passed (its driver may not have said that it repeats): that runs again too.
+                bool passed;
+                lock (_gate)
+                    passed = e.Outcome == DriverOutcome.Fail && worst.TryGetValue(e.Test, out var first) && first.Outcome != DriverOutcome.Fail && reported.Remove(e.Test);
+                if (passed && Kept is not null) await Kept.NotPassedAsync(tier.Name, e.Test);
+                return;
+            }
             if (e.Outcome == DriverOutcome.Fail && ServiceGone is not null && await ServiceGone(either.Token) is { } gone)
             {
+                // The probe's own time-out ran on in a pause as well.
+                if (_lost.Total > lostBefore) return;
                 // A pass it reported before is half its answer.
                 lock (_gate) open.Add(e.Test);
                 if (Kept is not null) await Kept.NotPassedAsync(tier.Name, e.Test);

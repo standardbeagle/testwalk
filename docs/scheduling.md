@@ -124,10 +124,11 @@ The rules are a statewalk model, [`models/kept.kdl`](../models/kept.kdl), with a
 
 ## A run that was paused
 
-A scheduler may freeze a run, and a machine may sleep. The clock goes on meanwhile, so a test's own time-out may be over when the
+A scheduler may freeze a run. The clock goes on meanwhile, so a test's own time-out may be over when the
 run goes on. In a driver tier, what a batch reported before the pause stands; what it reports after it is dropped, and those
 tests run again. In a models tier the command that was running runs again. Neither is a failure or a void, and the pause is
-not the tier's time. testwalk finds a pause as a gap in its own clock, so one of less than 5 s is not seen. A `run` tier is
+not the tier's time. testwalk finds a pause as a gap in its own clock, so one of less than 5 s is not seen, nor is a machine
+that slept. A batch or command that is paused every time it runs is run again every time: there is no limit. A `run` tier is
 one command, and is judged by what it says.
 
 ## Giving room back

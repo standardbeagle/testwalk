@@ -187,7 +187,7 @@ public sealed class RoomRunTests
         def note(w):
             with open("log", "a") as f: f.write(w + "\n")
         tests = [{"id": i, "group": g} for i, g in [("a0", "a"), ("w0", "a"), ("b0", "b"), ("w1", "b"), ("c0", "c"), ("d0", "d")]]
-        if os.path.exists("twice"): tests = [{"id": "r0", "group": "r", "repeats": True}]
+        if os.path.exists("twice"): tests = [{"id": "r0", "group": "r", "repeats": open("twice").read() != "undeclared"}]
         for line in sys.stdin:
             req = json.loads(line)
             op, rid = req["op"], req["id"]
@@ -327,8 +327,30 @@ public sealed class RoomRunTests
         Assert.Empty(output.Events);
         Assert.Contains("the run was paused", output.Stderr);
         Assert.DoesNotContain("VOID", output.Stderr);
-        Assert.Equal(parallel ? ["w0", "w1"] : ["w0"], Log(ground, "begin").GroupBy(i => i).Where(g => g.Count() == 2).Select(g => g.Key).Order(StringComparer.Ordinal));
+        string[] twice = [.. Log(ground, "begin").GroupBy(i => i).Where(g => g.Count() == 2).Select(g => g.Key).Order(StringComparer.Ordinal)];
+        Assert.True(twice.SequenceEqual(parallel ? ["w0", "w1"] : ["w0"]), $"{string.Join(' ', twice)} began twice\n{ground.Read("log")}\n{output}");
         Assert.Equal(6, TestRun.TestsRun(TestReport.Junit, ground.Caller));
+    }
+
+    // Its first report stood when the run was paused; the second is a failure that may be the pause's, so neither counts.
+    [Fact]
+    public async Task A_test_that_passed_before_the_pause_and_fails_after_it_runs_again_though_its_driver_did_not_say_it_repeats()
+    {
+        using var ground = Ground(tier: "  flake-retries 0\n");
+        ground.Write("twice", "undeclared");
+        ground.Write("limit", "");
+        using var run = PausedRun.Start(ground, "--slots", "2");
+        await Until(run.Ended, () => Log(ground, "begin").Contains("r0"));
+
+        await run.PauseAsync(TimeSpan.FromSeconds(8));
+        await Until(run.Ended, () => Log(ground, "late").Length == 1);
+        File.Delete(Path.Combine(ground.Repo, "hold"));
+        var output = await run.Ended;
+
+        // It fails the second time without a pause too, and that failure is told.
+        Assert.True(output.Exit == 1, output.ToString());
+        Assert.Equal(["r0", "r0"], Log(ground, "begin"));
+        Assert.Single(output.Events);
     }
 
     // Every process with the word in its command line, the shell that starts the sleeps among them.
@@ -517,7 +539,7 @@ public sealed class RoomModelsTests
         using var ground = Ground(Nap(), "conform a.kw");
         ground.Write("limit", "");
         using var run = PausedRun.Start(ground);
-        await RoomRunTests.Until(run.Ended, () => RoomRunTests.Log(ground, "held").Length == 1 && RoomRunTests.Log(ground, "end").Length == 4);
+        await RoomRunTests.Until(run.Ended, () => RoomRunTests.Log(ground, "held").Length == 1);
 
         await run.PauseAsync(TimeSpan.FromSeconds(8));
         await RoomRunTests.Until(run.Ended, () => RoomRunTests.Log(ground, "late").Length == 1);
@@ -527,7 +549,9 @@ public sealed class RoomModelsTests
         Assert.True(output.Exit == 0, output.ToString());
         Assert.Empty(output.Events);
         Assert.Contains("the run was paused", output.Stderr);
-        Assert.Equal(["conform a.kw"], Twice(ground));
+        Assert.Contains("conform a.kw", Twice(ground));
+        // It had ended before the one that waits began. Another model's may have been ending as the pause came, and then runs again too.
+        Assert.DoesNotContain("check a.kw", Twice(ground));
         Assert.Equal(5, TestRun.TestsRun(TestReport.Junit, ground.Caller));
     }
 
@@ -688,6 +712,8 @@ internal sealed class PausedRun : IDisposable
 
     public async Task PauseAsync(TimeSpan time)
     {
+        // What a test has reported by now is read by testwalk before the pause, not after it.
+        await Task.Delay(1000);
         ProcFs.Signal(_process.Id, Stop);
         var started = ProcFs.Descendants(_process.Id, bornSince: _process.Id);
         foreach (var child in started) ProcFs.Signal(child.Pid, Stop);
