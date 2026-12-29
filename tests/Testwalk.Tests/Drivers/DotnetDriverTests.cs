@@ -163,7 +163,7 @@ public sealed class DotnetDriverTests
 
                 [Xunit.Theory]
                 [Xunit.MemberData(nameof(Rows), DisableDiscoveryEnumeration = true)]
-                public void Breaks_once(Row row) => Xunit.Assert.True(row.Number != 2, "the second row broke");
+                public void Breaks_once(Row row) => Xunit.Assert.True(row.Number != 2, "the second row broke\nExit code: 1");
             }
             """);
         sample.Write("testwalk.kdl", $"tier \"unit\" {{\n  driver \"dotnet\" \"{project}\"\n  flake-retries 0\n}}\n");
@@ -206,6 +206,36 @@ public sealed class DotnetDriverTests
 
         Assert.True(run.Exit == 1, run.ToString());
         Assert.Contains("Crash.CrashTests.Dies_on_the_second", run.Of("fail").Select(e => e.GetProperty("test").GetString()));
+    }
+
+    [Fact]
+    public async Task A_theory_cut_short_by_vstest_s_session_timeout_has_not_passed()
+    {
+        using var sample = new SampleGround("dotnet");
+        WriteVstestProject(sample);
+        sample.Write("Old.Tests/Directory.Build.props", "<Project><PropertyGroup><RunSettingsFilePath>$(MSBuildThisFileDirectory)short.runsettings</RunSettingsFilePath></PropertyGroup></Project>");
+        sample.Write("Old.Tests/short.runsettings", "<RunSettings><RunConfiguration><TestSessionTimeout>5000</TestSessionTimeout></RunConfiguration></RunSettings>");
+        sample.Write("Old.Tests/SlowTests.cs", """
+            namespace Slow;
+
+            public class SlowTests
+            {
+                public static Xunit.TheoryData<int> Rows => new() { 1, 2 };
+
+                [Xunit.Theory]
+                [Xunit.MemberData(nameof(Rows), DisableDiscoveryEnumeration = true)]
+                public void Hangs_on_the_second(int row)
+                {
+                    if (row == 2) System.Threading.Thread.Sleep(60_000);
+                }
+            }
+            """);
+        sample.Write("testwalk.kdl", "tier \"unit\" {\n  driver \"dotnet\" \"Old.Tests\"\n  flake-retries 0\n}\n");
+
+        var run = await sample.RunAsync([]);
+
+        Assert.True(run.Exit == 1, run.ToString());
+        Assert.Equal("Slow.SlowTests.Hangs_on_the_second", Assert.Single(run.Of("fail")).GetProperty("test").GetString());
     }
 
     private static void WriteVstestProject(SampleGround sample)
