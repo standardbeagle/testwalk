@@ -265,21 +265,21 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
                         if (options.FailFast && final.Count > 0) queue.Stop();
                         continue;
                     }
-                    if (end.Yielded)
+                    if (end.Yielded is { } reason)
                     {
                         var again = queue.Yield(at, end.Reported);
                         Unsay(work, end.Reported);
-                        await _lines.WriteLineAsync($"{tier.Name}  YIELD {work.Name} (slot {at + 1}): its room was asked for; "
+                        await _lines.WriteLineAsync($"{tier.Name}  YIELD {work.Name} (slot {at + 1}): {reason}; "
                             + $"{work.Ids.Count(end.Reported.Contains)} of {work.Ids.Length} tests had reported, {again?.Ids.Length ?? 0} queued again");
                     }
                     else queue.Finish(at);
                     // Between waves: tman may give the run more room, and the work left may need less.
                     allowed = await capacity.AdjustAsync(queue.QueuedCount, queue.RunningCount, ct);
                     queue.Slots = room.Now.Fit(allowed, SlotCost.Driver);
-                    if (!end.Yielded && !work.Ids.All(end.Reported.Contains) && ServiceGone is not null && await ServiceGone(ct) is { } without)
+                    if (end.Yielded is null && !work.Ids.All(end.Reported.Contains) && ServiceGone is not null && await ServiceGone(ct) is { } without)
                         throw new ServiceGoneException(without);
                     // A test asked for and never reported did not pass: the protocol has the driver report it failed.
-                    foreach (var id in end.Yielded ? [] : work.Ids.Where(i => !end.Reported.Contains(i)))
+                    foreach (var id in end.Yielded is not null ? [] : work.Ids.Where(i => !end.Reported.Contains(i)))
                     {
                         if (work.Kind == WorkKind.Retry)
                         {
@@ -409,8 +409,8 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
         lock (_stderr) _stderr.Append(said);
     }
 
-    /// <summary>How one piece of work ended: the tests it reported, those that failed, the one a retry labelled a flake, the driver's note, its void, and whether it was stopped for its room.</summary>
-    private sealed record BatchEnd(HashSet<string> Reported, List<string> Failed, string? Flaked, string? Output, string? Void, bool Yielded = false);
+    /// <summary>How one piece of work ended: the tests it reported, those that failed, the one a retry labelled a flake, the driver's note, its void, and why it goes back to the queue though nothing failed.</summary>
+    private sealed record BatchEnd(HashSet<string> Reported, List<string> Failed, string? Flaked, string? Output, string? Void, string? Yielded = null);
 
     // Under _gate. A test that may be reported again has finished when its piece has; a driver may also report one nobody asked for.
     private void Finished(IEnumerable<string> tests, Dictionary<string, DriverTest> byId)
@@ -421,7 +421,8 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
 
     // Runs one piece of work in its slot: each event recorded and told as it comes. A driver may report one id more than once
     // (a test built for two frameworks): any failure wins, a retry is judged when its piece ends, and until then a pass of an
-    // id that may come again proves nothing. `yield` stops it where it is: what is proved by then stands.
+    // id that may come again proves nothing. `yield` stops it where it is: what is proved by then stands. So it does when the run was
+    // paused; what is reported after that is dropped, since a test's own timers went on, and runs again.
     private async Task<BatchEnd> RunItemAsync(IBatchRunner runner, WorkItem item, int slot, Dictionary<string, DriverTest> byId,
         Dictionary<string, Result> results, List<string> flakes, TimeSpan stall, CancellationToken yield, CancellationToken ct)
     {
@@ -433,10 +434,22 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
         var wanted = item.Ids.ToHashSet(StringComparer.Ordinal);
         var worst = new Dictionary<string, DriverEvent>(StringComparer.Ordinal);
         var open = new HashSet<string>(StringComparer.Ordinal);
+        var lostBefore = _lost!.Total;
         async Task OnEvent(DriverEvent e)
         {
+            if (_lost.Total > lostBefore)
+            {
+                // Unless it says otherwise of a test that had passed (its driver may not have said that it repeats): that runs again too.
+                bool passed;
+                lock (_gate)
+                    passed = e.Outcome == DriverOutcome.Fail && worst.TryGetValue(e.Test, out var first) && first.Outcome != DriverOutcome.Fail && reported.Remove(e.Test);
+                if (passed && Kept is not null) await Kept.NotPassedAsync(tier.Name, e.Test);
+                return;
+            }
             if (e.Outcome == DriverOutcome.Fail && ServiceGone is not null && await ServiceGone(either.Token) is { } gone)
             {
+                // The probe's own time-out ran on in a pause as well.
+                if (_lost.Total > lostBefore) return;
                 // A pass it reported before is half its answer.
                 lock (_gate) open.Add(e.Test);
                 if (Kept is not null) await Kept.NotPassedAsync(tier.Name, e.Test);
@@ -471,14 +484,14 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
             if (e.Outcome == DriverOutcome.Fail) await notifier.PublishAsync(Event("fail", test, e), ct);
         }
         string? output = null, why = null;
-        var yielded = false;
+        string? yielded = null;
         try
         {
             (output, why) = await runner.RunAsync(item, slot, stall, OnEvent, either.Token);
         }
         catch (OperationCanceledException) when (yield.IsCancellationRequested && !ct.IsCancellationRequested)
         {
-            yielded = true;
+            yielded = "its room was asked for";
         }
         catch (Exception)
         {
@@ -487,7 +500,8 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
             throw;
         }
         // Voided or yielded: what might have come again did not, and a retry was not judged. Both run again.
-        var came = why is null && !yielded;
+        if (yielded is null && _lost.Total > lostBefore) (yielded, why) = ("the run was paused", null);
+        var came = why is null && yielded is null;
         DriverEvent[] whole;
         lock (_gate)
         {
@@ -511,15 +525,25 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
             }
         }
         if (Kept is not null)
+        {
             foreach (var e in whole.Where(e => wanted.Contains(e.Test) && e.Outcome == DriverOutcome.Pass)) await NoteAsync(e);
+            // On disk before the slot takes the next piece: a run killed at any moment loses no piece that had ended.
+            await Kept.SettleAsync(ct);
+            await SayStoppedAsync();
+        }
         lock (_gate) return new BatchEnd(reported, failed, flaked, output, why, yielded);
 
         async Task NoteAsync(DriverEvent e)
         {
             await Kept!.PassedAsync(tier.Name, e.Test, e.Seconds, _keptWall + _time.GetElapsedTime(_started) - Waited, ct, _squeezed,
                 byId.GetValueOrDefault(e.Test)?.Inputs);
-            // Said when it happens: a run that is killed later has no other moment to say what --resume will not find.
-            if (Kept.Stopped is { } nothing && Interlocked.Exchange(ref _saidStopped, 1) == 0)
+            await SayStoppedAsync();
+        }
+
+        // Said when it happens: a run that is killed later has no other moment to say what --resume will not find.
+        async Task SayStoppedAsync()
+        {
+            if (Kept!.Stopped is { } nothing && Interlocked.Exchange(ref _saidStopped, 1) == 0)
                 await _lines.WriteLineAsync($"{tier.Name}  passed tests are no longer kept for a next run: {nothing}");
         }
     }

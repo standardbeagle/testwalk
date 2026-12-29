@@ -1,7 +1,7 @@
 // The notes a run keeps of the tests that passed, as src/Testwalk.Core/Scheduling/KeptResults.cs keeps them: one test, a
 // run A that proves it and may be cut short, and a run B that comes later or beside it, with --resume.
-//   statewalk check kept.kdl
-// Each rule is needed: KeptModelTests takes one away at a time, and the check must then fail.
+//   statewalk check kept.kdl --variants
+// Each rule is needed: every variant at the end takes one away, and the check must then find the fault it names.
 // Not seen by the product, so not here as a move: a change to the tree that is undone again between a test's pass and its
 // line (changeBack asks for no waiting pass).
 // The driver (KeptDriver/) drives the real KeptResults on a real file.
@@ -146,3 +146,24 @@ invariant "never-for-another-tree" "b is UsesB => tree is Same"
 invariant "one-has-the-notes" "not (a is RunsA and (b is UsesB or b is FreshB))"
 // A run that is cut short leaves what it had written, until a run that had the notes came to its end.
 invariant "a-cut-run-leaves-its-notes" "(a is CutA and test is Written and not (b is DoneB)) => notes is Some"
+
+variant "two-holders" expect="one-has-the-notes" description="there is no lock: B takes the notes of a run that is going on" {
+    change "RunB.takeSome" "requires" from="(a is CutA or a is DoneA) and tree is Same and notes is Some" to="tree is Same and notes is Some"
+}
+variant "found-for-any-tree" expect="never-for-another-tree" description="the notes are not named by the tree" {
+    change "RunB.takeSome" "requires" from="(a is CutA or a is DoneA) and tree is Same and notes is Some" to="(a is CutA or a is DoneA) and notes is Some"
+}
+variant "tree-not-read-again" expect="used-only-when-proved" description="a line is written without looking at the tree after the test" {
+    change "Test.settle" "requires" from="a is RunsA and tree is Same" to="a is RunsA"
+}
+variant "failed-taken-as-proved" expect="used-only-when-proved" description="a test that passed, was noted, and then failed is not struck out" {
+    remove "Test.refute" "move" from="Written"
+    add "Test.refute" {
+        move from="Written" to="Refuted"
+    }
+}
+variant "lost-on-a-stop" expect="a-cut-run-leaves-its-notes" description="a run that is stopped takes its notes along" {
+    add "RunA.cutA" {
+        effect machine="Notes" from="Some" to="Empty"
+    }
+}

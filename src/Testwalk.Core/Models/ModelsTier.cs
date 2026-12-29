@@ -205,7 +205,7 @@ public sealed class ModelsTier(TestTier tier, Notifier notifier, TextWriter line
         room.Read();
         var results = groups.Select(_ => new GroupRun()).ToArray();
         var queue = new Batching.BatchQueue(groups.Select(Piece)) { Slots = room.Now.Fit(allowed, Batching.SlotCost.Model) };
-        var running = new Dictionary<Task, (Task<bool> Ended, Group Group, int Slot, GiveWay Way)>();
+        var running = new Dictionary<Task, (Task<string?> Ended, Group Group, int Slot, GiveWay Way)>();
         var squeezed = false;
         ProcessOutput? stopped = null;
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -220,7 +220,7 @@ public sealed class ModelsTier(TestTier tier, Notifier notifier, TextWriter line
                     if (queue.Take(slot) is { } item)
                     {
                         var (group, way) = (groups[item.Batch], new GiveWay());
-                        var task = RunGroupAsync(group, results[group.Index], way, processes, variables, reports, environment, root, repo, stop.Token);
+                        var task = RunGroupAsync(group, results[group.Index], way, lost, processes, variables, reports, environment, root, repo, stop.Token);
                         running[task] = (task, group, slot, way);
                     }
                 if (queue.Finished) break;
@@ -246,10 +246,10 @@ public sealed class ModelsTier(TestTier tier, Notifier notifier, TextWriter line
                 }
                 var (ending, finished, at, gave) = running[first];
                 running.Remove(first);
-                var whole = await ending;
+                var goesBack = await ending;
                 gave.Dispose();
                 var result = results[finished.Index];
-                if (whole)
+                if (goesBack is null)
                 {
                     queue.Finish(at);
                     await lines.WriteAsync(result.Lines.ToString());
@@ -263,7 +263,7 @@ public sealed class ModelsTier(TestTier tier, Notifier notifier, TextWriter line
                 else
                 {
                     queue.Yield(at, ImmutableHashSet<string>.Empty);
-                    await lines.WriteLineAsync($"{tier.Name}  YIELD {finished.Model} (slot {at + 1}): its room was asked for; "
+                    await lines.WriteLineAsync($"{tier.Name}  YIELD {finished.Model} (slot {at + 1}): {goesBack}; "
                         + $"{result.Next} of {finished.Checks.Length} commands had ended, the rest is queued again");
                 }
                 if (groups.Count > 1)
@@ -351,28 +351,26 @@ public sealed class ModelsTier(TestTier tier, Notifier notifier, TextWriter line
     private static bool HoldsContainer(ModelCheck check) =>
         (check.Tool, check.Command) is (ModelCheck.Tlc, _) or (ModelCheck.Statewalk, "tlc") or (ModelCheck.Kw, "verify");
 
+    private const string RoomAskedFor = "its room was asked for";
+
     /// <summary>
     /// One model's nodes in order, in a batch directory of their own (<c>{batch}</c>, <c>{batch.dir}</c> in their
-    /// arguments, <c>TMPDIR</c> and <c>TESTWALK_BATCH</c> in their environment), removed when they end. False when it gave
-    /// its room back (<paramref name="way"/>) before its last node: what had ended stands in <paramref name="result"/>, which
-    /// the next call goes on from, in the same directory; a node stopped in the middle runs again from its start.
+    /// arguments, <c>TMPDIR</c> and <c>TESTWALK_BATCH</c> in their environment), removed when they end. Null then; why, when it gave
+    /// its room back (<paramref name="way"/>) or was paused before its last node had ended: what had ended stands in <paramref name="result"/>, which
+    /// the next call goes on from, in the same directory; a node stopped or paused in the middle runs again from its start.
     /// </summary>
-    private async Task<bool> RunGroupAsync(Group group, GroupRun result, GiveWay way, LedgeredProcesses processes, IReadOnlyDictionary<string, string> tierVariables,
+    private async Task<string?> RunGroupAsync(Group group, GroupRun result, GiveWay way, Batching.LostTime lost, LedgeredProcesses processes, IReadOnlyDictionary<string, string> tierVariables,
         string reports, Func<string, string?> environment, string root, string repo, CancellationToken ct)
     {
         await Task.Yield();
         var place = result.Place ??= Batching.BatchPlace.Make(root, run, tier.Name, $"m{group.Index}");
-        var yielded = false;
+        string? yielded = null;
         var variables = place.Variables(tierVariables);
         try
         {
             for (; result.Next < group.Checks.Length; result.Next++)
             {
-                if (way.Between.IsCancellationRequested)
-                {
-                    yielded = true;
-                    return false;
-                }
+                if (way.Between.IsCancellationRequested) return yielded = RoomAskedFor;
                 var node = group.Checks[result.Next];
                 var check = node with { Args = [.. node.Args.Select(place.Fill)] };
                 var id = check.Id;
@@ -396,14 +394,11 @@ public sealed class ModelsTier(TestTier tier, Notifier notifier, TextWriter line
                             _jar.Release();
                         }
                         // The fetch may have taken a while, and a container that has started comes to its end.
-                        if (way.Between.IsCancellationRequested)
-                        {
-                            yielded = true;
-                            return false;
-                        }
+                        if (way.Between.IsCancellationRequested) return yielded = RoomAskedFor;
                     }
                     var (argv, repro) = Command(check, reports, name => variables.TryGetValue(name, out var set) ? set : environment(name), repo);
                     var before = place.InTemp();
+                    var lostBefore = lost.Total;
                     using var either = CancellationTokenSource.CreateLinkedTokenSource(HoldsContainer(check) ? CancellationToken.None : way.Now, ct);
                     ProcessOutput output;
                     try
@@ -412,16 +407,22 @@ public sealed class ModelsTier(TestTier tier, Notifier notifier, TextWriter line
                     }
                     catch (OperationCanceledException) when (way.Now.IsCancellationRequested && !ct.IsCancellationRequested)
                     {
-                        foreach (var left in new[] { place.Forget(before), ForgetReports(reports, check) })
-                            if (left is not null) result.Lines.AppendLine($"{tier.Name}  {left}");
-                        yielded = true;
-                        return false;
+                        return yielded = GoBack(RoomAskedFor);
                     }
                     result.Log.AppendLine(output.Stderr.TrimEnd());
                     if (TmanExit.Judge(output.ExitCode, output.Printed) is not null)
                     {
                         result.StoppedByTman = output;
-                        return true;
+                        return null;
+                    }
+                    // The command's own timers went on in the pause, so what it says is no answer.
+                    if (lost.Total > lostBefore) return yielded = GoBack("the run was paused");
+
+                    string GoBack(string why)
+                    {
+                        foreach (var left in new[] { place.Forget(before), ForgetReports(reports, check) })
+                            if (left is not null) result.Lines.AppendLine($"{tier.Name}  {left}");
+                        return why;
                     }
                     found = check.Tool switch
                     {
@@ -469,11 +470,11 @@ public sealed class ModelsTier(TestTier tier, Notifier notifier, TextWriter line
                 // Told in order, or a smaller count could be the last one said.
                 lock (_told) Progress?.Invoke(++_ended, _nodes);
             }
-            return true;
+            return null;
         }
         finally
         {
-            if (!yielded && place.Remove() is { } why) result.Lines.AppendLine($"{tier.Name}  {why}");
+            if (yielded is null && place.Remove() is { } why) result.Lines.AppendLine($"{tier.Name}  {why}");
         }
     }
 

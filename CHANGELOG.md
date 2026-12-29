@@ -14,6 +14,12 @@
   summary, and keeps the realm in its ledger for `testwalk reap`.
 - **A run whose Postgres or Keycloak has gone says so and ends early**, as `unreadable`, instead of failing every test that
   is left ([docs/config.md](docs/config.md#a-service-that-goes-away-during-a-run)).
+- **A run killed at any moment keeps every batch that had ended.** Passed tests were written every 5 s; they are now also written when
+  their batch ends, before the next one begins.
+- **A time-out during a pause is no failure.** When a scheduler froze the run, the tests that had not reported
+  before it run again, and so does a models tier's command ([docs/scheduling.md](docs/scheduling.md#a-run-that-was-paused)).
+- **The result counts what was taken over** from a run that was cut short: `kept`, in the result line's `tests` and in each tier of
+  `summary.json`, for a run that fails too.
 - **A dead link on `PATH` no longer aborts the run.** A link whose target is gone, loops or can't be reached ended testwalk with an
   unhandled exception. It is now passed over, as a shell does, and the next `PATH` folder is searched.
 - **The dotnet driver reports a theory whose cases are known only when it runs** (`DisableDiscoveryEnumeration = true`, or data xUnit
