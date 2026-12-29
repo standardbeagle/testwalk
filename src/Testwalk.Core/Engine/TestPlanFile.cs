@@ -67,7 +67,7 @@ public static partial class TestPlanFile
     // The migrations build the template database before any other service is up.
     private static readonly IReadOnlySet<TestService> MigrateServices = new HashSet<TestService> { TestService.Postgres };
 
-    private static readonly string[] TopLevel = ["budget", "setup-budget", "tolerance", "build", "postgres", "keycloak", "serve", "tier", ModuleMap.NodeName, "fail-fast", "notify", "notify-command"];
+    private static readonly string[] TopLevel = ["budget", "setup-budget", "tolerance", "build", "postgres", "keycloak", "serve", "tier", ModuleMap.NodeName, Models.KnownUndriven.Node, "fail-fast", "notify", "notify-command"];
     private static readonly string[] TierNodes =
         ["run", "select", "select-join", "reports", "floor", "budget", "needs", "named-only", "route-p95", "per-call", "tolerance", "bundle", "playwright", "query-cost",
          "driver", "driver-command", "flake-retries", "batch-target", "batch-stall", "slots", "statewalk", "kw", "tlc", "watch", "fast", "env", "build"];
@@ -103,6 +103,7 @@ public static partial class TestPlanFile
         KdlNode? postgresNode = null, keycloakNode = null, serveNode = null;
         var tierNodes = new List<KdlNode>();
         var moduleNodes = new List<KdlNode>();
+        var undrivenNodes = new List<KdlNode>();
         var failFast = false;
         var notify = ImmutableArray.CreateBuilder<Notify.NotifyHook>();
         foreach (var node in nodes)
@@ -141,6 +142,9 @@ public static partial class TestPlanFile
                     break;
                 case ModuleMap.NodeName:
                     moduleNodes.Add(node);
+                    break;
+                case Models.KnownUndriven.Node:
+                    undrivenNodes.Add(node);
                     break;
                 case "fail-fast":
                     once.Take(node);
@@ -204,9 +208,34 @@ public static partial class TestPlanFile
         return new TestPlan(budget, setupBudget, builds.ToImmutable(), postgres, keycloak, serve, tiers.ToImmutable(), tolerance ?? TierJudge.DefaultTolerance)
         {
             Modules = modules,
+            KnownUndriven = KnownUndrivenOf(undrivenNodes, tiers, directory ?? Environment.CurrentDirectory),
             FailFast = failFast,
             Notify = notify.ToImmutable(),
         };
+    }
+
+    // One path is one model: a glob would let a new model join the list without a line anyone reviews.
+    private static ImmutableArray<string> KnownUndrivenOf(List<KdlNode> nodes, IEnumerable<TestTier> tiers, string directory)
+    {
+        const string name = Models.KnownUndriven.Node;
+        if (nodes.Count == 0) return [];
+        var run = tiers.SelectMany(t => t.Models).Where(m => m.Tool == Models.ModelCheck.Statewalk)
+            .Select(m => Models.KnownUndriven.Key(m.Model, directory)).ToHashSet(StringComparer.Ordinal);
+        var lines = new Dictionary<string, int>(StringComparer.Ordinal);
+        var entries = ImmutableArray.CreateBuilder<string>();
+        foreach (var node in nodes)
+            foreach (var entry in StringsOf(node, atLeast: 1))
+            {
+                if (Models.ModelGlob.IsGlob(entry))
+                    throw new TestPlanRefusedException(node.Line, $"{name} '{entry}': name each model; a glob would list models nobody has written yet");
+                var key = Models.KnownUndriven.Key(entry, directory);
+                if (!lines.TryAdd(key, node.Line))
+                    throw new TestPlanRefusedException(node.Line, $"{name} '{entry}' is given twice (first on line {lines[key]})");
+                if (!run.Contains(key))
+                    throw new TestPlanRefusedException(node.Line, $"{name} '{entry}': no tier has a statewalk node on it; take it off the list");
+                entries.Add(entry);
+            }
+        return entries.ToImmutable();
     }
 
     private static PostgresPlan PostgresOf(KdlNode node)

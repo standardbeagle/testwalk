@@ -39,6 +39,12 @@ public abstract record CheckResult
     /// <summary>The tests the run counted, in all and per tier (<c>passed</c>, <c>failed</c>, <c>skipped</c>); null for a check that counts none.</summary>
     public JsonObject? Tests { get; init; }
 
+    /// <summary>
+    /// The models the run checked, by what they say about the application (<c>driven</c>, <c>undriven</c>, <c>concept</c>, and each in
+    /// <c>list</c>); null for a run without any.
+    /// </summary>
+    public JsonObject? Models { get; init; }
+
     public sealed record Pass(ImmutableArray<Finding> Disclosed) : CheckResult
     {
         public static Pass Clean { get; } = new(ImmutableArray<Finding>.Empty);

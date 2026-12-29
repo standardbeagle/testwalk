@@ -29,6 +29,12 @@ public sealed class SampleGround : IDisposable
 
     public string Home { get; }
 
+    /// <summary>
+    /// A named-only tier whose run node gives <paramref name="model"/> a driver, for a test about something else that only checks
+    /// the model: without one the check's tier fails (<see cref="Testwalk.Models.ModelDuty"/>).
+    /// </summary>
+    public static string DrivenElsewhere(string model) => $"\ntier \"drive\" {{\n  named-only\n  statewalk \"run\" \"{model}\" \"features\" \"--driver\" \"python3 driver.py\"\n}}\n";
+
     public void Write(string relative, string text) => File.WriteAllText(Path.Combine(Repo, relative), text);
 
     /// <summary>Runs git in the sample with a fixed identity, failing the test when git fails.</summary>

@@ -59,7 +59,7 @@ public static class CheckCli
         CheckResult.Stopped s => new Report(check, "stopped", Findings: null, Disclosed: null, s.Reason),
         CheckResult.HostBusy b => new Report(check, "host_busy", b.Findings, Disclosed: null, b.Reason),
         _ => throw new ArgumentOutOfRangeException(nameof(result), result, "not a check result"),
-    }) with { Kept = result.Kept.IsEmpty ? null : result.Kept, Preexisting = result.Preexisting.IsEmpty ? null : result.Preexisting, Measured = result.Measured, Tests = result.Tests }, Json);
+    }) with { Kept = result.Kept.IsEmpty ? null : result.Kept, Preexisting = result.Preexisting.IsEmpty ? null : result.Preexisting, Measured = result.Measured, Tests = result.Tests, Models = result.Models }, Json);
 
     /// <summary>
     /// The last report <see cref="Render"/> printed in <paramref name="output"/> (one JSON line naming
@@ -87,5 +87,7 @@ public static class CheckCli
         public JsonObject? Measured { get; init; }
 
         public JsonObject? Tests { get; init; }
+
+        public JsonObject? Models { get; init; }
     }
 }

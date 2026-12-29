@@ -43,6 +43,9 @@ public sealed record TierVerdict(TestTier Tier, TierSelection Selection, TierMea
 
     /// <summary>The tests that failed, as the tier's reports record them; named by its output alone when its reports did not read.</summary>
     public ImmutableArray<TestCaseResult> Failures { get; init; } = [];
+
+    /// <summary>What a models tier's models say about the application; empty for any other tier.</summary>
+    public ImmutableArray<Models.ModelVerdict> Models { get; init; } = [];
 }
 
 /// <summary>

@@ -39,6 +39,9 @@ public sealed record TestRunRequest(
 
     /// <summary>Where the run is shown as checks (<see cref="Notify.CheckReporter"/>): BeagleTerm's Checks panel, or nowhere.</summary>
     public Notify.CheckReporter Checks { get; init; } = Notify.CheckReporter.None;
+
+    /// <summary>What each model owes the run; null judges by the plan's own tiers, with no <c>known-undriven</c> list.</summary>
+    public Models.ModelDuty? Duty { get; init; }
 }
 
 /// <summary>One build: its command, its wall clock (both runs, when it ran twice) and last exit, and what it means for the run.</summary>
@@ -163,7 +166,8 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
         if (interrupted is null && scan.Findings() is { IsEmpty: false } leaked && result is not CheckResult.Stopped)
             result = new CheckResult.Fail([.. FindingsOf(result), .. leaked]);
         result = scan.Redact(result);
-        result = result with { Tests = Counts(tiers) };
+        var models = Models.ModelVerdict.Merge(tiers.SelectMany(t => t.Models));
+        result = result with { Tests = Counts(tiers), Models = Models.ModelVerdict.Json(models) };
         if (!survivors.IsEmpty && result is not CheckResult.Stopped)
             result = new CheckResult.Fail([
                 .. FindingsOf(result),
@@ -173,6 +177,7 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
         var wall = TimeSpan.FromTicks(tiers.Sum(t => t.Measure.Wall.Ticks));
         await lines.WriteLineAsync(Line([$"run {run}", $"{tiers.Count} tiers", $"wall {TierJudge.Seconds(wall)}",
             request.Plan.Budget is { } budget ? $"budget {budget}" : null, Word(result)]));
+        if (!models.IsEmpty) await lines.WriteLineAsync($"models: {Models.ModelVerdict.Counts(models)}");
         if (request.CallerReports is { } reports) WriteSummary(reports, run, request, builds, setup, tiers, wall, result, warnings);
         _checks.RunEnded(result, interrupted is not null);
         // A verdict on the change is the run's end; a run that was stopped, or that the host kept from one, is gone on from.
@@ -386,6 +391,7 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
                     "fix the build; the tier does not run on a tree that does not build")]));
             }
             ImmutableArray<string> flakes = [];
+            ImmutableArray<Models.ModelVerdict> models = [];
             var keptHere = 0;
             var keptWall = TimeSpan.Zero;
             // Waiting for a place on the machine is not the tier's own time.
@@ -424,11 +430,13 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
                         request.Environment, pressure)
                     {
                         Progress = Progress("model checks"),
+                        Duty = request.Duty ?? new Models.ModelDuty(request.Plan.Tiers, Models.KnownUndriven.None, request.Repo),
                     }
                     .RunAsync(processes, variables, reports, request.Selection, Environment.GetEnvironmentVariable, ct, request.Repo);
                 output = modelled.Output;
                 (waited, waitedStall, squeezed) = (modelled.Waited, modelled.WaitedStall, modelled.Squeezed);
                 _seen.AddRange(modelled.Seen);
+                models = modelled.Models;
             }
             else
                 output = await processes.RunAsync($"tier '{tier.Name}'", argv, variables, ct);
@@ -449,7 +457,7 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
             var routes = tier.RouteP95 is null && tier.PerCall is null && !tier.QueryCost ? [] : RouteRecords.Read(variables[RoutesVariable]);
             // A tier that failed is judged by its failures; its bundle is judged on the run that passes.
             var bundle = tier.Bundle is { } limit && output.ExitCode == 0 ? BundleSize.Measure(request.Repo, limit) : null;
-            var judged = TierJudge.Judge(tier, selection, output, cases, routes, bundle, wall, load, squeezed);
+            var judged = TierJudge.Judge(tier, selection, output, cases, routes, bundle, wall, load, squeezed) with { Models = models };
             if (tier.Driver is null && tier.Models.IsEmpty) await ObserveAsync(tier, cases, request, ct);
             if (keptHere > 0)
                 judged = judged with
@@ -791,13 +799,13 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
                     ? new FirstMeasureSummary(Math.Round(first.Measure.TestTime.TotalSeconds, 3), Math.Round(first.Measure.Wall.TotalSeconds, 3),
                         [.. ((CheckResult.Fail)first.Result).Findings.Select(f => f.Message)], LoadSummary.Of(first.Load), WarningsOf(first.Warnings))
                     : null,
-                t.QueryCost, WarningsOf([.. t.Disclosed.Select(f => f.Message)])))], WarningsOf([.. warnings]));
+                t.QueryCost, WarningsOf([.. t.Disclosed.Select(f => f.Message)])))], WarningsOf([.. warnings]), result.Models);
         File.WriteAllText(Path.Combine(caller, TestRun.SummaryFile), JsonSerializer.Serialize(summary, SummaryJson));
     }
 
     private sealed record Summary(string Run, string Result, double WallSeconds, string? Budget,
         ImmutableArray<BuildSummary> Builds, double SetupSeconds, string? SetupBudget, ImmutableArray<SetupSummary> Setup,
-        ImmutableArray<TierSummary> Tiers, ImmutableArray<string>? Warnings);
+        ImmutableArray<TierSummary> Tiers, ImmutableArray<string>? Warnings, JsonObject? Models);
 
     private static ImmutableArray<string>? WarningsOf(ImmutableArray<string> warnings) => warnings.IsEmpty ? null : warnings;
 
