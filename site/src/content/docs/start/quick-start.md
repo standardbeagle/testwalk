@@ -82,25 +82,21 @@ If it finds no recognized project file, pass the
 driver's language: `testwalk init models python --name order`.
 
 This adds to your repository `models/order.kdl` (a starter model), a driver skeleton for your stack under
-`models/driver/`, and two tiers in `testwalk.kdl`:
+`models/driver/`, and a `models` tier in `testwalk.kdl`. The tier runs `statewalk check` on the model, writes its scenarios
+and runs them on your app through the driver. If `init` finds docker, it also enables `statewalk tlc` to run TLC in a container;
+otherwise that line stays commented out until you want it.
 
-- `models` runs `statewalk check` on every `testwalk` run without starting the app. If `init` finds docker, it also
-  enables `statewalk tlc` to run TLC in a container; otherwise that line stays commented out until you want it.
-- `models-run` drives your app with the model. It is *named-only*: it runs when you ask for it, with
-  `testwalk --tier models-run`, until you are ready to add it to every run.
-
-Edit the model to match what your app does, then check it and generate its scenarios:
+Edit the model to match what your app does, then check it and run the tier:
 
 ```sh
 statewalk check models/order.kdl
-statewalk gen models/order.kdl --out models/features       # commit these
-testwalk --tier models-run                                 # says which binding to write first
+testwalk --tier models                                     # fails, and says which binding to write first
 ```
 
-The driver answers `unsupported` until you write each binding against your app's API, so nothing reports passed
-before it is checked. The sample in `samples/members` keeps both in one `models` tier, for brevity; splitting
-them lets the static check run on every commit without starting the app (`testwalk fast`, which runs only the
-model checks a change reaches; `testwalk hook install` makes it a pre-commit hook).
+The driver answers `unsupported` until you write each binding against your app's API. **The tier fails until the driver reaches your
+app**, because a model that drives nothing tests nothing of it ([what a model proves](/testwalk/concepts/models/#what-a-model-proves)).
+`testwalk fast` runs only the model checks a change reaches, without starting the app, and `testwalk hook install` makes it a pre-commit
+hook. If your app takes long to start, move the `gen` and `run` lines to a tier of their own marked `named-only`, and run that tier in CI.
 
 For a whole project to start from, the repository's
 [`templates/`](https://github.com/standardbeagle/testwalk/tree/main/templates) holds a starter kit per stack (Go,

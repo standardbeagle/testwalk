@@ -47,12 +47,12 @@ page lists what works well alongside them.
 
 | You want to | Use |
 |---|---|
-| Keep the local loop short | `statewalk check` on the model while you edit, and `models-run` as a named-only tier for CI. |
+| Keep the local loop short | `statewalk check` on the model while you edit, and the `statewalk "run"` nodes in a named-only tier for CI. |
 | Isolate a known failure | Put it in its own named-only tier so every other tier stays green. Move it back with the fix. |
 | Run every tier even when one fails | A CI job for each tier with `testwalk --tier <name>`, with fail-fast off. See [CI setup](/testwalk/recipes/ci/). |
 | Spread models over CI machines | A tier for each group of models and a job for each tier, balanced by the times of earlier runs. |
 | Document what a model covers | `models/README.md`, which `init` starts for you, and the state diagram (`.mmd`) that `statewalk check` writes. |
-| Find models that never run against your app | A small script in a tier that lists model files not named by any `statewalk "run"` node in `testwalk.kdl`. |
+| Find models that never run against your app | Nothing to add: the models tier fails for each one, and counts them apart ([what a model proves](/testwalk/concepts/models/#what-a-model-proves)). |
 
 ## UIs
 

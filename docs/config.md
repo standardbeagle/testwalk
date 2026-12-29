@@ -131,7 +131,7 @@ testwalk [--tier <name>,...] [--select <item>...]   run tiers
 testwalk reap                                       tear down what dead runs left
 testwalk services up | status                       this host's shared test services
 testwalk init dotnet | ts                            write an adapter into the repository
-testwalk init models [<stack>] [--name <entity>]     scaffold models/, a driver and the models tiers
+testwalk init models [<stack>] [--name <entity>]     scaffold models/, a driver and the models tier
 testwalk fast [--staged] [--all] [--base <ref>]      only the model checks and fast tiers a change reaches
 testwalk hook install | uninstall                    a git pre-commit hook running `testwalk fast --staged`
 ```
@@ -949,6 +949,7 @@ under the original runner.
 | `batch-stall "<duration>"` | driver tier | a batch with no test's result for this long is void and its tests run again (default `"10m"`; [scheduling.md](scheduling.md#void-and-drain)) |
 | `batch-target "<duration>"` | driver tier | the duration each of the driver's batches aims at, from the history's seconds per test (default `"20s"`; `--batch-target` overrides it for every tier; [scheduling.md](scheduling.md#batches)) |
 | `fail-fast` | top level | a driver tier stops after the batch holding its first failure that is not a flake (also `--fail-fast`) |
+| `known-undriven "<model>"...` | top level (repeatable) | the application models that had no driver when the rule came; the list may only get shorter ([below](#what-a-model-proves)) |
 | `notify "beagleterm" ["<process>"]` | top level | post each failure to BeagleTerm, and message the process when one is named ([scheduling.md](scheduling.md)) |
 | `notify-command "<shell>"` | top level | run the command per failure, the event's JSON on its stdin |
 | `statewalk "check"\|"tlc"\|"run" <model> <args>...` | tier (repeatable) | a `models` tier: run statewalk and join its results to the run (below); `<model>` may be a glob over one directory (`"models/*.kdl"`), one node per file it matches, and `{model}` in `<args>` is each model's name |
@@ -966,7 +967,8 @@ placeholders. The command's options (`--fail-fast`, `--no-schedule`, `--no-histo
 
 stdout carries one `testwalk.event/1` JSON line per failure or flake as it happens, then the result line,
 which is still the last line and the same object as before (`--events none` leaves the result alone there), plus
-its counts: `"tests": {"passed": N, "failed": N, "skipped": N, "tiers": {"<tier>": {...}}}`.
+its counts: `"tests": {"passed": N, "failed": N, "skipped": N, "tiers": {"<tier>": {...}}}`, and for a run with models
+`"models": {"driven": N, "undriven": N, "concept": N, "list": [...]}` ([What a model proves](#what-a-model-proves)).
 
 ### The models tier
 
@@ -1039,6 +1041,71 @@ after the flag, if there is one, names the invariant that must break, as the mod
 one then fails the node. TLC stops at the first violation it finds, so in a model that breaks several, a `tlc`
 node may report another than the one named; `check` reports them all. A deadlock or a truncated exploration is never the
 expected violation. A model that does not load still fails the node, and a fault is still `unreadable`.
+
+#### What a model proves
+
+A model that is only checked says nothing about the application: `check` and `tlc` never start it. So the tier tells three
+standings apart, and gives a count of each:
+
+| standing | which models | proves |
+|---|---|---|
+| **driven** | an application model of which a `statewalk "run"` node judged at least one scenario, pass or fail | the application does what the model says in the scenarios that passed, as far as the driver reaches its real code |
+| **undriven** | any other application model | the model is sound, and nothing about the application |
+| **concept** | a model of a design | the design is sound, and never anything about the application |
+
+A model is the application's unless its `model` node says otherwise (`model "lease-idea" kind="concept"`, statewalk 1.9.0 and later;
+an older one reports no kind, and each of its models counts as the application's). A hand-written TLA+ module is a concept too, since
+nothing can drive it, and so is a model every node of the file expects to break (`--expect-violation`). A kw app's source is the application itself, and
+is not counted.
+
+**An application model that nothing drives fails its tier**, as a test named `driven <model>`:
+
+- No `statewalk "run"` node in the whole file names it. This fails `testwalk fast` as well, so a new model fails on its first commit.
+- Its run node ended and judged no scenario: the driver answers `unsupported` to all of them. The failure gives the driver's reason.
+
+A model whose run node is in a tier this run leaves out (a `named-only` one, or because of `--tier`, `--select` or `fast`) does not fail. It counts as undriven, with the
+name of the tier that drives it. A concept model never fails for its driver. testwalk cannot see whether a driver runs the real code: one that keeps
+its own copy of the states passes, and is for a concept model only.
+
+The run prints the counts and what is missing, and the result line carries them as `models`, apart from `tests`, which counts every check:
+
+```
+UNDRIVEN models models/invoice.kdl: on known-undriven: no application code ran for it
+UNBOUND models models/order.kdl: its driver has no binding for Order.archive
+models: 1 driven, 1 undriven, 1 concept
+```
+
+```json
+"models": { "driven": 1, "undriven": 1, "concept": 1, "list": [
+  { "model": "models/idea.kdl", "standing": "concept" },
+  { "model": "models/invoice.kdl", "standing": "undriven", "known": true, "why": "on known-undriven: no application code ran for it" },
+  { "model": "models/order.kdl", "standing": "driven", "unbound": ["Order.archive"] } ] }
+```
+
+`known` marks a model on the list below, `why` says why a model is undriven or fails, and `unbound` names the actions the driver answers `unsupported` to.
+
+**Models from before this rule go on a list**, at the top level of the test file:
+
+```kdl
+known-undriven "models/invoice.kdl"
+known-undriven "models/refund.kdl"
+```
+
+A listed model passes, marked: its `driven` test is skipped and its `UNDRIVEN` line says so. The list may only get shorter. testwalk compares it with
+the test file at the commit the change starts from (`--base`, else the merge base with the remote's default branch, else HEAD in a repository without a remote):
+
+- An entry that is not on the list there fails. A model git sees as renamed keeps its place.
+- The first list takes only models that commit already has. A project that has emptied its list cannot start another.
+- A listed model that is driven, or is a concept, fails until its line is gone. An entry no tier has a node for is refused, as is a glob.
+- When git cannot give that commit, the run is `unreadable`, never passed. A shallow clone is the usual cause: use `fetch-depth: 0` in `actions/checkout`.
+
+To write the first list from a run (it reads the models that failed; read it before you commit it, since a model of a design belongs under `kind="concept"`):
+
+```sh
+testwalk | tail -1 | jq -r '.models.list[] | select((.why // "") | startswith("no application code ran")) | "known-undriven \"\(.model)\""'
+```
+
+#### How the models run
 
 **Each model is a batch, and the models run side by side.** A model's nodes (its `gen`, `check`, `tlc`, `run`, in the
 file's order) run in turn in one slot, so a `run` still reads what its `gen` wrote; different models run at once, as
@@ -1145,9 +1212,8 @@ add to it instead.
 #### testwalk init models
 
 `testwalk init models [dotnet|ts|go|cpp|rust|python|kw] [--name <entity>] [--seams]` writes a starter lifecycle model in
-`models/<entity>.kdl` (default `item`), `models/README.md`, a statewalk driver skeleton in `models/driver/`, and two
-tiers: `models` (`check`, plus `tlc` when docker is on `PATH` and commented out otherwise) and the named-only `models-run`
-(`statewalk run` with the driver). `--seams` adds Go pause points.
+`models/<entity>.kdl` (default `item`), `models/README.md`, a statewalk driver skeleton in `models/driver/`, and a
+`models` tier: `check`, `tlc` (commented out when docker is not on `PATH`), `gen`, and `run` with the driver. `--seams` adds Go pause points.
 
 If you omit the language, testwalk picks the driver from the project files in the current directory. .NET (using
 `Statewalk.DriverKit`), Node, Go, and Rust each get their own driver. Python (`pyproject.toml`, `setup.py`, `manage.py`,
@@ -1156,9 +1222,9 @@ project file is `pom.xml`, `build.gradle`, `build.gradle.kts`, `Gemfile`, `compo
 Pass `python` to get the Python driver anywhere. A kw app gets `kw check` and `kw verify` lines and a named-only
 `models-land` tier instead.
 
-Existing model and driver files are kept. The new tiers are added to the test file, or printed for you to merge if a
+Existing model and driver files are kept. The new tier is added to the test file, or printed for you to merge if a
 `models` tier is already there. Each skeleton action returns `unsupported` until you write it, so statewalk reports it as
-not checked; a run where nothing was checked ends `vacuous` with the driver's reason. Starter projects per stack are in
+not checked. The tier fails with the driver's reason until the driver reaches your product ([What a model proves](#what-a-model-proves)). Starter projects per stack are in
 `templates/`.
 
 ## Migrating from worktrack
