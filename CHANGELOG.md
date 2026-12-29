@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **testwalk runs on macOS, and on Windows without WSL.** Tiers, drivers and models run there, and a killed run leaves no process
+  behind. `postgres` and `keycloak` services still need Linux; the limits are in
+  [Install](https://dev.standardbeagle.com/testwalk/start/install/#where-it-runs).
 - **A run stops the test services it started.** Two minutes after the last run that uses the host's Postgres or Keycloak has ended,
   killed runs included, testwalk stops the container; it used to stay up until something else on the host stopped it. A service you
   started yourself, with `testwalk services up` or `docker start`, stays up

@@ -26,7 +26,11 @@ public sealed record ProcessOutput(int ExitCode, string Stdout, string Stderr)
 /// the process has exited and before its output is read to the end, so a caller can end what it left
 /// holding the output pipes (a background child) instead of waiting on them.
 /// </summary>
-public sealed record ProcessHooks(Action<Process> Started, Action<Process> Exited);
+public sealed record ProcessHooks(Action<Process> Started, Action<Process> Exited)
+{
+    /// <summary>May change how the process starts, once all else about it is set.</summary>
+    public Action<ProcessStartInfo>? Starting { get; init; }
+}
 
 /// <summary>
 /// One process, output bounded. The checks run git and a project's test command through this:
@@ -58,6 +62,7 @@ public static class BoundedProcess
         start.Environment["GIT_TERMINAL_PROMPT"] = "0";
         foreach (var name in withoutVariables ?? []) start.Environment.Remove(name);
         foreach (var (name, value) in variables ?? new Dictionary<string, string>()) start.Environment[name] = value;
+        hooks?.Starting?.Invoke(start);
 
         Process process;
         try

@@ -88,17 +88,19 @@ public sealed partial class SourceLocations(string repo)
     }
 
     private string? Inside(string file) =>
-        file.StartsWith(_root + "/", StringComparison.Ordinal) && !file.Contains("/node_modules/", StringComparison.Ordinal) && File.Exists(file) ? file : null;
+        file.StartsWith(_root + Path.DirectorySeparatorChar, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)
+        && !file.Contains($"{Path.DirectorySeparatorChar}node_modules{Path.DirectorySeparatorChar}", StringComparison.Ordinal) && File.Exists(file) ? file : null;
 
     private static int? Number(Group group) =>
         group.Success && int.TryParse(group.ValueSpan, NumberStyles.None, CultureInfo.InvariantCulture, out var n) ? n : null;
 
     // .NET's frame first, whose path may hold spaces; then a path with no space followed by :12, :12:5, (12) or (12,5).
     // The second starts only where a word does, so a long token is read once and not from each of its characters.
-    [GeneratedRegex(@" in (?<file>[^\n]{1,1024}?):line (?<line>\d+)|(?<![^\s(\[""'<])(?:file://)?(?<file>[^\s:()\[\]""'<>|]+\.\w+)(?:\((?<line>\d+)(?:,(?<col>\d+))?\)|:(?<line>\d+)(?::(?<col>\d+))?)")]
+    // A path on Windows may begin with its drive, and in a URL a slash comes before that.
+    [GeneratedRegex(@" in (?<file>[^\n]{1,1024}?):line (?<line>\d+)|(?<![^\s(\[""'<])(?:file://(?:/(?=[A-Za-z]:))?)?(?<file>(?:[A-Za-z]:[\\/])?[^\s:()\[\]""'<>|]+\.\w+)(?:\((?<line>\d+)(?:,(?<col>\d+))?\)|:(?<line>\d+)(?::(?<col>\d+))?)")]
     private static partial Regex Frame();
 
-    [GeneratedRegex(@"^\s*(?<file>[^\s:(][^:(]*\.\w+)(?:\((?<line>\d+)(?:,(?<col>\d+)[\d,]*)?\)|:(?<line>\d+)(?::(?<col>\d+))?)\s*:\s+(?:(?:fatal )?(?<severity>error|warning)(?:\s+(?<code>[A-Za-z]+\d+))?\s*:\s*)?(?<message>\S.*)$")]
+    [GeneratedRegex(@"^\s*(?<file>(?:[A-Za-z]:[\\/])?[^\s:(][^:(]*\.\w+)(?:\((?<line>\d+)(?:,(?<col>\d+)[\d,]*)?\)|:(?<line>\d+)(?::(?<col>\d+))?)\s*:\s+(?:(?:fatal )?(?<severity>error|warning)(?:\s+(?<code>[A-Za-z]+\d+))?\s*:\s*)?(?<message>\S.*)$")]
     private static partial Regex Compiled();
 
     // MSBuild ends each line with the project it was building.

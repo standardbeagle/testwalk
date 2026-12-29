@@ -55,7 +55,7 @@ public sealed class RoomTests
         Assert.Equal(Room.Unlimited, file.Now);
     }
 
-    [Fact]
+    [LinuxFact]
     public void It_says_who_follows_until_the_end_and_leaves_another_s_word()
     {
         using var temp = new TempDir();
@@ -77,7 +77,7 @@ public sealed class RoomTests
         Assert.Equal(another, File.ReadAllText(follows));
     }
 
-    [Fact]
+    [LinuxFact]
     public void Nobody_to_say_it_to_is_silent_and_a_place_that_cannot_be_written_has_a_reason()
     {
         using var temp = new TempDir();

@@ -72,13 +72,18 @@ public sealed class WarmServer
     }
 
     /// <summary>
-    /// SIGTERM to the server's group, then SIGKILL once <c>stop-grace</c> passes without its exit;
+    /// Asks the server's group to stop (SIGTERM; Ctrl-Break on Windows), then kills it once <c>stop-grace</c> passes without its exit;
     /// whether it had to be killed. Returns once it has exited and its output has ended.
     /// </summary>
     public async Task<bool> StopAsync(TimeProvider time, CancellationToken ct)
     {
         if (Process.Exited.IsCompleted) return false;
-        Process.Signal(ProcFs.SigTerm);
+        if (!Process.AskToStop())
+        {
+            Process.Kill();
+            await Process.Exited;
+            return true;
+        }
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var grace = WakeTimer.At(time, time.GetUtcNow() + _plan.StopGrace, stop.Token);
         var killed = await Task.WhenAny(Process.Exited, grace) != Process.Exited;

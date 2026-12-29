@@ -27,18 +27,17 @@ public static class HostTools
         $"'{program}' is not on this host's PATH" + (Get.TryGetValue(program, out var how) ? $"; {how}" : "");
 
     /// <summary>
-    /// Why no run starts on this system, or null where one does: a run finds and ends what it started through <c>/proc</c>,
-    /// which Linux alone has. <paramref name="system"/> is <c>linux</c>, <c>macos</c>, <c>windows</c> or another name.
+    /// Why no run starts on this system, or null where one does: a run finds and ends what it started in a way of each
+    /// system's own (<see cref="IRunProcesses"/>). <paramref name="system"/> is <c>linux</c>, <c>macos</c>, <c>windows</c> or another name.
     /// </summary>
-    public static string? NoRunOn(string system) => system switch
-    {
-        "linux" => null,
-        "windows" => "testwalk runs tests on Linux; on Windows, run it inside WSL2 (`wsl --install` sets it up). " + StatewalkRunsHere,
-        "macos" => "testwalk runs tests on Linux; on a Mac, run it in a Linux container or virtual machine. " + StatewalkRunsHere,
-        _ => "testwalk runs tests on Linux. " + StatewalkRunsHere,
-    };
+    public static string? NoRunOn(string system) =>
+        system is "linux" or "macos" or "windows" ? null : "testwalk runs tests on Linux, macOS and Windows. " + StatewalkRunsHere;
 
     private const string StatewalkRunsHere = "`testwalk init models` works here, and so does statewalk itself: `statewalk check` and `statewalk run --driver`";
+
+    /// <summary>The user's home folder as <paramref name="environment"/> names it: <c>HOME</c>, or on Windows, which sets none, <c>USERPROFILE</c>.</summary>
+    public static string? Home(Func<string, string?> environment) =>
+        environment("HOME") is { Length: > 0 } home ? home : OperatingSystem.IsWindows() ? environment("USERPROFILE") : null;
 
     /// <summary>This system's name, as <see cref="NoRunOn"/> takes it.</summary>
     public static string ThisSystem =>

@@ -383,7 +383,7 @@ public sealed class ModelsTier(TestTier tier, Notifier notifier, TextWriter line
                         await _jar.WaitAsync(ct);
                         try
                         {
-                            await TlcContainer.EnsureJarAsync(TlcContainer.JarPath(environment("HOME") ?? "/tmp"), ct);
+                            await TlcContainer.EnsureJarAsync(TlcContainer.JarPath(HostTools.Home(environment) ?? Path.GetTempPath()), ct);
                         }
                         catch (Exception e) when (e is HttpRequestException or IOException || e is TaskCanceledException && !ct.IsCancellationRequested)
                         {
@@ -566,7 +566,7 @@ public sealed class ModelsTier(TestTier tier, Notifier notifier, TextWriter line
             }
             case ModelCheck.Tlc:
             {
-                var plan = TlcContainer.Plan(check, repo, TlcContainer.JarPath(environment("HOME") ?? "/tmp"));
+                var plan = TlcContainer.Plan(check, repo, TlcContainer.JarPath(HostTools.Home(environment) ?? Path.GetTempPath()));
                 // The container's label must name a live tman run: the one this run is in, else one started for it.
                 ImmutableArray<string> shell = ["sh", "-c", TlcContainer.LabelledShell, "tlc", .. plan.DockerArgv(null).Skip(2)];
                 ImmutableArray<string> argv = tman ? ["tman", "run", "--", .. shell] : shell;

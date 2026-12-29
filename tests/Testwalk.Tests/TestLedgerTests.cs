@@ -102,7 +102,7 @@ public sealed class TestLedgerTests
         try
         {
             Assert.Equal(shell.Id, ProcFs.Stat(stranger)!.ProcessGroup);
-            var self = ProcFs.Stat(Environment.ProcessId)!;
+            var self = RunProcesses.Host.Find(Environment.ProcessId)!;
             // A dead runner that once had the leader's pid: started before it, at another start time.
             var record = new LedgerRecord("01stranger", new LedgerRunner(1, self.StartTime), "/r", [new LedgerProcess(shell.Id, StartTime: self.StartTime)]);
 
@@ -122,7 +122,7 @@ public sealed class TestLedgerTests
     [Fact]
     public async Task A_process_the_teardown_killed_is_never_a_survivor()
     {
-        var self = ProcFs.Stat(Environment.ProcessId)!;
+        var self = RunProcesses.Host.Find(Environment.ProcessId)!;
         for (var round = 0; round < 40; round++)
         {
             var run = $"01dying{round}";
@@ -150,7 +150,7 @@ public sealed class TestLedgerTests
         await shell.WaitForExitAsync();
         try
         {
-            var self = ProcFs.Stat(Environment.ProcessId)!;
+            var self = RunProcesses.Host.Find(Environment.ProcessId)!;
             var record = new LedgerRecord("01marked", new LedgerRunner(1, self.StartTime), "/r", [new LedgerProcess(shell.Id, StartTime: self.StartTime)]);
 
             var survivors = await LedgerTeardown.TearDownAsync(record, []);
@@ -177,7 +177,7 @@ public sealed class TestLedgerTests
         File.SetUnixFileMode(locked, UnixFileMode.UserRead | UnixFileMode.UserExecute);
         try
         {
-            var self = ProcFs.Stat(Environment.ProcessId)!;
+            var self = RunProcesses.Host.Find(Environment.ProcessId)!;
             var record = new LedgerRecord("01locked", new LedgerRunner(1, self.StartTime), "/r", [new LedgerDirectory(root.FullName)]);
 
             var survivors = await LedgerTeardown.TearDownAsync(record, []);

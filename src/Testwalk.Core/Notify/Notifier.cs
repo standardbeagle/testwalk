@@ -150,7 +150,7 @@ public sealed class BeagleTermSink(string beaglectl, string? messageTo, string w
 }
 
 /// <summary>
-/// Runs a command per event (<c>/bin/sh -c</c>), the event's JSON on its stdin and in <c>TESTWALK_EVENT</c>, with
+/// Runs a command per event (<c>/bin/sh -c</c>, on Windows <c>cmd.exe /c</c>), the event's JSON on its stdin and in <c>TESTWALK_EVENT</c>, with
 /// <c>TESTWALK_EVENT_KIND</c>, <c>TESTWALK_TEST</c>, <c>TESTWALK_TIER</c> and <c>TESTWALK_REPRO</c> beside it.
 /// </summary>
 public sealed class CommandSink(string command, string workingDirectory) : IEventSink
@@ -158,9 +158,9 @@ public sealed class CommandSink(string command, string workingDirectory) : IEven
     public async Task SendAsync(TestEvent e, CancellationToken ct)
     {
         var json = JsonLineSink.Render(e);
-        var start = new ProcessStartInfo("/bin/sh") { WorkingDirectory = workingDirectory, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true };
-        start.ArgumentList.Add("-c");
-        start.ArgumentList.Add(command);
+        // cmd.exe takes the rest of its command line as it stands, less the outer quotes.
+        var start = OperatingSystem.IsWindows() ? new ProcessStartInfo("cmd.exe", $"/d /s /c \"{command}\"") : new ProcessStartInfo("/bin/sh", ["-c", command]);
+        (start.WorkingDirectory, start.RedirectStandardInput, start.RedirectStandardOutput, start.RedirectStandardError) = (workingDirectory, true, true, true);
         start.Environment["TESTWALK_EVENT"] = json;
         start.Environment["TESTWALK_EVENT_KIND"] = e.Event;
         start.Environment["TESTWALK_TEST"] = e.Test;

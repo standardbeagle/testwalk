@@ -288,7 +288,7 @@ public sealed class ServicesUpLockTests
 {
     // Two at once would each pick a port and a password and write the file, and the container one
     // of them made would not have the password the file kept.
-    [Fact]
+    [LinuxFact]
     public async Task Up_while_another_up_holds_the_services_file_is_refused()
     {
         using var ground = RunnerGround.Create(RunnerGround.Tier("unit"));
