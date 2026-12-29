@@ -87,7 +87,7 @@ public sealed partial class DotnetDriver : IBuiltinDriver
         double? seconds = null;
         var detail = new StringBuilder();
         // A theory whose cases are known only when it runs is listed by its method's name and printed case by case: a
-        // failed case fails it at once, and it has passed only when the run has ended, not cut short by a crash.
+        // failed case fails it at once, and it has passed only when the run has ended, not cut short.
         var cases = new Dictionary<string, DriverEvent>(StringComparer.Ordinal);
         var cutShort = false;
         var inName = false;
@@ -131,7 +131,7 @@ public sealed partial class DotnetDriver : IBuiltinDriver
                 if (outcome != DriverOutcome.Fail) await Flush();
                 return;
             }
-            cutShort |= CutShort().IsMatch(line);
+            cutShort |= (_platform ? PlatformCutShort() : VstestCutShort()).IsMatch(line);
             if (pending is null) return;
             if (inName)
             {
@@ -159,7 +159,8 @@ public sealed partial class DotnetDriver : IBuiltinDriver
             _void = $"dotnet test was killed (exit {result.ExitCode}, SIGKILL: the OOM killer or a memory limit) before it reported {ids.Count(i => !reported.Contains(i))} tests";
             return (result.ExitCode, null);
         }
-        if (!cutShort)
+        // A failure's own message can read like an assembly's exit code; dotnet test then still exits as after failed tests.
+        if (result.ExitCode < 128 && (!cutShort || result.ExitCode is 0 or 2 or 8))
             foreach (var passed in cases.Values.Where(c => reported.Add(c.Test))) await emit(passed);
         foreach (var id in ids.Where(i => !reported.Contains(i)))
             await emit(new DriverEvent(id, DriverOutcome.Fail, null, $"dotnet test exited {result.ExitCode} without reporting this test", ToolProcess.Tail(result.Printed), Repro(id)));
@@ -307,10 +308,13 @@ public sealed partial class DotnetDriver : IBuiltinDriver
     [GeneratedRegex(@"[\[(](?:<\s*)?\d[\d.,]*\s*(?:ms|s|m|h)(?:\s+\d[\d.,]*\s*(?:ms|s|m|h))*[\])]\s*$|^  Error Message:")]
     private static partial Regex NameEnd();
 
-    // The test host died with tests still to run: VSTest's summary, or a test platform assembly's exit code other than
-    // passed (0), failed tests (2) or no tests (8).
-    [GeneratedRegex(@"^(?:Test Run Aborted\b|Exit code: (?!(?:0|2|8)\s*$))")]
-    private static partial Regex CutShort();
+    // The test host died, or was stopped, with tests still to run ("Test Run Aborted." itself goes to stderr).
+    [GeneratedRegex(@"^Total tests: Unknown\b")]
+    private static partial Regex VstestCutShort();
+
+    // The same: an assembly's exit code other than passed (0), failed tests (2) or no tests (8).
+    [GeneratedRegex(@"^Exit code: (?!(?:0|2|8)\s*$)")]
+    private static partial Regex PlatformCutShort();
 
     /// <summary>What a console line after a failed VSTest result is to that failure.</summary>
     public enum DetailLine { Keep, Skip, End }
