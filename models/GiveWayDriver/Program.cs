@@ -47,8 +47,7 @@ sealed class GiveWayDriver : IDriverHandler
         if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(tool, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         await File.WriteAllTextAsync(Path.Combine(Repo, "log"), "", ct);
         var plan = TestPlanFile.Read($"tier \"models\" {{\n  kw \"{Plain}\" \"a.kw\"\n  kw \"{Container}\" \"a.kw\"\n}}\n");
-        var setsid = ProgramPath.Resolve("setsid", Repo, Environment.GetEnvironmentVariable("PATH")) ?? throw new InvalidOperationException("no setsid");
-        var processes = new LedgeredProcesses(RunLedger.Open(Path.Combine(_root, "ledger"), $"round-{_round}", Repo), setsid, Repo,
+        var processes = new LedgeredProcesses(RunLedger.Open(Path.Combine(_root, "ledger"), $"round-{_round}", Repo), Repo,
             new CredentialScan(new RunValues([])), reports);
         var written = new StringWriter();
         // Its own lock is the one the synchronized writer takes.

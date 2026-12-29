@@ -11,23 +11,26 @@ namespace Testwalk.Runs;
 /// </summary>
 public interface IRunProcesses
 {
-    /// <summary>The program that puts a process in a group of its own, a bare name on <c>PATH</c>.</summary>
-    string Launcher { get; }
+    /// <summary>What this host lacks to start a run's processes, or null.</summary>
+    string? Missing();
 
-    /// <summary>The host's CPU stall, which a tier's times are judged with.</summary>
+    /// <summary>The host's CPU stall, which a tier's times are judged with; its readings are null where the system measures none.</summary>
     ICpuPressure CpuPressure { get; }
 
     /// <summary>From now on this process is a run's runner: what the run leaves behind stays findable until the result is disposed.</summary>
     IDisposable? Adopt();
 
     /// <summary>
-    /// The command line that starts <paramref name="program"/> through <paramref name="launcher"/> in a group of its own
-    /// and holds it until <see cref="Release"/>. It ends without running the program if the runner dies first.
+    /// Makes <paramref name="start"/> begin in a group of its own, which nothing it starts outlives unseen: where the runner's
+    /// death would not end it, it is held until <see cref="Release"/> and ends without running its program if the runner dies first.
     /// </summary>
-    string[] Gated(string launcher, string program, ReadOnlySpan<string> arguments);
+    void Hold(ProcessStartInfo start);
 
-    /// <summary>Lets a process started with <see cref="Gated"/> run its program: the ledger names it now.</summary>
-    void Release(Process process);
+    /// <summary>How the ledger names <paramref name="process"/>, just started with <see cref="Hold"/>; null when it is gone already.</summary>
+    LedgerProcess? Started(Process process);
+
+    /// <summary>The ledger names <paramref name="process"/> now, as <paramref name="recorded"/>: it runs its program.</summary>
+    void Release(Process process, LedgerProcess recorded);
 
     /// <summary>The process <paramref name="pid"/> names now, or null when there is none.</summary>
     LedgerProcess? Find(int pid);
@@ -35,13 +38,13 @@ public interface IRunProcesses
     /// <summary>Whether <paramref name="process"/> still runs, and its pid has not passed to another one.</summary>
     bool Lives(LedgerProcess process);
 
-    /// <summary>Asks <paramref name="process"/> and its group to stop, which they may do in their own time.</summary>
-    void AskToStop(LedgerProcess process);
+    /// <summary>Asks <paramref name="process"/> and its group to stop, which they may do in their own time; whether that reached them.</summary>
+    bool AskToStop(LedgerProcess process);
 
     /// <summary>Kills <paramref name="process"/> and its group; <paramref name="ownRun"/> when this process is the runner that started it.</summary>
     void KillGroup(LedgerProcess process, bool ownRun);
 
-    /// <summary>Kills <paramref name="process"/> and every process below it, whatever group it is in; returns those below it.</summary>
+    /// <summary>Kills <paramref name="process"/> and every process below it, whatever group it is in; returns those below it that may not have ended yet.</summary>
     IReadOnlyList<LedgerProcess> KillTree(LedgerProcess process);
 
     /// <summary>Kills every live process of the run, and returns those that are neither gone nor going.</summary>
@@ -51,5 +54,6 @@ public interface IRunProcesses
 /// <summary>This host's <see cref="IRunProcesses"/>.</summary>
 public static class RunProcesses
 {
-    public static IRunProcesses Host { get; } = new LinuxProcesses();
+    public static IRunProcesses Host { get; } =
+        OperatingSystem.IsWindows() ? new WindowsProcesses() : OperatingSystem.IsMacOS() ? new MacProcesses() : new LinuxProcesses();
 }

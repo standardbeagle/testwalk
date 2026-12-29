@@ -36,7 +36,9 @@ public sealed class RunnerGround : IDisposable
         printf '%s\n' "$@" > "argv-$tier.txt"
         echo "$reports" > "reports-$tier.txt"
         export -p > "env-$tier.txt"
-        echo $$ > "pid-$tier.txt"
+        # Git's sh on Windows numbers processes its own way, and says Windows' number here.
+        if [ -r "/proc/$$/winpid" ]; then read -r pid < "/proc/$$/winpid"; else pid=$$; fi
+        echo "$pid" > "pid-$tier.txt"
         read -r ledgers < ledger-dir.txt
         while IFS= read -r line || [ -n "$line" ]; do printf '%s\n' "$line"; done < "$ledgers/$TESTWALK_TEST_RUN.json" > "ledger-$tier.json"
         status=0
@@ -78,7 +80,7 @@ public sealed class RunnerGround : IDisposable
     private const string RootPrefix = "worktrack-test-ground-";
 
     /// <summary>This process as a ground's root names its owner: <c>&lt;pid&gt;.&lt;start time&gt;</c>, the start time telling a reused pid apart.</summary>
-    public static string OwnerTag { get; } = $"{System.Environment.ProcessId}.{ProcFs.Stat(System.Environment.ProcessId)!.StartTime}";
+    public static string OwnerTag { get; } = $"{System.Environment.ProcessId}.{RunProcesses.Host.Find(System.Environment.ProcessId)!.StartTime}";
 
     public static RunnerGround Create(string plan)
     {
@@ -93,7 +95,7 @@ public sealed class RunnerGround : IDisposable
         var parts = tag.Split('.');
         return parts.Length == 2 && int.TryParse(parts[0], CultureInfo.InvariantCulture, out var pid)
             && long.TryParse(parts[1], CultureInfo.InvariantCulture, out var start)
-            && ProcFs.Stat(pid) is { HasEnded: false } stat && stat.StartTime == start;
+            && RunProcesses.Host.Lives(new LedgerProcess(pid, start));
     }
 
     /// <summary>
@@ -328,7 +330,8 @@ public sealed class RunnerGround : IDisposable
     };
 
     /// <summary>Whether <paramref name="pid"/> is gone, ending, or has a SIGKILL pending: what a teardown leaves of a process it killed.</summary>
-    public static bool Ended(int pid) => ProcFs.Stat(pid) is not { } stat || stat.HasEnded || ProcFs.KillPending(pid);
+    public static bool Ended(int pid) =>
+        RunProcesses.Host.Find(pid) is not { } found || !RunProcesses.Host.Lives(found) || (OperatingSystem.IsLinux() && ProcFs.KillPending(pid));
 
     public void Dispose()
     {

@@ -379,8 +379,8 @@ public sealed class TestCommandTests
 
     [Theory]
     [InlineData("linux", null)]
-    [InlineData("windows", "WSL2")]
-    [InlineData("macos", "Linux container")]
+    [InlineData("windows", null)]
+    [InlineData("macos", null)]
     [InlineData("other", "statewalk check")]
     public void A_system_that_cannot_run_tests_is_told_what_to_do(string system, string? says)
     {

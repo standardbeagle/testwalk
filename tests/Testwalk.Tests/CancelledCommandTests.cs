@@ -1,5 +1,4 @@
 using Testwalk.Engine;
-using Testwalk.Runs;
 
 namespace Testwalk.Tests;
 
@@ -12,9 +11,8 @@ public sealed class CancelledCommandTests
     public async Task A_command_killed_by_a_cancel_never_ends_as_if_by_itself()
     {
         using var temp = new TempDir();
-        var setsid = ProgramPath.Resolve("setsid", temp.Path, Environment.GetEnvironmentVariable("PATH"))!;
         var held = false;
-        var processes = new LedgeredProcesses(RunLedger.Open(System.IO.Path.Combine(temp.Path, "ledger"), "cancelled", temp.Path), setsid, temp.Path,
+        var processes = new LedgeredProcesses(RunLedger.Open(System.IO.Path.Combine(temp.Path, "ledger"), "cancelled", temp.Path), temp.Path,
             new CredentialScan(new RunValues([])), temp.Path)
         {
             Killed = () =>

@@ -47,6 +47,12 @@ public interface ICpuPressure
     TimeSpan? SomeTotal();
 }
 
+/// <summary>A system that measures no stall, macOS and Windows: every load is unmeasured.</summary>
+public sealed class NoCpuPressure : ICpuPressure
+{
+    public TimeSpan? SomeTotal() => null;
+}
+
 /// <summary>The host's own <c>/proc/pressure/cpu</c>.</summary>
 public sealed class CpuPressure(string path = CpuPressure.ProcPath) : ICpuPressure
 {

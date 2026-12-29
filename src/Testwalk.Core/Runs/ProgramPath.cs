@@ -18,22 +18,28 @@ public static class ProgramPath
 
     /// <summary>
     /// The executable file <paramref name="program"/> names for a process started in
-    /// <paramref name="workingDirectory"/> with <paramref name="path"/>: a name holding a '/' is a
+    /// <paramref name="workingDirectory"/> with <paramref name="path"/>: a name holding a '/' (<see cref="IsPath"/>) is a
     /// path from that directory (an absolute one stands as written); a bare name is the first
-    /// executable file of that name in a <paramref name="path"/> directory. Null when there is none.
+    /// executable file of that name in a <paramref name="path"/> directory. On Windows the name may leave out its extension
+    /// (<c>npx</c> is <c>npx.cmd</c>). Null when there is none.
     /// </summary>
     public static string? Resolve(string program, string workingDirectory, string? path)
     {
-        if (program.Contains('/'))
-        {
-            var file = Path.GetFullPath(program, workingDirectory);
-            return IsExecutable(file) ? file : null;
-        }
+        if (IsPath(program)) return WithExtension(Path.GetFullPath(program, workingDirectory)).FirstOrDefault(IsExecutable);
         return (path ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
             .Where(Path.IsPathFullyQualified)
-            .SelectMany(dir => OperatingSystem.IsWindows() ? new[] { Path.Combine(dir, program + ".exe"), Path.Combine(dir, program) } : [Path.Combine(dir, program)])
+            .SelectMany(dir => WithExtension(Path.Combine(dir, program)))
             .FirstOrDefault(IsExecutable);
     }
+
+    /// <summary>Whether <paramref name="program"/> is a path rather than a bare name looked up on <c>PATH</c>.</summary>
+    public static bool IsPath(string program) => program.Contains('/') || (OperatingSystem.IsWindows() && program.AsSpan().ContainsAny('\\', ':'));
+
+    // What Windows can start without a shell of the caller's: a file is executable by its extension there.
+    private static readonly string[] Extensions = [".exe", ".com", ".cmd", ".bat"];
+
+    private static IEnumerable<string> WithExtension(string file) =>
+        !OperatingSystem.IsWindows() || Extensions.Contains(Path.GetExtension(file), StringComparer.OrdinalIgnoreCase) ? [file] : Extensions.Select(e => file + e);
 
     /// <summary>
     /// Starts <paramref name="start"/> with its program resolved (<see cref="Resolve"/>) against its
@@ -48,7 +54,7 @@ public static class ProgramPath
         start.Environment.TryGetValue("PATH", out var path);
         var program = start.FileName;
         start.FileName = Resolve(program, directory, path)
-            ?? throw new Win32Exception(NoSuchFile, program.Contains('/')
+            ?? throw new Win32Exception(NoSuchFile, IsPath(program)
                 ? $"'{program}' is not an executable file in {directory}"
                 : $"'{program}' is not an executable file on PATH");
         return OrphanReaper.Start(start) ?? throw new InvalidOperationException($"'{program}' started no process");

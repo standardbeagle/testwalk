@@ -13,24 +13,25 @@ namespace Testwalk.Engine;
 /// can be killed at once and a Ctrl-C at the terminal reaches only the runner, which tears down; and
 /// each is recorded by pid and start time before it is let go.
 ///
-/// <para>The new session comes from exec'ing <c>setsid</c> (util-linux) rather than from a
+/// <para>How a process gets a group of its own, and how it is kept from running before the ledger names it, is the system's
+/// (<see cref="IRunProcesses"/>). On Linux and macOS a program that calls <c>setsid(2)</c> starts first rather than a
 /// P/Invoke: .NET's <see cref="System.Diagnostics.Process"/> has no hook between fork and exec, and
 /// forking from managed code to call <c>setsid()</c> there is unsafe in a multi-threaded runtime
 /// (only async-signal-safe calls may run between fork and exec) and would bypass the runtime's
-/// reaping of the child. A child .NET starts is never a process-group leader, so <c>setsid</c>
+/// reaping of the child. A child .NET starts is never a process-group leader, so that program
 /// calls <c>setsid()</c> and execs in the same pid without forking, and the pid recorded is the
 /// group's id.</para>
 ///
-/// <para>The command does not start until the ledger names it. <c>setsid</c> execs a gate shell
+/// <para>There the command does not start until the ledger names it. The program execs a gate shell
 /// that reads one line of input before exec'ing the command: the runner records the pid, then writes
 /// the line. A runner killed in between closes the gate's input, and the gate exits without ever
 /// running the command, so the window in which an unrecorded process could outlive the runner is
-/// none.</para>
+/// none. On Windows nothing outlives the runner, recorded or not.</para>
 ///
 /// <para>Every process's output, as it is kept, passes <see cref="CredentialScan"/> here, named by
 /// the label its caller gives it: this is the one door the run's processes pass.</para>
 /// </summary>
-public sealed class LedgeredProcesses(RunLedger ledger, string setsid, string workingDirectory, CredentialScan scan, string runDirectory)
+public sealed class LedgeredProcesses(RunLedger ledger, string workingDirectory, CredentialScan scan, string runDirectory)
 {
     /// <summary>How long a killed process may take to be gone (one that waits for a disk, say) before the cancel is thrown all the same.</summary>
     private static readonly TimeSpan EndWait = TimeSpan.FromSeconds(2);
@@ -49,13 +50,13 @@ public sealed class LedgeredProcesses(RunLedger ledger, string setsid, string wo
     /// </summary>
     public async Task<ProcessOutput> RunAsync(string label, ImmutableArray<string> argv, IReadOnlyDictionary<string, string> variables, CancellationToken ct)
     {
-        var gated = Gated(argv);
+        var program = Program(argv);
         LedgerProcess? recorded = null;
         var hooks = new ProcessHooks(
             Started: process => recorded = Release(process, argv),
             // What the command left in its group (a background child holding the output pipes) ends
             // with it, so the output reaches its end and nothing outlives the step that made it.
-            Exited: _ => RunProcesses.Host.KillGroup(recorded!, ownRun: true));
+            Exited: _ => RunProcesses.Host.KillGroup(recorded!, ownRun: true)) { Starting = RunProcesses.Host.Hold };
         // The tree goes first, while the command still stands above it: once that is dead nothing says whose its children were.
         using var kill = new CancellationTokenSource();
         IReadOnlyList<LedgerProcess> below = [];
@@ -74,7 +75,7 @@ public sealed class LedgeredProcesses(RunLedger ledger, string setsid, string wo
         ProcessOutput output;
         try
         {
-            output = await BoundedProcess.RunAsync(workingDirectory, gated, BoundedProcess.DefaultMaxOutputBytes, kill.Token,
+            output = await BoundedProcess.RunAsync(workingDirectory, [program, .. argv.AsSpan()[1..]], BoundedProcess.DefaultMaxOutputBytes, kill.Token,
                 [CheckCli.InputVariable, Runs.EarlierNames.Of(CheckCli.InputVariable)!, .. InheritedContract()], Runs.EarlierNames.WithEarlier(PlainOutput.Under(variables)).ToImmutableDictionary(), hooks);
             // The kill is seen as an exit before the cancel is, now and then: an exit we gave it is no answer of the command's.
             await stopped.DisposeAsync();
@@ -99,19 +100,19 @@ public sealed class LedgeredProcesses(RunLedger ledger, string setsid, string wo
     /// </summary>
     public RunningProcess Start(string label, ImmutableArray<string> argv, IReadOnlyDictionary<string, string> variables)
     {
-        var gated = Gated(argv);
-        var start = new ProcessStartInfo(gated[0])
+        var start = new ProcessStartInfo(Program(argv))
         {
             WorkingDirectory = workingDirectory,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             RedirectStandardInput = true,
         };
-        foreach (var arg in gated.AsSpan()[1..]) start.ArgumentList.Add(arg);
+        foreach (var arg in argv.AsSpan()[1..]) start.ArgumentList.Add(arg);
         start.Environment.Remove(CheckCli.InputVariable);
         start.Environment.Remove(Runs.EarlierNames.Of(CheckCli.InputVariable)!);
         foreach (var inherited in InheritedContract()) start.Environment.Remove(inherited);
         foreach (var (name, value) in Runs.EarlierNames.WithEarlier(PlainOutput.Under(variables))) start.Environment[name] = value;
+        RunProcesses.Host.Hold(start);
 
         Process process;
         try
@@ -148,8 +149,7 @@ public sealed class LedgeredProcesses(RunLedger ledger, string setsid, string wo
     /// </summary>
     public DriverProcess StartDriver(string label, ImmutableArray<string> argv, IReadOnlyDictionary<string, string> variables)
     {
-        var gated = Gated(argv);
-        var start = new ProcessStartInfo(gated[0])
+        var start = new ProcessStartInfo(Program(argv))
         {
             WorkingDirectory = workingDirectory,
             RedirectStandardOutput = true,
@@ -158,11 +158,12 @@ public sealed class LedgeredProcesses(RunLedger ledger, string setsid, string wo
             StandardOutputEncoding = new UTF8Encoding(false),
             StandardInputEncoding = new UTF8Encoding(false),
         };
-        foreach (var arg in gated.AsSpan()[1..]) start.ArgumentList.Add(arg);
+        foreach (var arg in argv.AsSpan()[1..]) start.ArgumentList.Add(arg);
         start.Environment.Remove(CheckCli.InputVariable);
         start.Environment.Remove(Runs.EarlierNames.Of(CheckCli.InputVariable)!);
         foreach (var inherited in InheritedContract()) start.Environment.Remove(inherited);
         foreach (var (name, value) in Runs.EarlierNames.WithEarlier(PlainOutput.Under(variables))) start.Environment[name] = value;
+        RunProcesses.Host.Hold(start);
         Process process;
         try
         {
@@ -188,22 +189,19 @@ public sealed class LedgeredProcesses(RunLedger ledger, string setsid, string wo
 
     private int _running;
 
-    private string[] Gated(ImmutableArray<string> argv)
-    {
-        var program = ProgramPath.Resolve(argv[0], workingDirectory, Environment.GetEnvironmentVariable("PATH"))
-            ?? throw new CheckToolMissingException(argv[0].Contains('/')
+    private string Program(ImmutableArray<string> argv) =>
+        ProgramPath.Resolve(argv[0], workingDirectory, Environment.GetEnvironmentVariable("PATH"))
+            ?? throw new CheckToolMissingException(ProgramPath.IsPath(argv[0])
                 ? $"'{argv[0]}' is not an executable file in {workingDirectory}"
                 : HostTools.NotOnPath(argv[0]));
-        return RunProcesses.Host.Gated(setsid, program, argv.AsSpan()[1..]);
-    }
 
-    // Records the gate's pid in the ledger, then lets it exec the command.
+    // Records the process in the ledger, then lets it run the command.
     private LedgerProcess Release(Process process, ImmutableArray<string> argv)
     {
-        var recorded = RunProcesses.Host.Find(process.Id)
+        var recorded = RunProcesses.Host.Started(process)
             ?? throw new CheckUnreadableException($"'{argv[0]}' (pid {process.Id}) ended before its gate read its input");
         ledger.Add(recorded);
-        RunProcesses.Host.Release(process);
+        RunProcesses.Host.Release(process, recorded);
         return recorded;
     }
 
@@ -267,8 +265,8 @@ public sealed class RunningProcess
         }
     }
 
-    /// <summary>Asks the process's group to stop.</summary>
-    public void AskToStop() => RunProcesses.Host.AskToStop(_recorded);
+    /// <summary>Asks the process's group to stop; whether that reached it.</summary>
+    public bool AskToStop() => RunProcesses.Host.AskToStop(_recorded);
 
     /// <summary>SIGKILL to the process's group, unless the pid has passed to another process.</summary>
     public void Kill() => RunProcesses.Host.KillGroup(_recorded, ownRun: true);
