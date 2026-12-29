@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.6.0 (2026-12-28)
+## 0.6.0 (2026-12-29)
 
 - **An application model that nothing drives fails its tier.** `statewalk check` never starts the application, and a model that was only checked used to
   pass like a test of it. Each run now counts driven, undriven and concept models apart, in its output and as `models` in the result line, and names the actions
