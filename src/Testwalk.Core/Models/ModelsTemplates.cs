@@ -106,22 +106,36 @@ internal static class Templates
     {
         "dotnet" => ([("models/driver/ModelsDriver.csproj", DotnetProject), ("models/driver/Program.cs", DotnetProgram(name, machine))],
             "dotnet run --project models/driver"),
-        "ts" => ([("models/driver/driver.mjs", Node(name, machine))], "node models/driver/driver.mjs"),
-        "go" => ([("models/driver/main.go", Go(name, machine))], "go run ./models/driver"),
+        "ts" => ([("models/driver/driver.mjs", Node(name))], "node models/driver/driver.mjs"),
+        "go" => ([("models/driver/main.go", Go(name))], "go run ./models/driver"),
         "rust" => ([("models/driver/Cargo.toml", RustManifest), ("models/driver/src/main.rs", Rust(name, machine))],
             "cargo run -q --manifest-path models/driver/Cargo.toml"),
-        _ => ([("models/driver/driver.py", Python(name, machine))], "python3 models/driver/driver.py"),
+        _ => ([("models/driver/driver.py", Python(name))], "python3 models/driver/driver.py"),
     };
 
-    /// <summary>The Go pause points: this assembly's Models/GoSeams files, for the repository's internal/seams.</summary>
-    public static IEnumerable<(string Path, string Content)> GoSeams()
+    /// <summary>The files this assembly holds for a stack, by what they are: their folder under Models, and the one they are written into.</summary>
+    private static readonly ImmutableDictionary<(string Stack, string What), (string Folder, string Into)> EmbeddedFiles =
+        new Dictionary<(string, string), (string, string)>
+        {
+            [("go", "seams")] = ("GoSeams", "internal/seams"),
+            [("go", "kit")] = ("DriverKits/go", "models/driver"),
+            [("ts", "kit")] = ("DriverKits/ts", "models/driver"),
+            [("python", "kit")] = ("DriverKits/python", "models/driver"),
+            [("cpp", "kit")] = ("DriverKits/python", "models/driver"),
+        }.ToImmutableDictionary();
+
+    public static bool Embeds(string stack, string what) => EmbeddedFiles.ContainsKey((stack, what));
+
+    /// <summary>The embedded files of a stack, as they are written into the repository; none when it has no such set.</summary>
+    public static IEnumerable<(string Path, string Content)> Embedded(string stack, string what)
     {
-        const string prefix = "Testwalk.Models.GoSeams/";
+        if (!EmbeddedFiles.TryGetValue((stack, what), out var set)) yield break;
+        var prefix = $"Testwalk.Models.{set.Folder}/";
         var assembly = typeof(Templates).Assembly;
         foreach (var name in assembly.GetManifestResourceNames().Where(n => n.StartsWith(prefix, StringComparison.Ordinal)).Order(StringComparer.Ordinal))
         {
             using var reader = new StreamReader(assembly.GetManifestResourceStream(name)!);
-            yield return ($"internal/seams/{name[prefix.Length..]}", reader.ReadToEnd());
+            yield return ($"{set.Into}/{name[prefix.Length..]}", reader.ReadToEnd());
         }
     }
 
@@ -181,117 +195,63 @@ internal static class Templates
 
         """;
 
-    private static string Node(string name, string machine) => $$$"""
-        // The statewalk driver for models/{{{name}}}.kdl: JSON lines on stdin and stdout. Each binding goes through the
-        // product's public surface (a route, a control's accessible name) and cites the rule it rests on. Until reset is
-        // bound every scenario is reported not checked, never passed. Logs go to stderr: stdout is the protocol.
-        import { createInterface } from "node:readline";
+    private static string Node(string name) => $$$"""
+        // The statewalk driver for models/{{{name}}}.kdl. Each binding goes through the product's public surface (a route, a
+        // control's accessible name) and cites the rule it rests on. Until reset is bound every scenario is reported not
+        // checked, never passed. statewalk_io.mjs speaks to statewalk; it also has waitUntil, and a Clock to serve with
+        // `advance: clock.advance` when a model's `clock` moves the product's time.
+        import { done, ok, refused, serve, unsupported } from "./statewalk_io.mjs";
 
         const ids = new Map(); // model instance -> the product's id for it
 
-        // One function per action: return { result: "done" }, { result: "refused", code }, or { result: "unsupported", message }.
-        const perform = {
-          // create: async (req) => { /* POST /{{{name}}}s as req.actor */ return { result: "done" }; },
+        // One function per action: return done(), refused(the product's code), or unsupported(why) for a role with no route.
+        const actions = {
+          // create: async (request) => { /* POST /{{{name}}}s as request.actor, then ids.set(request.instance, ...) */ return done(); },
         };
 
-        async function handle(req) {
-          switch (req.op) {
-            case "hello": return { result: "ok", driver: "{{{name}}}", adapters: ["api"] };
-            case "reset": ids.clear(); return { result: "unsupported", message: "reset is not bound yet: {{{Bind}}}" };
-            case "perform": {
-              const bound = perform[req.action];
-              return bound ? await bound(req) : { result: "unsupported", message: `{{{machine}}}.${req.action} is not bound yet: {{{Bind}}}` };
-            }
-            case "observe":
-              return ids.has(req.instance) ? { result: "unsupported", message: "observe is not bound yet" } : { result: "ok", state: "None", fields: {} };
-            case "bye": return { result: "ok" };
-            default: return { result: "unsupported", message: req.op };
-          }
+        // Read the instance's state the way a person or a caller tells it apart, and return ok(state).
+        const observe = (request) => (ids.has(request.instance) ? unsupported("observe is not bound yet") : ok("None"));
+
+        // Bring the product to the model's fixture ("empty"): a fresh database, a reset route, a restarted process. Then return ok().
+        function reset(request) {
+          ids.clear();
+          return unsupported("reset is not bound yet: {{{Bind}}}");
         }
 
-        for await (const line of createInterface({ input: process.stdin })) {
-          if (!line.trim()) continue;
-          const req = JSON.parse(line);
-          let reply;
-          try { reply = await handle(req); } catch (e) { reply = { result: "fault", message: String(e) }; }
-          process.stdout.write(JSON.stringify({ id: req.id, ...reply }) + "\n");
-          if (req.op === "bye") break;
-        }
+        await serve({ name: "{{{name}}}", actions, observe, reset });
 
         """;
 
-    private static string Go(string name, string machine) => $$$"""
-        // The statewalk driver for models/{{{name}}}.kdl: JSON lines on stdin and stdout. Each binding goes through the
-        // product's public surface (a route, a command) and cites the rule it rests on. Until reset is bound every
-        // scenario is reported not checked, never passed. Logs go to stderr: stdout is the protocol.
+    private static string Go(string name) => $$$"""
+        // The statewalk driver for models/{{{name}}}.kdl. Each binding goes through the product's public surface (a route, a
+        // command) and cites the rule it rests on. Until reset is bound every scenario is reported not checked, never
+        // passed. statewalk_io.go speaks to statewalk; it also has WaitUntil, and a Clock to serve with
+        // Advance: clock.Advance when a model's `clock` moves the product's time.
         package main
-
-        import (
-        	"bufio"
-        	"encoding/json"
-        	"fmt"
-        	"os"
-        )
-
-        type request struct {
-        	ID       int               `json:"id"`
-        	Op       string            `json:"op"`
-        	Machine  string            `json:"machine"`
-        	Action   string            `json:"action"`
-        	Instance string            `json:"instance"`
-        	Actor    string            `json:"actor"`
-        	Role     string            `json:"role"`
-        	Args     map[string]string `json:"args"`
-        }
-
-        type reply map[string]any
 
         var ids = map[string]string{} // model instance -> the product's id for it
 
-        // One function per action: reply{"result": "done"}, {"result": "refused", "code": ...} or {"result": "unsupported", ...}.
-        var perform = map[string]func(request) reply{
-        	// "create": func(r request) reply { /* POST /{{{name}}}s as r.Actor */ return reply{"result": "done"} },
+        // One function per action: return Done(), Refused(the product's code), or Unsupported(why) for a role with no route.
+        var actions = map[string]func(Request) Reply{
+        	// "create": func(r Request) Reply { /* POST /{{{name}}}s as r.Actor, then ids[r.Instance] = ... */ return Done() },
         }
 
-        func handle(r request) reply {
-        	switch r.Op {
-        	case "hello":
-        		return reply{"result": "ok", "driver": "{{{name}}}", "adapters": []string{"api"}}
-        	case "reset":
-        		ids = map[string]string{}
-        		return reply{"result": "unsupported", "message": "reset is not bound yet: {{{Bind}}}"}
-        	case "perform":
-        		if bound, ok := perform[r.Action]; ok {
-        			return bound(r)
-        		}
-        		return reply{"result": "unsupported", "message": fmt.Sprintf("{{{machine}}}.%s is not bound yet: {{{Bind}}}", r.Action)}
-        	case "observe":
-        		if _, ok := ids[r.Instance]; ok {
-        			return reply{"result": "unsupported", "message": "observe is not bound yet"}
-        		}
-        		return reply{"result": "ok", "state": "None", "fields": map[string]any{}}
-        	case "bye":
-        		return reply{"result": "ok"}
+        // observe reads the instance's state the way a person or a caller tells it apart, and returns State(name).
+        func observe(r Request) Reply {
+        	if _, ok := ids[r.Instance]; ok {
+        		return Unsupported("observe is not bound yet")
         	}
-        	return reply{"result": "unsupported", "message": r.Op}
+        	return State("None")
+        }
+
+        // reset brings the product to the model's fixture ("empty"): a fresh database, a reset route, a restarted process. Then it returns Ok().
+        func reset(r Request) Reply {
+        	ids = map[string]string{}
+        	return Unsupported("reset is not bound yet: {{{Bind}}}")
         }
 
         func main() {
-        	in := bufio.NewScanner(os.Stdin)
-        	in.Buffer(make([]byte, 1<<20), 1<<20)
-        	out := json.NewEncoder(os.Stdout)
-        	for in.Scan() {
-        		var r request
-        		if err := json.Unmarshal(in.Bytes(), &r); err != nil {
-        			continue
-        		}
-        		rep := handle(r)
-        		rep["id"] = r.ID
-        		_ = out.Encode(rep)
-        		if r.Op == "bye" {
-        			return
-        		}
-        	}
+        	Serve(Driver{Name: "{{{name}}}", Actions: actions, Observe: observe, Reset: reset})
         }
 
         """;
@@ -357,50 +317,35 @@ internal static class Templates
 
         """;
 
-    private static string Python(string name, string machine) => $$$"""
-        # The statewalk driver for models/{{{name}}}.kdl: JSON lines on stdin and stdout. Each binding drives the product
-        # through its public surface (its CLI, its socket, its routes) and cites the rule it rests on. Until reset is
-        # bound every scenario is reported not checked, never passed. Logs go to stderr: stdout is the protocol.
-        import json, sys
+    private static string Python(string name) => $$$""""
+        # The statewalk driver for models/{{{name}}}.kdl. Each binding drives the product through its public surface (its CLI,
+        # its socket, its routes) and cites the rule it rests on. Until reset is bound every scenario is reported not
+        # checked, never passed. statewalk_io.py speaks to statewalk; it also has wait_until, and a Clock to serve with
+        # advance=clock.advance when a model's `clock` moves the product's time.
+        from statewalk_io import done, ok, refused, serve, unsupported
 
         ids = {}  # model instance -> the product's id for it
 
-        # One function per action: return {"result": "done"}, {"result": "refused", "code": ...} or {"result": "unsupported", ...}.
-        perform = {
-            # "create": lambda req: ...run the product's command as req["actor"]... or {"result": "done"},
+        # One function per action, which takes the request: return done(), refused(the product's code), or unsupported(why)
+        # for a role with no route.
+        # def create(request): ...run the product's command as request["actor"], then ids[request["instance"]] = ...
+
+        ACTIONS = {
+            # "create": create,
         }
 
-        def handle(req):
-            op = req.get("op")
-            if op == "hello":
-                return {"result": "ok", "driver": "{{{name}}}", "adapters": ["api"]}
-            if op == "reset":
-                ids.clear()
-                return {"result": "unsupported", "message": "reset is not bound yet: {{{Bind}}}"}
-            if op == "perform":
-                bound = perform.get(req.get("action"))
-                return bound(req) if bound else {"result": "unsupported", "message": f"{{{machine}}}.{req.get('action')} is not bound yet: {{{Bind}}}"}
-            if op == "observe":
-                if req.get("instance") in ids:
-                    return {"result": "unsupported", "message": "observe is not bound yet"}
-                return {"result": "ok", "state": "None", "fields": {}}
-            if op == "bye":
-                return {"result": "ok"}
-            return {"result": "unsupported", "message": str(op)}
+        def observe(request):
+            """Read the instance's state the way a person or a caller tells it apart, and return ok(state)."""
+            if request["instance"] in ids:
+                return unsupported("observe is not bound yet")
+            return ok("None")
 
-        for line in sys.stdin:
-            if not line.strip():
-                continue
-            req = json.loads(line)
-            try:
-                reply = handle(req)
-            except Exception as e:  # a driver fault is never a verdict on the product
-                reply = {"result": "fault", "message": str(e)}
-            reply["id"] = req.get("id")
-            sys.stdout.write(json.dumps(reply) + "\n")
-            sys.stdout.flush()
-            if req.get("op") == "bye":
-                break
+        def reset(request):
+            """Bring the product to the model's fixture ("empty"): a fresh database, a reset route, a restarted process. Then return ok()."""
+            ids.clear()
+            return unsupported("reset is not bound yet: {{{Bind}}}")
 
-        """;
+        serve("{{{name}}}", ACTIONS, observe, reset)
+
+        """";
 }

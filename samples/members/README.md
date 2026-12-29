@@ -11,7 +11,7 @@ the demo video use.
 | `members.kdl` | the lifecycle model statewalk checks |
 | `members.mmd` | the model as a Mermaid diagram, as `statewalk check` writes it |
 | `driver.py` | the adapter: one function per action of the model, and `observe`, which reads a member's state |
-| `statewalk_io.py` | the JSON-lines loop that calls the adapter; it knows nothing about the app |
+| `statewalk_io.py` | testwalk's driver kit for Python, as `testwalk init models` writes it: the JSON-lines loop that calls the adapter; it knows nothing about the app |
 | `testwalk.kdl` | the tiers: generate scenarios, start the app, run the unit tests, then the model |
 
 ## Run it

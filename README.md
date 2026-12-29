@@ -162,21 +162,22 @@ The whole model is 50 lines: two members, six actions, 36 reachable states.
 the state. From the sample's [`driver.py`](samples/members/driver.py):
 
 ```python
-def remove(member, role):                          # every "remove" arrow above
-    return call("POST", f"/members/{member}/remove", role)
+def remove(request):                               # every "remove" arrow above
+    return act(request, f"/members/{request['instance']}/remove")
 
 
-def restore(member, role):                         # both "restore" arrows
-    return call("POST", f"/members/{member}/restore", role)
+def restore(request):                              # both "restore" arrows
+    return act(request, f"/members/{request['instance']}/restore")
 
 
-def observe(member):                               # which state is the member in?
-    status, body = call("GET", f"/members/{member}")
-    return "None" if status == 404 else STATES.get(body["status"], body["status"])
+def observe(request):                              # which state is the member in?
+    status, body = call("GET", f"/members/{request['instance']}")
+    return ok("None" if status == 404 else STATES.get(body["status"], body["status"]))
 ```
 
 Every scenario reuses those functions: 246 of them, with nothing more to write. The JSON-lines loop that talks to
-statewalk is [a file of its own](samples/members/statewalk_io.py) that knows nothing about the app.
+statewalk is [a file of its own](samples/members/statewalk_io.py) that knows nothing about the app; `testwalk init models`
+writes it for Python, Node and Go.
 
 **A `testwalk.kdl`** that puts the model beside your other tests (abridged; the
 [full file](samples/members/testwalk.kdl) also declares how to start the app, as `serve`):
