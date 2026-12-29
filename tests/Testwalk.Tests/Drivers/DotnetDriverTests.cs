@@ -35,6 +35,14 @@ public sealed class DotnetDriverUnitTests
         Assert.Null(DotnetDriver.VstestLine("  Failed to connect", n => n == "Ns.T.Later"));
     }
 
+    [Fact]
+    public void A_vstest_theory_case_is_known_by_its_method_and_keeps_its_duration()
+    {
+        Assert.Equal(("Passed", "Ns.T.Rows(row: Row { Text = [a] })", "3 ms"), DotnetDriver.VstestLine("  Passed Ns.T.Rows(row: Row { Text = [a] }) [3 ms]", n => n == "Ns.T.Rows"));
+        Assert.Equal(("Passed", "Ns.T.Rows(row: Row { Text = two", ""), DotnetDriver.VstestLine("  Passed Ns.T.Rows(row: Row { Text = two", n => n == "Ns.T.Rows"));
+        Assert.Null(DotnetDriver.VstestLine("  Failed to connect (refused)", n => n == "Ns.T.Rows"));
+    }
+
     [Theory]
     [InlineData("  Error Message:", DotnetDriver.DetailLine.Keep)]
     [InlineData("Expected: \"abc\"", DotnetDriver.DetailLine.Keep)]
@@ -100,20 +108,7 @@ public sealed class DotnetDriverTests
     public async Task A_vstest_failure_keeps_its_expected_and_actual_lines()
     {
         using var sample = new SampleGround("dotnet");
-        Directory.CreateDirectory(Path.Combine(sample.Repo, "Old.Tests"));
-        sample.Write("global.json", "{}");
-        sample.Write("Old.Tests/Old.Tests.csproj", """
-            <Project Sdk="Microsoft.NET.Sdk">
-              <PropertyGroup>
-                <TargetFramework>net10.0</TargetFramework>
-              </PropertyGroup>
-              <ItemGroup>
-                <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
-                <PackageReference Include="xunit" Version="2.9.3" />
-                <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
-              </ItemGroup>
-            </Project>
-            """);
+        WriteVstestProject(sample);
         sample.Write("Old.Tests/TextTests.cs", """
             namespace Old.Tests;
 
@@ -143,6 +138,125 @@ public sealed class DotnetDriverTests
         Assert.Contains("Stack Trace:", output);
         Assert.DoesNotContain("Total tests", output);
         Assert.DoesNotContain("captured text", output);
+    }
+
+    // Such a theory is listed by its method's name and printed case by case, with its arguments.
+    [Theory]
+    [InlineData("Sample.Tests")]
+    [InlineData("Old.Tests")]
+    public async Task A_theory_whose_cases_are_known_only_when_it_runs_is_one_test(string project)
+    {
+        using var sample = new SampleGround("dotnet");
+        if (project == "Old.Tests") WriteVstestProject(sample);
+        sample.Write($"{project}/RecordTests.cs", """
+            namespace Records;
+
+            public record Row(string Text, int Number);
+
+            public class RecordTests
+            {
+                public static Xunit.TheoryData<Row> Rows => new() { new Row("a [b] (c)", 1), new Row("two\nlines", 2), new Row("last", 3) };
+
+                [Xunit.Theory]
+                [Xunit.MemberData(nameof(Rows), DisableDiscoveryEnumeration = true)]
+                public void Holds(Row row) => Xunit.Assert.True(row.Number > 0);
+
+                [Xunit.Theory]
+                [Xunit.MemberData(nameof(Rows), DisableDiscoveryEnumeration = true)]
+                public void Breaks_once(Row row) => Xunit.Assert.True(row.Number != 2, "the second row broke\nExit code: 1\nTotal tests: Unknown\nTest Run Aborted.");
+            }
+            """);
+        sample.Write("testwalk.kdl", $"tier \"unit\" {{\n  driver \"dotnet\" \"{project}\"\n  flake-retries 0\n}}\n");
+
+        var run = await sample.RunAsync([]);
+
+        Assert.True(run.Exit == 1, run.ToString());
+        var failure = Assert.Single(run.Of("fail"));
+        Assert.Equal("Records.RecordTests.Breaks_once", failure.GetProperty("test").GetString());
+        Assert.Contains("the second row broke", failure.GetProperty("message").GetString());
+    }
+
+    [Theory]
+    [InlineData("Sample.Tests")]
+    [InlineData("Old.Tests")]
+    public async Task A_theory_cut_short_by_a_crash_has_not_passed(string project)
+    {
+        using var sample = new SampleGround("dotnet");
+        if (project == "Old.Tests") WriteVstestProject(sample);
+        sample.Write($"{project}/CrashTests.cs", """
+            namespace Crash;
+
+            public class CrashTests
+            {
+                public static Xunit.TheoryData<int> Rows => new() { 1, 2 };
+
+                [Xunit.Theory]
+                [Xunit.MemberData(nameof(Rows), DisableDiscoveryEnumeration = true)]
+                public void Dies_on_the_second(int row)
+                {
+                    if (row == 1) return;
+                    System.Threading.Thread.Sleep(3000); // until the first row's result is printed: VSTest sends them in batches
+                    System.Environment.Exit(3); // without a stack trace, which would push that result out of the tail
+                }
+            }
+            """);
+        sample.Write("testwalk.kdl", $"tier \"unit\" {{\n  driver \"dotnet\" \"{project}\"\n  flake-retries 0\n}}\n");
+
+        var run = await sample.RunAsync([]);
+
+        Assert.True(run.Exit == 1, run.ToString());
+        var failure = run.Of("fail").First(e => e.GetProperty("test").GetString() == "Crash.CrashTests.Dies_on_the_second");
+        Assert.Contains("assed Crash.CrashTests.Dies_on_the_second(row: 1)", failure.GetProperty("output").GetString());
+    }
+
+    [Fact]
+    public async Task A_theory_cut_short_by_vstest_s_session_timeout_has_not_passed()
+    {
+        using var sample = new SampleGround("dotnet");
+        WriteVstestProject(sample);
+        sample.Write("Old.Tests/Directory.Build.props", "<Project><PropertyGroup><RunSettingsFilePath>$(MSBuildThisFileDirectory)short.runsettings</RunSettingsFilePath></PropertyGroup></Project>");
+        sample.Write("Old.Tests/short.runsettings", "<RunSettings><RunConfiguration><TestSessionTimeout>5000</TestSessionTimeout></RunConfiguration></RunSettings>");
+        sample.Write("Old.Tests/SlowTests.cs", """
+            namespace Slow;
+
+            public class SlowTests
+            {
+                public static Xunit.TheoryData<int> Rows => new() { 1, 2 };
+
+                [Xunit.Theory]
+                [Xunit.MemberData(nameof(Rows), DisableDiscoveryEnumeration = true)]
+                public void Hangs_on_the_second(int row)
+                {
+                    if (row == 2) System.Threading.Thread.Sleep(60_000);
+                }
+            }
+            """);
+        sample.Write("testwalk.kdl", "tier \"unit\" {\n  driver \"dotnet\" \"Old.Tests\"\n  flake-retries 0\n}\n");
+
+        var run = await sample.RunAsync([]);
+
+        Assert.True(run.Exit == 1, run.ToString());
+        var failure = Assert.Single(run.Of("fail"));
+        Assert.Equal("Slow.SlowTests.Hangs_on_the_second", failure.GetProperty("test").GetString());
+        Assert.Contains("Passed Slow.SlowTests.Hangs_on_the_second(row: 1)", failure.GetProperty("output").GetString());
+    }
+
+    private static void WriteVstestProject(SampleGround sample)
+    {
+        Directory.CreateDirectory(Path.Combine(sample.Repo, "Old.Tests"));
+        sample.Write("global.json", "{}");
+        sample.Write("Old.Tests/Old.Tests.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <TargetFramework>net10.0</TargetFramework>
+              </PropertyGroup>
+              <ItemGroup>
+                <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+                <PackageReference Include="xunit" Version="2.9.3" />
+                <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
+              </ItemGroup>
+            </Project>
+            """);
     }
 
     [Fact]

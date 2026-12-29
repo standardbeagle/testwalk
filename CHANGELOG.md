@@ -25,6 +25,8 @@
   `summary.json`, for a run that fails too.
 - **A dead link on `PATH` no longer aborts the run.** A link whose target is gone, loops or can't be reached ended testwalk with an
   unhandled exception. It is now passed over, as a shell does, and the next `PATH` folder is searched.
+- **The dotnet driver reports a theory whose cases are known only when it runs** (`DisableDiscoveryEnumeration = true`, or data xUnit
+  can't serialize) as one test under its method's name. It used to fail a passing one with "dotnet test exited 0 without reporting this test".
 - **Runs that start at the same time all clean up old Postgres templates.** A run stopped at a template another run had just dropped, and
   passed over one still being dropped, so old templates could outlive it. Runs now take turns, and what can't be dropped no longer keeps the rest.
 - **Batches that restore NuGet packages at the same time no longer break each other.** Each batch has its own `TMPDIR`, and NuGet kept the
