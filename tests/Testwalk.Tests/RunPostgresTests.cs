@@ -332,6 +332,62 @@ public sealed class RunPostgresLifecycleTests(ITestOutputHelper output)
         Assert.Equal([.. older[1..], PostgresGround.Template(run)], kept);
     }
 
+    // Postgres orders templates by when their build began, so three made while this run's migrations are still running are all newer than its own.
+    [Fact]
+    public async Task A_run_keeps_the_template_it_built_when_three_newer_ones_were_made_meanwhile()
+    {
+        using var ground = await PostgresGround.Create($"{Project}.overtaken", PostgresGround.NewMark());
+        ground.Write("migrate.sh", "touch migrating.txt\nwhile [ ! -e go.txt ]; do sleep 0.01; done\n" + ground.Read("migrate.sh"));
+        var project = PostgresGround.Project(ground);
+        var admin = PostgresAdmin.Admin(await SharedTestServices.Postgres());
+        var newer = Enumerable.Range(0, RunPostgres.TemplatesKept).Select(_ => ProjectTemplate(project)).ToList();
+        var running = HostServicesFixture.Run(ground);
+        try
+        {
+            while (!running.IsCompleted && !ground.Exists("migrating.txt")) await Task.Delay(10);
+            foreach (var name in newer) await ArrangeTemplate(admin, name);
+        }
+        finally
+        {
+            ground.Write("go.txt", "");
+            await running;
+        }
+
+        var run = await running;
+
+        Assert.True(run.Exit == 0, run.ToString());
+        Assert.Equal(string.Join(' ', [PostgresGround.Template(run), .. newer[1..]]), await PostgresGround.Scalar(admin,
+            $"select string_agg(datname, ' ' order by oid) from pg_database where datname like 'wtt\\_tpl\\_{project}%'"));
+    }
+
+    // A session left on the oldest template makes Postgres refuse its drop, after the 5 s it waits for the session to go.
+    [Fact]
+    public async Task An_old_template_that_cannot_be_dropped_is_said_and_does_not_fail_the_run_that_built_a_new_one()
+    {
+        using var ground = await PostgresGround.Create($"{Project}.inuse", PostgresGround.NewMark());
+        var project = PostgresGround.Project(ground);
+        var service = await SharedTestServices.Postgres();
+        var admin = PostgresAdmin.Admin(service);
+        var older = Enumerable.Range(0, RunPostgres.TemplatesKept).Select(_ => ProjectTemplate(project)).ToList();
+        try
+        {
+            await PostgresGround.Execute(admin, $"CREATE DATABASE {older[0]} STRATEGY FILE_COPY");
+            await using var source = PostgresAdmin.DataSource(service, older[0]);
+            await using var user = await source.OpenConnectionAsync();
+            await PostgresGround.Execute(admin, $"ALTER DATABASE {older[0]} WITH ALLOW_CONNECTIONS false IS_TEMPLATE true");
+            foreach (var name in older[1..]) await ArrangeTemplate(admin, name);
+
+            var run = await HostServicesFixture.Run(ground);
+
+            Assert.True(run.Exit == 0, run.ToString());
+            Assert.Contains($"{older[0]} not dropped (55006", run.Stderr);
+        }
+        finally
+        {
+            await DropArranged(admin, older[0]);
+        }
+    }
+
     // Templates of projects no run of this class belongs to, arranged directly: a run of any project
     // prunes every project's templates down to the host's most recently used, which no per-project
     // rule did. The kept ones are stamped as used in 2100, so they outrank every real template on the
@@ -486,6 +542,9 @@ public sealed class RunPostgresLifecycleTests(ITestOutputHelper output)
         var hex = Guid.NewGuid().ToString("N");
         return $"wtt_tpl_{hex[..12]}_{hex[12..28]}";
     }
+
+    /// <summary>A new template name of <paramref name="project"/>.</summary>
+    private static string ProjectTemplate(string project) => $"wtt_tpl_{project}_{Guid.NewGuid().ToString("N")[..16]}";
 
     /// <summary>A template as a build leaves one, stamped as last used at <paramref name="usedUnix"/> when given.</summary>
     private static async Task ArrangeTemplate(NpgsqlDataSource admin, string name, long? usedUnix = null)
