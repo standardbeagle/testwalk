@@ -133,7 +133,7 @@ public sealed record HostServiceImage(
 /// generated admin password) to the services file before making its container, starts an existing
 /// container and never removes one that has run, waits for docker's health check, and proves the admin
 /// credentials by a status code. A container it makes has no restart policy, and one it keeps loses
-/// its policy: the host's services stop when nothing uses them (an idle stopper outside testwalk) and start
+/// its policy: the host's services stop when nothing uses them (<see cref="ServiceLease"/>, or an idle stopper outside testwalk) and start
 /// on demand (<see cref="StartStoppedAsync"/>, which <c>testwalk</c> runs before its builds). <c>status</c> prints each recorded service's container, port and
 /// health. Neither prints a password. The host's services belong to no run and carry no
 /// <see cref="TmanRunLabel"/>; throwaway ones under <see cref="PrefixVariable"/> carry the making run's.
@@ -163,9 +163,20 @@ public static partial class ServicesCommand
         switch (args)
         {
             case ["up"]:
-                return await UpAsync(environment, workingDirectory, file, stdout, stderr, ct);
+                return await UpAsync(environment, workingDirectory, file, ServiceLease.DirectoryUnder(home), stdout, stderr, ct);
             case ["status"]:
                 return await StatusAsync(environment, file, stdout, stderr, ct);
+            case [ServiceLease.ReleaseVerb, var docker, var leases, ..]:
+                try
+                {
+                    // The watcher became this process, so its pid is the user's. Not cancelled by a signal: who clears up wants the service gone too.
+                    await ServiceLease.ReleaseAsync(new DockerCli(docker), leases, args.Skip(3), Environment.ProcessId, CancellationToken.None);
+                    return CheckExitCodes.Pass;
+                }
+                catch (Exception e) when (e is DockerException or IOException)
+                {
+                    return await FailAsync(stderr, CheckExitCodes.Unreadable, e.Message);
+                }
             default:
                 await stderr.WriteLineAsync("testwalk: services takes `up` or `status`");
                 return CheckExitCodes.Usage;
@@ -173,24 +184,24 @@ public static partial class ServicesCommand
     }
 
     /// <summary>
-    /// Starts each of <paramref name="services"/>' containers that exists and is stopped, then waits
+    /// Starts each of <paramref name="services"/>' containers that exists and is stopped, <paramref name="lease"/> noting this run's use of it, then waits
     /// until every existing one is healthy. It never makes, removes or recreates a container, so the
     /// port and admin password the services file keeps stay the container's. Returns the containers it
     /// started and those that do not exist (whose service <c>services up</c> makes); a start or a health
     /// check that fails throws <see cref="DockerException"/> quoting the container's log.
-    /// <para>Services shut down when active work is done and start on demand. A host may stop a shared
-    /// service no connection or run has used for 30 minutes, so the
+    /// <para>Services shut down when active work is done and start on demand: the last run that uses one stops it
+    /// (<see cref="ServiceLease"/>), as a host may one that nothing used for 30 minutes, so the
     /// next run that needs it starts it here rather than failing on a refused connection.</para>
     /// </summary>
     public static async Task<(ImmutableArray<string> Started, ImmutableArray<string> Absent)> StartStoppedAsync(
-        DockerCli docker, IEnumerable<HostService> services, CancellationToken ct)
+        DockerCli docker, ServiceLease lease, IEnumerable<HostService> services, CancellationToken ct)
     {
         var started = new List<string>();
         var absent = new List<string>();
         var present = new List<string>();
         foreach (var container in services.Select(s => s.Container).Distinct())
         {
-            switch (await StartIfStoppedAsync(docker, container, ct))
+            switch (await lease.StartAsync(container, ct))
             {
                 case null:
                     absent.Add(container);
@@ -211,7 +222,7 @@ public static partial class ServicesCommand
     /// `up` is still making it, or was stopped before it was whole, and the next `up` makes it again. Two runs starting one container
     /// at once both succeed (docker starts a running container as a no-op).
     /// </summary>
-    private static async Task<bool?> StartIfStoppedAsync(DockerCli docker, string container, CancellationToken ct)
+    internal static async Task<bool?> StartIfStoppedAsync(DockerCli docker, string container, CancellationToken ct)
     {
         if (await docker.InspectAsync(container, ct) is not { State: not "created" } state) return null;
         if (state.State == "running") return false;
@@ -222,7 +233,7 @@ public static partial class ServicesCommand
     /// <summary>The file one <c>services up</c> holds exclusively from before it reads <paramref name="file"/> until its last health check.</summary>
     public static string LockPath(string file) => file + ".lock";
 
-    private static async Task<int> UpAsync(Func<string, string?> environment, string workingDirectory, string file,
+    private static async Task<int> UpAsync(Func<string, string?> environment, string workingDirectory, string file, string leases,
         TextWriter stdout, TextWriter stderr, CancellationToken ct)
     {
         // Two at once would each pick a port and a password and write the file, and only one
@@ -240,10 +251,10 @@ public static partial class ServicesCommand
             return await FailAsync(stderr, CheckExitCodes.Unreadable,
                 $"another `{UpCommand}` is running on this host: it holds {LockPath(file)} ({e.Message}); run this again when it ends");
         }
-        await using (held) return await UpHeldAsync(environment, workingDirectory, file, stdout, stderr, ct);
+        await using (held) return await UpHeldAsync(environment, workingDirectory, file, leases, stdout, stderr, ct);
     }
 
-    private static async Task<int> UpHeldAsync(Func<string, string?> environment, string workingDirectory, string file,
+    private static async Task<int> UpHeldAsync(Func<string, string?> environment, string workingDirectory, string file, string leases,
         TextWriter stdout, TextWriter stderr, CancellationToken ct)
     {
         var prefix = Runs.EarlierNames.Read(environment, PrefixVariable) ?? DefaultPrefix;
@@ -352,7 +363,7 @@ public static partial class ServicesCommand
                     // A kept container takes this build's caps and restart policy in place: docker update changes
                     // them on a running container without a restart, so a change reaches every host at its next `up`.
                     await docker.RunAsync(["update", "--restart", RestartPolicy, .. image.Caps, service.Container], null, ct);
-                    await StartIfStoppedAsync(docker, service.Container, ct);
+                    await ServiceLease.KeepAsync(docker, leases, service.Container, ct);
                     await stdout.WriteLineAsync($"{service.Container}: kept");
                 }
                 else

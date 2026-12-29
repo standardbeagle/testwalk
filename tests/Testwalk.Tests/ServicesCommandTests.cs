@@ -2,6 +2,7 @@ using System.Runtime.Versioning;
 using Testwalk.Reports;
 using Testwalk.Runs;
 using Testwalk.Engine;
+using Testwalk.ServiceLeases;
 
 namespace Testwalk.Tests;
 
@@ -123,8 +124,9 @@ public sealed class ServicesCommandTests(PostgresServiceFixture services) : ICla
         await Docker.RunAsync(["stop", services.Postgres.Container], null, CancellationToken.None);
         using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(3));
 
-        var (started, absent) = await ServicesCommand.StartStoppedAsync(Docker, [services.Postgres], deadline.Token);
-        var again = await ServicesCommand.StartStoppedAsync(Docker, [services.Postgres], deadline.Token);
+        using var lease = Lease();
+        var (started, absent) = await ServicesCommand.StartStoppedAsync(Docker, lease, [services.Postgres], deadline.Token);
+        var again = await ServicesCommand.StartStoppedAsync(Docker, lease, [services.Postgres], deadline.Token);
 
         Assert.Equal(services.Postgres.Container, Assert.Single(started));
         Assert.Empty(absent);
@@ -138,12 +140,62 @@ public sealed class ServicesCommandTests(PostgresServiceFixture services) : ICla
     {
         var gone = services.Postgres with { Container = $"wtt-absent-{Guid.NewGuid():N}" };
 
-        var (started, absent) = await ServicesCommand.StartStoppedAsync(Docker, [gone], CancellationToken.None);
+        using var lease = Lease();
+        var (started, absent) = await ServicesCommand.StartStoppedAsync(Docker, lease, [gone], CancellationToken.None);
 
         Assert.Empty(started);
         Assert.Equal(gone.Container, Assert.Single(absent));
         Assert.Null(await Docker.InspectAsync(gone.Container, CancellationToken.None));
     }
+
+    // The lease on a real container, whose start time is docker's: a run's service goes with its last user, and one started by hand stays.
+    [Fact]
+    public async Task The_last_of_two_leases_stops_the_container_a_run_started()
+    {
+        await Docker.RunAsync(["stop", services.Postgres.Container], null, CancellationToken.None);
+        using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(3));
+        using var first = Lease();
+        await ServicesCommand.StartStoppedAsync(Docker, first, [services.Postgres], deadline.Token);
+        var firstWatcher = LeaseWatchers.Of(services.Postgres.Container)[^1];
+        using var second = Lease();
+        await ServicesCommand.StartStoppedAsync(Docker, second, [services.Postgres], deadline.Token);
+        var secondWatcher = LeaseWatchers.Of(services.Postgres.Container)[^1];
+
+        first.Dispose();
+        await LeaseWatchers.UntilGoneAsync(firstWatcher);
+        var whileUsed = await Docker.InspectAsync(services.Postgres.Container, deadline.Token);
+        second.Dispose();
+        await LeaseWatchers.UntilGoneAsync(secondWatcher);
+        var after = await Docker.InspectAsync(services.Postgres.Container, deadline.Token);
+        // The other tests of this class find it running.
+        await services.RunServices("up");
+
+        Assert.Equal("running", whileUsed!.Value.State);
+        Assert.Equal("exited", after!.Value.State);
+    }
+
+    [Theory]
+    [InlineData("docker start")]
+    [InlineData("services up")]
+    public async Task A_container_started_by_hand_outlives_the_runs_that_use_it(string how)
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(3));
+        await Docker.RunAsync(["stop", services.Postgres.Container], null, deadline.Token);
+        using var lease = Lease();
+        // `up` while a run has it: that run started the container, and somebody now wants it to stay.
+        if (how == "services up") await ServicesCommand.StartStoppedAsync(Docker, lease, [services.Postgres], deadline.Token);
+        if (how == "services up") await services.RunServices("up");
+        else await Docker.RunAsync(["start", services.Postgres.Container], null, deadline.Token);
+        await ServicesCommand.StartStoppedAsync(Docker, lease, [services.Postgres], deadline.Token);
+        var watcher = LeaseWatchers.Of(services.Postgres.Container)[^1];
+
+        lease.Dispose();
+        await LeaseWatchers.UntilGoneAsync(watcher);
+
+        Assert.Equal("running", (await Docker.InspectAsync(services.Postgres.Container, deadline.Token))!.Value.State);
+    }
+
+    private ServiceLease Lease() => new(Docker, ServiceLease.DirectoryUnder(services.Home), [services.Postgres.Container], TimeSpan.FromSeconds(1));
 
     // Before the builds, so a run on a host whose service was stopped as idle does not fail its tiers on a refused connection.
     [Fact]

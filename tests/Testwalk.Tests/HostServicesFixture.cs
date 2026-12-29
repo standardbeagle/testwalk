@@ -11,8 +11,8 @@ namespace Testwalk.Tests;
 /// the real HOME. The runner's integration tests run on them as the store tests run on
 /// <c>worktrack2-testpg</c>: a run's database, roles and realm are its own and its teardown drops
 /// them, so nothing a test makes is shared with another. A host without them fails each such test
-/// naming the command that brings them up. One that is stopped (a host may stop a service nobody
-/// used for 30 minutes) is started, as <c>testwalk</c> starts it; nothing here makes, removes or
+/// naming the command that brings them up. One that is stopped is started, as <c>testwalk</c> starts it, and
+/// stopped again after the last test process or run that used it (<see cref="ServiceLease"/>); nothing here makes, removes or
 /// changes a container.
 /// <para>The first use also reaps what a killed test process left on them: the runs in the
 /// ledgers of every ground whose owner is gone (<see cref="RunnerGround.ReapDeadGroundsAsync"/>).</para>
@@ -22,6 +22,9 @@ public static partial class SharedTestServices
     private const string Up = "run `testwalk services up` on this host (the runner's integration tests' prerequisite, DESIGN.md: Test runner)";
 
     private static readonly Lazy<Task<ImmutableArray<HostService>>> Services = new(LoadAsync);
+
+    // Rooted, never disposed: this process uses the services until it ends, however it ends.
+    private static ServiceLease? _lease;
 
     // A host may run other majors beside these (a project pinned to Postgres 16, say), so each is chosen by its major.
     public static async Task<HostService> Postgres() => (await Services.Value).Single(s => s.Kind == HostServiceKind.Postgres && s.Major == "18");
@@ -49,7 +52,8 @@ public static partial class SharedTestServices
             using var starting = new CancellationTokenSource(TimeSpan.FromMinutes(6));
             try
             {
-                await ServicesCommand.StartStoppedAsync(docker, shared, starting.Token);
+                _lease = new ServiceLease(docker, ServiceLease.DirectoryUnder(home), shared.Select(s => s.Container));
+                await ServicesCommand.StartStoppedAsync(docker, _lease, shared, starting.Token);
             }
             catch (Exception e) when (e is DockerException or OperationCanceledException)
             {

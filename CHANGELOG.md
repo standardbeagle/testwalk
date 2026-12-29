@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **A run stops the test services it started.** Two minutes after the last run that uses the host's Postgres or Keycloak has ended,
+  killed runs included, testwalk stops the container; it used to stay up until something else on the host stopped it. A service you
+  started yourself, with `testwalk services up` or `docker start`, stays up
+  ([docs/config.md](docs/config.md#host-test-services)). Runs of testwalk 0.6.0 and earlier are not counted as users, so use one version on a host.
 - **`testwalk init models` writes a driver kit for Python, Node and Go**, one file beside the driver: it reads statewalk's requests, calls
   your functions and answers for them, with a wait helper that names the last value it saw and a test clock that `clock` actions in a
   model move. The skeletons, `samples/members`, `samples/jobqueue` and the Go template are on the kits.

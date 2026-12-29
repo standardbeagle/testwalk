@@ -131,7 +131,8 @@ public sealed class KeycloakServiceSmokeTests(KeycloakServiceFixture services) :
             await Docker.RunAsync(["create", "--name", half.Container, "--label", TmanRunLabel.For(Environment.GetEnvironmentVariable("TMAN_RUN_ID")),
                 "--memory", "64m", "--memory-swap", "64m", image], null, CancellationToken.None);
 
-            var (started, absent) = await ServicesCommand.StartStoppedAsync(Docker, [half], CancellationToken.None);
+            using var lease = new ServiceLease(Docker, ServiceLease.DirectoryUnder(services.Home), [half.Container], TimeSpan.Zero);
+            var (started, absent) = await ServicesCommand.StartStoppedAsync(Docker, lease, [half], CancellationToken.None);
 
             Assert.Empty(started);
             Assert.Equal<string>([half.Container], absent);
