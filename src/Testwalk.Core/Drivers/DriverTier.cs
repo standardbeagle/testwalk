@@ -78,6 +78,9 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
     /// <summary>Told how many of the tier's tests have finished, and of how many: those kept from a run that was cut short are in both, and a test that runs again counts once.</summary>
     public Action<int, int>? Progress { get; init; }
 
+    /// <summary>Asked at each failure: which service the tier needs has gone, if one has. The tier then ends, and that failure is no test's.</summary>
+    public Func<CancellationToken, Task<string?>>? ServiceGone { get; init; }
+
     private readonly HashSet<string> _finished = new(StringComparer.Ordinal);
     private long _started;
     private TimeSpan _keptWall;
@@ -104,6 +107,7 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
         var listing = BatchPlace.Make(batchesRoot, run, tier.Name, "list");
         DriverClient? lister = null;
         string? infrastructure = null;
+        string? gone = null;
         var notRun = 0;
         var kept = new Dictionary<string, KeptResult>(StringComparer.Ordinal);
         _started = _time.GetTimestamp();
@@ -272,6 +276,8 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
                     // Between waves: tman may give the run more room, and the work left may need less.
                     allowed = await capacity.AdjustAsync(queue.QueuedCount, queue.RunningCount, ct);
                     queue.Slots = room.Now.Fit(allowed, SlotCost.Driver);
+                    if (!end.Yielded && !work.Ids.All(end.Reported.Contains) && ServiceGone is not null && await ServiceGone(ct) is { } without)
+                        throw new ServiceGoneException(without);
                     // A test asked for and never reported did not pass: the protocol has the driver report it failed.
                     foreach (var id in end.Yielded ? [] : work.Ids.Where(i => !end.Reported.Contains(i)))
                     {
@@ -321,6 +327,10 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
                     }
                 }
             }
+            catch (ServiceGoneException e)
+            {
+                gone = e.Message;
+            }
             finally
             {
                 following.Dispose();
@@ -333,7 +343,13 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
                 if (runner is SharedDriver ended) await ended.EndAsync(atOnce: ct.IsCancellationRequested);
             }
             notRun = queue.NotRunByStop;
-            if (queue.Drained || queue.GivenUp.Count > 0)
+            if (gone is not null)
+            {
+                notRun = byId.Keys.Count(id => !results.ContainsKey(id));
+                infrastructure = $"{gone}; the tier ended there, {notRun} of its tests without a result";
+                await _lines.WriteLineAsync($"{tier.Name}  {infrastructure}");
+            }
+            else if (queue.Drained || queue.GivenUp.Count > 0)
             {
                 var left = queue.Drained ? queue.QueuedTests.Length : 0;
                 notRun += left + queue.GivenUp.Count;
@@ -419,6 +435,13 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
         var open = new HashSet<string>(StringComparer.Ordinal);
         async Task OnEvent(DriverEvent e)
         {
+            if (e.Outcome == DriverOutcome.Fail && ServiceGone is not null && await ServiceGone(either.Token) is { } gone)
+            {
+                // A pass it reported before is half its answer.
+                lock (_gate) open.Add(e.Test);
+                if (Kept is not null) await Kept.NotPassedAsync(tier.Name, e.Test);
+                throw new ServiceGoneException(gone);
+            }
             lock (_gate)
             {
                 if (worst.TryGetValue(e.Test, out var before) && before.Outcome == DriverOutcome.Fail) return;
@@ -456,6 +479,12 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
         catch (OperationCanceledException) when (yield.IsCancellationRequested && !ct.IsCancellationRequested)
         {
             yielded = true;
+        }
+        catch (Exception)
+        {
+            lock (_gate)
+                foreach (var id in open.Where(i => results.TryGetValue(i, out var r) && r.Event.Outcome != DriverOutcome.Fail)) results.Remove(id);
+            throw;
         }
         // Voided or yielded: what might have come again did not, and a retry was not judged. Both run again.
         var came = why is null && !yielded;
@@ -683,6 +712,9 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
     }
 
     private sealed record Result(DriverTest Test, DriverEvent Event);
+
+    /// <summary>A service the tier needs has gone, so no result from here on is a test's.</summary>
+    private sealed class ServiceGoneException(string message) : Exception(message);
 }
 
 /// <summary>Quoting an argv as a POSIX shell reads it back.</summary>

@@ -142,7 +142,7 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
             {
                 survivors = await LedgerTeardown.TearDownAsync(ledger.Record, request.HostServices.IsDefault ? [] : request.HostServices);
             }
-            catch (Exception e) when (e is not OperationCanceledException)
+            catch (Exception e)
             {
                 // A teardown that throws never crashes the run: its ledger is kept for `testwalk reap`, and the run says so.
                 survivors = [new LedgerSurvivor($"the teardown did not finish ({e.GetType().Name}: {e.Message})")];
@@ -168,7 +168,13 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
         result = scan.Redact(result);
         var models = Models.ModelVerdict.Merge(tiers.SelectMany(t => t.Models));
         result = result with { Tests = Counts(tiers), Models = Models.ModelVerdict.Json(models) };
-        if (!survivors.IsEmpty && result is not CheckResult.Stopped)
+        // A run that could not be judged stays so: what survived it (a realm on a service that has gone) is said, and is no failure of the change.
+        if (!survivors.IsEmpty && result is CheckResult.Unreadable unjudged and not CheckResult.ReportUnreadable)
+            result = unjudged with
+            {
+                Reason = $"{unjudged.Reason}; {string.Join("; ", survivors.Select(s => scan.Redact(s.What)))} is still there after the run's teardown: testwalk reap",
+            };
+        else if (!survivors.IsEmpty && result is not CheckResult.Stopped)
             result = new CheckResult.Fail([
                 .. FindingsOf(result),
                 .. survivors.Select(s => new Finding("leak", $"{scan.Redact(s.What)} is still there after the run's teardown",
@@ -411,6 +417,7 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
                         // A tier judged by the requests its tests made needs every test's requests, which are not kept.
                         Kept = tier.RouteP95 is null && tier.PerCall is null && !tier.QueryCost ? kept : null,
                         Progress = Progress("tests"),
+                        ServiceGone = stop => ServiceSetup.GoneAsync(request.Plan, tier, request.HostServices, stop),
                     }
                     .RunAsync(processes, driverArgv, variables, request.Repo, reports, request.Selection, _history, ct);
                 output = driven.Output;
@@ -440,6 +447,9 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
             }
             else
                 output = await processes.RunAsync($"tier '{tier.Name}'", argv, variables, ct);
+            if (tier.Driver is null && output.ExitCode != 0 && TmanExit.Judge(output.ExitCode, output.Printed) is null
+                && await ServiceSetup.GoneAsync(request.Plan, tier, request.HostServices, ct) is { } gone)
+                return Unmeasured(tier, selection, time.GetElapsedTime(started), new CheckResult.Unreadable($"tier '{tier.Name}' failed and {gone}"));
             var ran = time.GetElapsedTime(started) - waited;
             if (ran < TimeSpan.Zero) ran = TimeSpan.Zero;
             var wall = ran + keptWall;

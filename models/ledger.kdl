@@ -1,0 +1,93 @@
+// The ledger of a run that made a realm, as src/Testwalk.Core/Engine/TestLedger.cs keeps it, and a Keycloak that may stop
+// answering at any moment and answer again later: what it could not drop stays named until a reap drops it.
+//   statewalk check ledger.kdl
+// Each rule is needed: LedgerModelTests takes one away at a time, and the check must then fail.
+// The driver (LedgerDriver/) drives the real RunLedger, LedgerTeardown and LedgerReaper against a Keycloak of its own.
+model "ledger"
+
+actor "runner" role="system"
+
+machine "Service" {
+    state "Answers" initial=#true terminal=#true observe="Keycloak answers its admin calls"
+    state "Silent" terminal=#true observe="it takes the connection and never answers"
+    instance "service"
+
+    action "stopAnswering" environment=#true {
+        move from="Answers" to="Silent"
+        requires "not (run is Waits)"
+        roles "system"
+    }
+    action "answerAgain" environment=#true {
+        move from="Silent" to="Answers"
+        roles "system"
+    }
+}
+
+machine "Realm" {
+    state "NoRealm" initial=#true terminal=#true observe="the run has made none"
+    state "Made" terminal=#true observe="Keycloak holds the run's realm"
+    state "Dropped" terminal=#true observe="it is gone"
+    instance "realm"
+}
+
+machine "Verdict" {
+    state "Owed" initial=#true observe="the teardown has not come to its end"
+    state "Given" terminal=#true observe="the teardown said what survived, so the run prints its summary and exits with its own code"
+    instance "verdict"
+}
+
+machine "Run" {
+    state "Waits" initial=#true observe="not started"
+    state "Runs" observe="has its realm"
+    state "Over" terminal=#true observe="its process has ended"
+    instance "run"
+
+    action "start" {
+        move from="Waits" to="Runs" {
+            effect machine="Realm" from="NoRealm" to="Made"
+            effect machine="Ledger" from="NoLedger" to="Names"
+        }
+        roles "system"
+    }
+    action "tearDown" {
+        move from="Runs" to="Over" {
+            effect machine="Realm" from="Made" to="Dropped"
+            effect machine="Ledger" from="Names" to="Cleared"
+            effect machine="Verdict" from="Owed" to="Given"
+        }
+        requires "service is Answers"
+        roles "system"
+    }
+    action "tearDownUnanswered" {
+        move from="Runs" to="Over" {
+            effect machine="Verdict" from="Owed" to="Given"  // no answer is a survivor, not an exception
+        }
+        requires "service is Silent"
+        roles "system"
+    }
+}
+
+machine "Ledger" {
+    state "NoLedger" initial=#true terminal=#true observe="no file"
+    state "Names" terminal=#true observe="the file names the realm"
+    state "Cleared" terminal=#true observe="the file is deleted"
+    instance "ledger"
+
+    action "reap" {
+        move from="Names" to="Cleared" {
+            effect machine="Realm" from="Made" to="Dropped"
+        }
+        requires "run is Over and service is Answers"
+        roles "system"
+    }
+    action "reapUnanswered" {
+        move from="Names" to="Names"
+        requires "run is Over and service is Silent"
+        roles "system"
+    }
+}
+
+// Whatever the service does, a run that ends has its verdict.
+invariant "a-run-ends-with-its-verdict" "run is Over => verdict is Given"
+// A realm that is still there can be found by the next reap.
+invariant "a-realm-left-is-named" "realm is Made => ledger is Names"

@@ -72,7 +72,7 @@ public static partial class SharedTestServices
         {
             status = await new KeycloakAdmin(keycloak).TokenStatusAsync(deadline.Token);
         }
-        catch (Exception e) when (e is HttpRequestException or OperationCanceledException)
+        catch (Exception e) when (e is HttpRequestException or KeycloakException or OperationCanceledException)
         {
             throw new InvalidOperationException($"{keycloak.Container} on {HostService.Host}:{keycloak.Port} does not answer ({e.Message}): {Up}", e);
         }
