@@ -210,13 +210,14 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
         }
     }
 
-    /// <summary>The result line's counts: every tier's tests, and the sum.</summary>
+    /// <summary>The result line's counts: every tier's tests, and the sum; <c>kept</c> of the passed were taken over from a run that was cut short.</summary>
     private static JsonObject Counts(IReadOnlyList<TierVerdict> tiers)
     {
-        static JsonObject Of(int passed, int failed, int skipped) => new() { ["passed"] = passed, ["failed"] = failed, ["skipped"] = skipped };
+        static JsonObject Of(int passed, int failed, int skipped, int kept) =>
+            new() { ["passed"] = passed, ["failed"] = failed, ["skipped"] = skipped, ["kept"] = kept };
         var perTier = new JsonObject();
-        foreach (var t in tiers) perTier[t.Tier.Name] = Of(t.Measure.Ran - t.Measure.Failed, t.Measure.Failed, t.Measure.Skipped);
-        var all = Of(tiers.Sum(t => t.Measure.Ran - t.Measure.Failed), tiers.Sum(t => t.Measure.Failed), tiers.Sum(t => t.Measure.Skipped));
+        foreach (var t in tiers) perTier[t.Tier.Name] = Of(t.Measure.Ran - t.Measure.Failed, t.Measure.Failed, t.Measure.Skipped, t.Kept);
+        var all = Of(tiers.Sum(t => t.Measure.Ran - t.Measure.Failed), tiers.Sum(t => t.Measure.Failed), tiers.Sum(t => t.Measure.Skipped), tiers.Sum(t => t.Kept));
         all["tiers"] = perTier;
         return all;
     }
@@ -467,7 +468,7 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
             var routes = tier.RouteP95 is null && tier.PerCall is null && !tier.QueryCost ? [] : RouteRecords.Read(variables[RoutesVariable]);
             // A tier that failed is judged by its failures; its bundle is judged on the run that passes.
             var bundle = tier.Bundle is { } limit && output.ExitCode == 0 ? BundleSize.Measure(request.Repo, limit) : null;
-            var judged = TierJudge.Judge(tier, selection, output, cases, routes, bundle, wall, load, squeezed) with { Models = models };
+            var judged = TierJudge.Judge(tier, selection, output, cases, routes, bundle, wall, load, squeezed) with { Models = models, Kept = keptHere };
             if (tier.Driver is null && tier.Models.IsEmpty) await ObserveAsync(tier, cases, request, ct);
             if (keptHere > 0)
                 judged = judged with
@@ -802,7 +803,7 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
             Math.Round(setup.Sum(s => s.Wall.TotalSeconds), 3), request.Plan.SetupBudget?.ToString(),
             [.. setup.Select(s => new SetupSummary(s.Step, s.Detail, Math.Round(s.Wall.TotalSeconds, 3), Word(s.Result)))],
             [.. tiers.Select(t => new TierSummary(t.Tier.Name, Word(t.Result), t.Selection.ToString().ToLowerInvariant(),
-                t.Measure.Ran, t.Measure.Failed, t.Measure.Skipped, Math.Round(t.Measure.TestTime.TotalSeconds, 3),
+                t.Measure.Ran, t.Measure.Failed, t.Measure.Skipped, t.Kept, Math.Round(t.Measure.TestTime.TotalSeconds, 3),
                 t.Measure.Rate is { } r && double.IsFinite(r) ? Math.Round(r, 1) : null, t.Tier.Floor,
                 Math.Round(t.Measure.Wall.TotalSeconds, 3), t.Tier.Budget?.ToString(), LoadSummary.Of(t.Load), WarningsOf(t.Warnings),
                 t.FirstMeasure is { } first
@@ -823,7 +824,7 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
 
     private sealed record SetupSummary(string Step, string Detail, double WallSeconds, string Result);
 
-    private sealed record TierSummary(string Name, string Result, string Selection, int Tests, int Failed, int Skipped,
+    private sealed record TierSummary(string Name, string Result, string Selection, int Tests, int Failed, int Skipped, int Kept,
         double TestSeconds, double? Rate, long? Floor, double WallSeconds, string? Budget, LoadSummary Load, ImmutableArray<string>? Warnings,
         FirstMeasureSummary? FirstMeasure, QueryCostReport? QueryCost, ImmutableArray<string>? NotJudged);
 

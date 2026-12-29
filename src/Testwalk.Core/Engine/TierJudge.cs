@@ -41,6 +41,9 @@ public sealed record TierVerdict(TestTier Tier, TierSelection Selection, TierMea
 
     public ImmutableArray<Finding> Disclosed { get; init; } = [];
 
+    /// <summary>How many of its tests a run that was cut short had proved: counted in its measure, not run again.</summary>
+    public int Kept { get; init; }
+
     /// <summary>The tests that failed, as the tier's reports record them; named by its output alone when its reports did not read.</summary>
     public ImmutableArray<TestCaseResult> Failures { get; init; } = [];
 

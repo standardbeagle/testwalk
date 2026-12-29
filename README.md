@@ -219,6 +219,21 @@ tier "unit" { driver "go" "./..." }
 tier "e2e"  { needs "serve"; driver "playwright" "e2e" }
 ```
 
+## A stopped run goes on
+
+A suite that was stopped or killed, or whose machine went down, does not start again from nothing:
+
+- `testwalk --resume` (or `TESTWALK_RESUME=1`) goes on from it. [tman](https://github.com/standardbeagle/tman), which stops a run
+  when memory is short, sets `TMAN_RESTART` when it starts the command again, and that does the same.
+- Each test that passes is noted in `~/.local/state/testwalk/kept/<key>.jsonl`, at the latest when its batch ends.
+  The key is the tree, the tools, the tiers and the selection: any other inputs run everything.
+- Only passes count. A test that failed, or was running, runs again. A run that came to its end leaves no notes.
+- A time-out during a pause of the run is no failure: what was running then runs again.
+- The result counts each test once, and `kept` says how many were taken over.
+
+This is for tiers with a `driver`. A `run` tier and a models tier start again from their beginning.
+See [going on from a run that was cut short](docs/scheduling.md#going-on-from-a-run-that-was-cut-short).
+
 ## Documentation
 
 - [Quick start](https://dev.standardbeagle.com/testwalk/start/quick-start/),

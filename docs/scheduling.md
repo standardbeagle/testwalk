@@ -104,17 +104,31 @@ the box could not finish it. Failing tests are never infrastructure.
 ## Going on from a run that was cut short
 
 `testwalk --resume` (or `TESTWALK_RESUME=1`) goes on from a run that was stopped or killed, or whose host went down.
-While a driver tier runs, each test that passes is noted under `~/.local/state/testwalk/kept`, within seconds. The next run
-with `--resume` runs only the rest, says so in its result, and names each test it left out in its report.
+While a driver tier runs, each test that passes is noted under `~/.local/state/testwalk/kept`: within seconds, and at the
+latest when its batch ends, before the next one begins. So a run killed at any moment loses at most what its running batches
+had reported in the last seconds and the tests they were in. The next run with `--resume` runs only the rest, says so in its
+result, and names each test it left out in its report. Its counts hold every test once, and `kept` says how many of them were
+taken over.
 
 - **Only for the same inputs**: the tree with its uncommitted changes, the checkout, the host, the tools, the tiers and the
   selection. With any other inputs, every test runs. A test whose driver names its `inputs`
   ([driver-protocol.md](driver-protocol.md#list)) also runs again when those differ.
 - Failed, skipped and flaky tests run again. Notes older than 24 hours are not used.
 - A run that came to its end, green or red, leaves no notes: the next run runs everything.
-- A tier judged by its requests (`route-p95`, `per-call`, `query-cost`) runs whole.
+- One run has the notes at a time. Another of the same inputs beside it runs everything.
+- A tier judged by its requests (`route-p95`, `per-call`, `query-cost`) runs whole. So do a models tier and a `run` tier.
 - The time the first run spent counts in the tier's budget.
 - `--no-history` notes nothing.
+
+The rules are a statewalk model, [`models/kept.kdl`](../models/kept.kdl), with a variant for each that shows the fault it prevents.
+
+## A run that was paused
+
+A scheduler may freeze a run, and a machine may sleep. The clock goes on meanwhile, so a test's own time-out may be over when the
+run goes on. In a driver tier, what a batch reported before the pause stands; what it reports after it is dropped, and those
+tests run again. In a models tier the command that was running runs again. Neither is a failure or a void, and the pause is
+not the tier's time. testwalk finds a pause as a gap in its own clock, so one of less than 5 s is not seen. A `run` tier is
+one command, and is judged by what it says.
 
 ## Giving room back
 
