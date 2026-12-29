@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The statewalk driver of models/ledger.kdl: it drives testwalk's real ledger, teardown and reap, with a Keycloak that can fall silent. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Statewalk.DriverKit" Version="1.2.0" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../../tests/Testwalk.Tests/Support/FakeKeycloak.cs" Link="FakeKeycloak.cs" />
+    <ProjectReference Include="../../src/Testwalk.Core/Testwalk.Core.csproj" />
+  </ItemGroup>
+</Project>
