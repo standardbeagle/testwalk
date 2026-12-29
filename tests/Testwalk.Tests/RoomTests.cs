@@ -178,7 +178,8 @@ public sealed class RoomTests
 public sealed class RoomRunTests
 {
     // Every test notes that it began and that it ended. w0 and w1 wait while the file `hold` is there; r0 is reported twice,
-    // passes the first time, waits in between, and fails the second time.
+    // passes the first time, waits in between, and fails the second time. With a file `limit` a test that waits gives up after 4 s
+    // of the clock's time, and fails.
     private const string Driver = """
         import json, os, subprocess, sys, time
         def send(o):
@@ -201,9 +202,13 @@ public sealed class RoomRunTests
                     if i[0] == "w" and os.path.exists("child"):
                         note("child " + str(subprocess.Popen(["sh", "-c", open("child").read()], start_new_session=True, env={"PATH": os.environ["PATH"]}, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).pid))
                     note("begin " + i)
-                    while i[0] in "wr" and os.path.exists("hold"): time.sleep(0.02)
+                    began, late = time.monotonic(), False
+                    while i[0] in "wr" and os.path.exists("hold") and not late:
+                        time.sleep(0.02)
+                        late = os.path.exists("limit") and time.monotonic() - began > 4
+                    if late: note("late " + i)
                     note("end " + i)
-                    send({"id": rid, "op": "event", "test": i, "outcome": "fail" if i[0] == "r" else "pass", "seconds": 15})
+                    send({"id": rid, "op": "event", "test": i, "outcome": "fail" if i[0] == "r" or late else "pass", "seconds": 15})
                 send({"id": rid, "op": "done", "exitCode": 0})
             elif op == "bye":
                 break
@@ -303,6 +308,29 @@ public sealed class RoomRunTests
         Assert.Equal(6, TestRun.TestsRun(TestReport.Junit, ground.Caller));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_time_out_in_a_pause_is_no_failure_and_what_had_not_reported_runs_again(bool parallel)
+    {
+        using var ground = Ground(parallel, tier: "  flake-retries 0\n");
+        ground.Write("limit", "");
+        using var run = PausedRun.Start(ground, "--slots", "2");
+        await Until(run.Ended, () => Log(ground, "begin").Contains("w0") && (!parallel || Log(ground, "begin").Contains("w1")));
+
+        await run.PauseAsync(TimeSpan.FromSeconds(8));
+        await Until(run.Ended, () => Log(ground, "late").Length == (parallel ? 2 : 1));
+        File.Delete(Path.Combine(ground.Repo, "hold"));
+        var output = await run.Ended;
+
+        Assert.True(output.Exit == 0, output.ToString());
+        Assert.Empty(output.Events);
+        Assert.Contains("the run was paused", output.Stderr);
+        Assert.DoesNotContain("VOID", output.Stderr);
+        Assert.Equal(parallel ? ["w0", "w1"] : ["w0"], Log(ground, "begin").GroupBy(i => i).Where(g => g.Count() == 2).Select(g => g.Key).Order(StringComparer.Ordinal));
+        Assert.Equal(6, TestRun.TestsRun(TestReport.Junit, ground.Caller));
+    }
+
     // Every process with the word in its command line, the shell that starts the sleeps among them.
     internal static int[] Living(string word) => [.. Testwalk.Runs.ProcFs.Pids().Where(pid =>
     {
@@ -393,7 +421,7 @@ public sealed class RoomModelsTests
 {
     // Notes that a command began and ended. The one the file `hold` names waits while the file is there, with a child in a session of
     // its own, and with a directory that must not be there when it begins. The one the file `fail` names fails. With a file `wipe`
-    // each removes its temporary directory.
+    // each removes its temporary directory. With a file `limit` the one that waits gives up after 4 s of the clock's time, and fails.
     private const string Kw = """
         #!/bin/sh
         cmd=$3 model=$5
@@ -406,12 +434,16 @@ public sealed class RoomModelsTests
           setsid sleep NAP &
           child=$!
           echo "held $cmd $model" >> log
-          while [ -e hold ]; do sleep 0.05; done
+          began=$(date +%s)
+          while [ -e hold ]; do
+            sleep 0.05
+            if [ -e limit ] && [ $(($(date +%s) - began)) -gt 4 ]; then echo "late $cmd $model" >> log; late=1; break; fi
+          done
           kill $child
         fi
         [ -e wipe ] || rmdir "$TMPDIR/mine"
         echo "end $cmd $model" >> log
-        [ "$(cat fail 2>/dev/null)" != "$cmd $model" ]
+        [ -z "$late" ] && [ "$(cat fail 2>/dev/null)" != "$cmd $model" ]
         """;
 
     private static RunnerGround Ground(string nap, string hold, string second = "conform", int slots = 2)
@@ -477,6 +509,26 @@ public sealed class RoomModelsTests
         Assert.Equal(5, TestRun.TestsRun(TestReport.Junit, ground.Caller));
         var summary = JsonDocument.Parse(File.ReadAllText(Path.Combine(ground.Caller, TestRun.SummaryFile))).RootElement;
         Assert.InRange(summary.GetProperty("tiers")[0].GetProperty("wallSeconds").GetDouble(), 0.05, clock.Elapsed.TotalSeconds - 2.5);
+    }
+
+    [Fact]
+    public async Task A_time_out_in_a_pause_is_no_failure_and_only_the_command_that_ran_runs_again()
+    {
+        using var ground = Ground(Nap(), "conform a.kw");
+        ground.Write("limit", "");
+        using var run = PausedRun.Start(ground);
+        await RoomRunTests.Until(run.Ended, () => RoomRunTests.Log(ground, "held").Length == 1 && RoomRunTests.Log(ground, "end").Length == 4);
+
+        await run.PauseAsync(TimeSpan.FromSeconds(8));
+        await RoomRunTests.Until(run.Ended, () => RoomRunTests.Log(ground, "late").Length == 1);
+        File.Delete(Path.Combine(ground.Repo, "hold"));
+        var output = await run.Ended;
+
+        Assert.True(output.Exit == 0, output.ToString());
+        Assert.Empty(output.Events);
+        Assert.Contains("the run was paused", output.Stderr);
+        Assert.Equal(["conform a.kw"], Twice(ground));
+        Assert.Equal(5, TestRun.TestsRun(TestReport.Junit, ground.Caller));
     }
 
     [Fact]
@@ -599,5 +651,62 @@ public sealed class RoomModelsTests
         Assert.True(output.Exit == 1, output.ToString());
         Assert.Single(output.Events, e => e.GetProperty("test").GetString() == "kw check a.kw");
         Assert.Equal(["conform a.kw", "conform b.kw"], Twice(ground));
+    }
+}
+
+/// <summary>
+/// testwalk as a process of its own on a <see cref="RunnerGround"/>, which can be paused as a scheduler pauses a run: it and all it
+/// started get no time, and the clock goes on.
+/// </summary>
+internal sealed class PausedRun : IDisposable
+{
+    private const int Stop = 19, Continue = 18;
+
+    private readonly System.Diagnostics.Process _process;
+
+    private PausedRun(System.Diagnostics.Process process)
+    {
+        _process = process;
+        Ended = EndedAsync();
+    }
+
+    public Task<RunnerOutput> Ended { get; }
+
+    public static PausedRun Start(RunnerGround ground, params string[] args)
+    {
+        var start = new System.Diagnostics.ProcessStartInfo("dotnet") { WorkingDirectory = ground.Repo, RedirectStandardOutput = true, RedirectStandardError = true };
+        start.ArgumentList.Add(WorktrackProcess.Stem + ".dll");
+        foreach (var arg in args) start.ArgumentList.Add(arg);
+        // Its own ground, not the run or the scheduler this suite may be running under.
+        foreach (var name in start.Environment.Keys.Where(k => k.StartsWith("TESTWALK_", StringComparison.Ordinal) || k.StartsWith("TMAN_", StringComparison.Ordinal)).ToArray())
+            start.Environment.Remove(name);
+        start.Environment["HOME"] = ground.Home;
+        start.Environment["TESTWALK_TMAN"] = "off";
+        start.Environment[TestRun.ReportsVariable] = ground.Caller;
+        return new PausedRun(System.Diagnostics.Process.Start(start)!);
+    }
+
+    public async Task PauseAsync(TimeSpan time)
+    {
+        ProcFs.Signal(_process.Id, Stop);
+        var started = ProcFs.Descendants(_process.Id, bornSince: _process.Id);
+        foreach (var child in started) ProcFs.Signal(child.Pid, Stop);
+        await Task.Delay(time);
+        foreach (var child in started) ProcFs.Signal(child.Pid, Continue);
+        ProcFs.Signal(_process.Id, Continue);
+    }
+
+    private async Task<RunnerOutput> EndedAsync()
+    {
+        var stdout = _process.StandardOutput.ReadToEndAsync();
+        var stderr = _process.StandardError.ReadToEndAsync();
+        await _process.WaitForExitAsync();
+        return new RunnerOutput(_process.ExitCode, await stdout, await stderr);
+    }
+
+    public void Dispose()
+    {
+        if (!_process.HasExited) _process.Kill(entireProcessTree: true);
+        _process.Dispose();
     }
 }
