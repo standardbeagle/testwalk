@@ -100,20 +100,7 @@ public sealed class DotnetDriverTests
     public async Task A_vstest_failure_keeps_its_expected_and_actual_lines()
     {
         using var sample = new SampleGround("dotnet");
-        Directory.CreateDirectory(Path.Combine(sample.Repo, "Old.Tests"));
-        sample.Write("global.json", "{}");
-        sample.Write("Old.Tests/Old.Tests.csproj", """
-            <Project Sdk="Microsoft.NET.Sdk">
-              <PropertyGroup>
-                <TargetFramework>net10.0</TargetFramework>
-              </PropertyGroup>
-              <ItemGroup>
-                <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
-                <PackageReference Include="xunit" Version="2.9.3" />
-                <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
-              </ItemGroup>
-            </Project>
-            """);
+        WriteVstestProject(sample);
         sample.Write("Old.Tests/TextTests.cs", """
             namespace Old.Tests;
 
@@ -143,6 +130,60 @@ public sealed class DotnetDriverTests
         Assert.Contains("Stack Trace:", output);
         Assert.DoesNotContain("Total tests", output);
         Assert.DoesNotContain("captured text", output);
+    }
+
+    // Such a theory is listed by its method's name and printed case by case, with its arguments.
+    [Theory]
+    [InlineData("Sample.Tests")]
+    [InlineData("Old.Tests")]
+    public async Task A_theory_whose_cases_are_known_only_when_it_runs_is_one_test(string project)
+    {
+        using var sample = new SampleGround("dotnet");
+        if (project == "Old.Tests") WriteVstestProject(sample);
+        sample.Write($"{project}/RecordTests.cs", """
+            namespace Records;
+
+            public record Row(string Text, int Number);
+
+            public class RecordTests
+            {
+                public static Xunit.TheoryData<Row> Rows => new() { new Row("a [b] (c)", 1), new Row("two\nlines", 2), new Row("last", 3) };
+
+                [Xunit.Theory]
+                [Xunit.MemberData(nameof(Rows), DisableDiscoveryEnumeration = true)]
+                public void Holds(Row row) => Xunit.Assert.True(row.Number > 0);
+
+                [Xunit.Theory]
+                [Xunit.MemberData(nameof(Rows), DisableDiscoveryEnumeration = true)]
+                public void Breaks_once(Row row) => Xunit.Assert.True(row.Number != 2, "the second row broke");
+            }
+            """);
+        sample.Write("testwalk.kdl", $"tier \"unit\" {{\n  driver \"dotnet\" \"{project}\"\n  flake-retries 0\n}}\n");
+
+        var run = await sample.RunAsync([]);
+
+        Assert.True(run.Exit == 1, run.ToString());
+        var failure = Assert.Single(run.Of("fail"));
+        Assert.Equal("Records.RecordTests.Breaks_once", failure.GetProperty("test").GetString());
+        Assert.Contains("the second row broke", failure.GetProperty("output").GetString());
+    }
+
+    private static void WriteVstestProject(SampleGround sample)
+    {
+        Directory.CreateDirectory(Path.Combine(sample.Repo, "Old.Tests"));
+        sample.Write("global.json", "{}");
+        sample.Write("Old.Tests/Old.Tests.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <TargetFramework>net10.0</TargetFramework>
+              </PropertyGroup>
+              <ItemGroup>
+                <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+                <PackageReference Include="xunit" Version="2.9.3" />
+                <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
+              </ItemGroup>
+            </Project>
+            """);
     }
 
     [Fact]
