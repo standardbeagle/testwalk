@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.7.0 (2026-12-29)
 
 - **testwalk runs on macOS, and on Windows without WSL.** Tiers, drivers and models run there, and a killed run leaves no process
   behind. `postgres` and `keycloak` services still need Linux; the limits are in
