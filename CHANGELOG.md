@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.7.0 (2026-12-29)
 
 - **One node runs a model through every level of the application.** `statewalk "run" "models/order.kdl" "--binders" "models/binders.kdl"`, without `"--binder"`,
   runs the classes, the API and the UI as the model names them. Each scenario is a test with its level in its name, and the result says at which level the product
