@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Testwalk.Reports;
 
 namespace Testwalk.Drivers.Builtin;
 
@@ -14,7 +15,9 @@ namespace Testwalk.Drivers.Builtin;
 /// <c>compile_commands.json</c> gives its source (or a <c>.cpp</c> whose header it includes). Arguments: the test
 /// binaries, relative to the repository; <c>--compile-commands &lt;file&gt;</c> names the database (default:
 /// <c>build/compile_commands.json</c> when it exists). A test id is <c>Suite.Test</c>, or
-/// <c>&lt;binary&gt;:Suite.Test</c> when two binaries hold the same name.
+/// <c>&lt;binary&gt;:Suite.Test</c> when two binaries hold the same name. In a binary built with ThreadSanitizer a race fails the
+/// test whose body its stacks name, which GoogleTest itself calls passed; a race of no test is a failed result of its own
+/// (<see cref="RaceReports"/>).
 /// </summary>
 public sealed partial class GtestDriver : IBuiltinDriver
 {
@@ -79,6 +82,7 @@ public sealed partial class GtestDriver : IBuiltinDriver
         {
             var byName = chunk.ToDictionary(id => _tests[id].Name, id => id, StringComparer.Ordinal);
             var reported = new HashSet<string>();
+            var failed = new HashSet<string>(StringComparer.Ordinal);
             var current = new StringBuilder();
             var filter = string.Join(':', byName.Keys);
             var result = await ToolProcess.RunAsync([Executable(binary), $"--gtest_filter={filter}", "--gtest_color=no"], _root, async line =>
@@ -99,12 +103,16 @@ public sealed partial class GtestDriver : IBuiltinDriver
                 reported.Add(name);
                 var outcome = m.Groups["word"].Value switch { "OK" => DriverOutcome.Pass, "SKIPPED" => DriverOutcome.Skip, _ => DriverOutcome.Fail };
                 var text = current.ToString();
+                if (outcome == DriverOutcome.Fail) failed.Add(id);
                 await emit(new DriverEvent(id, outcome, double.Parse(m.Groups["ms"].Value, CultureInfo.InvariantCulture) / 1000,
                     outcome == DriverOutcome.Fail ? FailureMessage(text) : null, outcome == DriverOutcome.Fail ? text : null,
                     [binary, $"--gtest_filter={name}"]));
             }, ct);
             worst = Math.Max(worst, result.ExitCode);
-            foreach (var (name, id) in byName.Where(n => !reported.Contains(n.Key)))
+            // The reports are on stderr, which has no order with the results on stdout: the stacks alone say whose each is.
+            await RaceEvents.TellAsync(RaceReports.Read(result.Printed), r => TestOf(r, byName), failed, binary,
+                id => [binary, $"--gtest_filter={(id is null ? filter : _tests[id].Name)}"], emit);
+            foreach (var (name, id) in byName.Where(n => !reported.Contains(n.Key) && !failed.Contains(n.Value)))
                 await emit(new DriverEvent(id, DriverOutcome.Fail, null,
                     $"{binary} exited {result.ExitCode} before it reported {name}", ToolProcess.Tail(result.Printed), [binary, $"--gtest_filter={name}"]));
         }
@@ -131,6 +139,28 @@ public sealed partial class GtestDriver : IBuiltinDriver
         }
         return Task.FromResult(related.ToImmutableArray());
     }
+
+    /// <summary>
+    /// The one test asked for whose body <paramref name="race"/>'s stacks name: <c>TEST(Suite, Name)</c> is the class
+    /// <c>Suite_Name_Test</c>. The cases of a parameterised test share one class, so of several nobody can say whose it is.
+    /// </summary>
+    private static string? TestOf(RaceReport race, Dictionary<string, string> byName)
+    {
+        var bodies = race.Functions.SelectMany(f => TestBody().Matches(f)).Select(m => m.Groups["test"].Value).ToHashSet(StringComparer.Ordinal);
+        if (bodies.Count == 0) return null;
+        var tests = byName.Where(n => bodies.Contains(BodyOf(n.Key))).Select(n => n.Value).Take(2).ToArray();
+        return tests.Length == 1 ? tests[0] : null;
+    }
+
+    // "Prefix/Suite.Name/0" -> "Suite_Name".
+    private static string BodyOf(string name)
+    {
+        var dot = name.LastIndexOf('.');
+        return dot < 0 ? name : $"{name[..dot].Split('/')[^1]}_{name[(dot + 1)..].Split('/')[0]}";
+    }
+
+    [GeneratedRegex(@"(?<test>\w+)_Test::TestBody\(")]
+    private static partial Regex TestBody();
 
     // The include directories compile_commands gives each source, relative to the root; "" holds the union.
     private Dictionary<string, List<string>> IncludeDirectories()

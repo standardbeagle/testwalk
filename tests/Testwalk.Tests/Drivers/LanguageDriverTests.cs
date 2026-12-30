@@ -145,6 +145,123 @@ public sealed class LanguageDriverTests
         Assert.Contains(run.Lines, l => l.Contains("driver ctest") && l.Contains("6 tests listed"));
     }
 
+    private static string Failed(SampleRun run, string test)
+    {
+        var told = run.Of("fail").Where(e => e.GetProperty("test").GetString() == test).ToArray();
+        Assert.True(told.Length > 0, run.ToString());
+        return told[^1].GetProperty("message").GetString()!;
+    }
+
+    [Fact]
+    public async Task Go_tells_a_race_as_the_failure_of_its_test_and_one_of_no_test_by_itself()
+    {
+        using var sample = new SampleGround("go");
+        sample.Write("testwalk.kdl", "tier \"unit\" {\n  driver \"go\" \"./...\" \"--\" \"-race\"\n}\n");
+        sample.Write("calc/race_test.go", """
+            package calc
+
+            import "testing"
+
+            func bump(n *int) {
+            	done := make(chan bool)
+            	go func() { *n++; done <- true }()
+            	*n++
+            	<-done
+            }
+
+            func TestRaces(t *testing.T) { t.Parallel(); n := 0; bump(&n) }
+
+            func TestBeside(t *testing.T) { t.Parallel() }
+
+            func TestNested(t *testing.T) {
+            	t.Run("inner", func(t *testing.T) {
+            		n, done := 0, make(chan bool)
+            		go func() { n++; done <- true }()
+            		n++
+            		<-done
+            	})
+            }
+            """);
+        sample.Write("report/race_test.go", """
+            package report
+
+            import (
+            	"os"
+            	"testing"
+            )
+
+            func TestMain(m *testing.M) {
+            	code := m.Run()
+            	n, done := 0, make(chan bool)
+            	go func() { n++; done <- true }()
+            	n++
+            	<-done
+            	os.Exit(code)
+            }
+            """);
+
+        var run = await sample.RunAsync([]);
+
+        Assert.True(run.Exit == 1, run.ToString());
+        Assert.Contains("race_test.go:7 in example.com/sample/calc.bump.func1", Failed(run, "example.com/sample/calc.TestRaces"));
+        Assert.Contains("data race: ", Failed(run, "example.com/sample/calc.TestNested"));
+        Assert.Contains("race_test.go:11 in example.com/sample/report.TestMain", Failed(run, "example.com/sample/report: data race at race_test.go:11 and race_test.go:12"));
+        Assert.Equal(3, run.Of("fail").Select(e => e.GetProperty("test").GetString()).Distinct().Count());
+    }
+
+    // GoogleTest calls a test with a race passed; ThreadSanitizer says otherwise on stderr and in the exit.
+    [Fact]
+    public async Task Gtest_and_Ctest_tell_a_ThreadSanitizer_race_as_the_failure_of_its_test()
+    {
+        using var sample = new SampleGround("gtest");
+        File.AppendAllText(Path.Combine(sample.Repo, "tests", "calc_test.cpp"), """
+
+            #include <thread>
+
+            static int shared = 0;
+            static void bump() { ++shared; }
+
+            TEST(CalcTest, Races) {
+              std::thread other(bump);
+              bump();
+              other.join();
+            }
+
+            // Before any test: nobody's.
+            static int early = 0;
+            struct Early : ::testing::Environment {
+              void SetUp() override {
+                std::thread other([] { ++early; });
+                ++early;
+                other.join();
+              }
+            };
+            static auto* const registered = ::testing::AddGlobalTestEnvironment(new Early);
+            """);
+        sample.Write("testwalk.kdl", """
+            build "cmake" "-S" "." "-B" "build" "-DCMAKE_BUILD_TYPE=Debug" "-DCMAKE_CXX_FLAGS=-fsanitize=thread"
+            build "cmake" "--build" "build" "--parallel"
+            tier "unit" {
+              driver "gtest" "build/calc_test"
+            }
+            tier "ctest" {
+              driver "ctest" "build"
+            }
+            """);
+
+        var run = await sample.RunAsync(["--tier", "unit"], minutes: 15);
+
+        Assert.True(run.Exit == 1, run.ToString());
+        Assert.Contains("in bump", Failed(run, "CalcTest.Races"));
+        var alone = Assert.Single(run.Of("fail").Select(e => e.GetProperty("test").GetString()!).Distinct(), t => t != "CalcTest.Races");
+        Assert.StartsWith("build/calc_test: data race at calc_test.cpp:", alone);
+
+        var ctest = await sample.RunAsync(["--tier", "ctest"], minutes: 15);
+
+        Assert.True(ctest.Exit == 1, ctest.ToString());
+        Assert.Contains("data race: ", Failed(ctest, "CalcTest.Races"));
+    }
+
     [Fact]
     public async Task Vitest()
     {

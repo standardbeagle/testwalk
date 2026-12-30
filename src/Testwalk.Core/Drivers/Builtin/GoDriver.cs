@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Testwalk.Reports;
 
 namespace Testwalk.Drivers.Builtin;
 
@@ -10,7 +11,8 @@ namespace Testwalk.Drivers.Builtin;
 /// files), <c>go test -json -run '^(A|B)$'</c> per package to run, each test's result streamed as go reports it,
 /// and <c>go list -deps</c> for the graph: a changed file reaches every test package that is its package or
 /// depends on it. Arguments: the package patterns (default <c>./...</c>), then, after <c>--</c>, flags for
-/// <c>go test</c>. A test id is <c>&lt;import path&gt;.&lt;TestName&gt;</c>.
+/// <c>go test</c>. A test id is <c>&lt;import path&gt;.&lt;TestName&gt;</c>. With <c>-race</c> among the flags, a race fails the
+/// test its stacks name, and one of no test is a failed result of its own (<see cref="RaceReports"/>).
 /// </summary>
 public sealed partial class GoDriver : IBuiltinDriver
 {
@@ -59,14 +61,24 @@ public sealed partial class GoDriver : IBuiltinDriver
             var names = group.Select(p => p.Name).ToArray();
             var output = new Dictionary<string, StringBuilder>();
             var reported = new HashSet<string>();
+            var failed = new HashSet<string>(StringComparer.Ordinal);
+            // go gives a race's report to whichever test prints at that moment, so races are read from all the package printed.
+            var printed = new StringBuilder();
+            var told = new HashSet<string>(StringComparer.Ordinal);
+            var raced = false;
             var pattern = $"^({string.Join('|', names.Select(Regex.Escape))})$";
             var result = await ToolProcess.RunAsync(["go", "test", "-json", "-count=1", "-run", pattern, .. _flags, group.Key], _root, async line =>
             {
                 if (!line.StartsWith('{')) return;
                 using var doc = JsonDocument.Parse(line);
                 var e = doc.RootElement;
-                if (Str(e, "Test") is not { } test || test.Contains('/')) return;
                 var action = Str(e, "Action");
+                if (action == "output" && Str(e, "Output") is { } said)
+                {
+                    printed.Append(said);
+                    raced |= RaceReports.Starts(said);
+                }
+                if (Str(e, "Test") is not { } test || test.Contains('/')) return;
                 if (action == "output")
                 {
                     (output.TryGetValue(test, out var b) ? b : output[test] = new StringBuilder()).Append(Str(e, "Output"));
@@ -76,16 +88,26 @@ public sealed partial class GoDriver : IBuiltinDriver
                 if (outcome is not { } o) return;
                 reported.Add(test);
                 var text = output.TryGetValue(test, out var kept) ? kept.ToString() : null;
-                await emit(new DriverEvent($"{group.Key}.{test}", o, e.TryGetProperty("Elapsed", out var el) ? el.GetDouble() : null,
-                    o == DriverOutcome.Fail ? FirstFailureLine(text) : null, o == DriverOutcome.Fail ? text : null,
-                    ["go", "test", "-count=1", "-run", $"^{test}$", .. _flags, group.Key]));
+                string? message = null;
+                if (o != DriverOutcome.Fail) text = null;
+                else
+                {
+                    failed.Add($"{group.Key}.{test}");
+                    RaceReport[] races = raced ? RaceReports.Read(printed.ToString()).Where(r => r.Functions.Select(TestIn).Contains(test) && told.Add(r.Name)).ToArray() : [];
+                    message = races.Length > 0 ? RaceEvents.Message(races) : FirstFailureLine(text);
+                    foreach (var race in races.Where(r => text?.Contains(r.Report, StringComparison.Ordinal) != true)) text += race.Report + "\n";
+                }
+                await emit(new DriverEvent($"{group.Key}.{test}", o, e.TryGetProperty("Elapsed", out var el) ? el.GetDouble() : null, message, text, Again(test)));
             }, ct);
             worst = Math.Max(worst, result.ExitCode);
+            ImmutableArray<string> Again(string? test) => ["go", "test", "-count=1", "-run", test is null ? pattern : $"^{test}$", .. _flags, group.Key];
+            await RaceEvents.TellAsync(RaceReports.Read(printed.ToString()).Where(r => !told.Contains(r.Name)),
+                r => r.Functions.Select(TestIn).Where(names.Contains).Select(t => $"{group.Key}.{t}").FirstOrDefault(t => !failed.Contains(t)),
+                failed, group.Key, id => Again(id?[(group.Key.Length + 1)..]), emit);
             // A package that did not build reports no test: each asked of it failed, with the build's words.
-            foreach (var name in names.Where(n => !reported.Contains(n)))
+            foreach (var name in names.Where(n => !reported.Contains(n) && !failed.Contains($"{group.Key}.{n}")))
                 await emit(new DriverEvent($"{group.Key}.{name}", DriverOutcome.Fail, null,
-                    $"go test reported no result for {name} (exit {result.ExitCode}); the package may not build", ToolProcess.Tail(result.Printed),
-                    ["go", "test", "-count=1", "-run", $"^{name}$", .. _flags, group.Key]));
+                    $"go test reported no result for {name} (exit {result.ExitCode}); the package may not build", ToolProcess.Tail(result.Printed), Again(name)));
         }
         return (worst, null);
     }
@@ -134,8 +156,14 @@ public sealed partial class GoDriver : IBuiltinDriver
         return dot < 0 ? (".", id) : (id[..dot], id[(dot + 1)..]);
     }
 
+    /// <summary>The first name after the package in a function's (<c>example.com/shop/pay.TestPays.func1</c>): the test, when it is one's.</summary>
+    private static string? TestIn(string function) => function[(function.LastIndexOf('/') + 1)..].Split('.').ElementAtOrDefault(1);
+
+    // Another test's race can stand in this one's output: it is no reason for this failure.
     private static string? FirstFailureLine(string? output) =>
-        output?.Split('\n').Select(l => l.Trim()).FirstOrDefault(l => l.Length > 0 && !l.StartsWith("=== ", StringComparison.Ordinal) && !l.StartsWith("--- ", StringComparison.Ordinal));
+        output is null ? null : RaceReports.Read(output).Aggregate(output, (text, race) => text.Replace(race.Report, "", StringComparison.Ordinal))
+            .Split('\n').Select(l => l.Trim()).FirstOrDefault(l => l.Length > 0 && !l.StartsWith("=====", StringComparison.Ordinal)
+                && !l.StartsWith("=== ", StringComparison.Ordinal) && !l.StartsWith("--- ", StringComparison.Ordinal));
 
     private static string? Str(JsonElement e, string name) => e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
 

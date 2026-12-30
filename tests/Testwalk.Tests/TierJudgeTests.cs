@@ -74,6 +74,39 @@ public sealed class TierJudgeTests
         Assert.Contains("exit 2: could not load the assembly", finding.Message);
     }
 
+    // The program under test can be the one with the detector, and its exit nobody's: the race is no pass.
+    [Theory]
+    [InlineData("none", 0)]
+    [InlineData("junit", 0)]
+    [InlineData("none", 66)]
+    public void A_race_no_test_tells_is_a_failed_result_with_its_report(string reports, int exit)
+    {
+        var tests = reports == "none" ? 0 : 2;
+
+        var verdict = Judged(Tier(reports == "none" ? "" : "  floor 1000\n", reports), Cases(tests, 0.0001), new ProcessOutput(exit, "", RaceReportsTests.Tsan));
+
+        var findings = Assert.IsType<CheckResult.Fail>(verdict.Result).Findings;
+        Assert.StartsWith("data race at bump.cpp:9 and t.cpp:4 failed: data race: write at t.cpp:4", findings[0].Message);
+        Assert.Contains("WARNING: ThreadSanitizer: data race (pid=3472878)", findings[0].Message);
+        Assert.Equal(exit == 0 ? 1 : 2, findings.Length);
+        var failure = Assert.Single(verdict.Failures);
+        Assert.Equal("data race at bump.cpp:9 and t.cpp:4", failure.Name);
+        Assert.Contains("Location is global 'n'", failure.Trace);
+        Assert.Equal((tests + 1, 1), (verdict.Measure.Ran, verdict.Measure.Failed));
+        Assert.False(verdict.FailsOnTimeAlone);
+    }
+
+    [Fact]
+    public void A_race_that_a_failed_test_tells_is_told_once()
+    {
+        var test = new TestCaseResult("a.TestPar1", "TestPar1", TestOutcome.Failed, null, "r.xml") { Message = "Failed", Trace = RaceReportsTests.GoInATest };
+
+        var verdict = Judged(Tier(), [test], new ProcessOutput(1, RaceReportsTests.GoInATest + "\n" + RaceReportsTests.GoOutside, ""));
+
+        Assert.Equal(["a.TestPar1", "data race at c.go:6 and c.go:7"], verdict.Failures.Select(f => f.Name));
+        Assert.Equal(2, Assert.IsType<CheckResult.Fail>(verdict.Result).Findings.Length);
+    }
+
     [Fact]
     public void Reports_declared_and_no_test_ran_is_vacuous()
     {
