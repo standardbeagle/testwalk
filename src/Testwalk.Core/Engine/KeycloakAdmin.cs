@@ -1,7 +1,7 @@
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Headers;
-using System.Net.Http.Json;
+using System.Text;
 using System.Text.Json.Nodes;
 
 namespace Testwalk.Engine;
@@ -44,7 +44,7 @@ public sealed class KeycloakAdmin(HostService service, TimeSpan? within = null)
     /// <summary>Imports <paramref name="realm"/> (a realm representation) as a new realm.</summary>
     public async Task CreateRealmAsync(JsonObject realm, CancellationToken ct)
     {
-        using var response = await SendAsync(HttpMethod.Post, "admin/realms", () => JsonContent.Create(realm), ct);
+        using var response = await SendAsync(HttpMethod.Post, "admin/realms", () => new StringContent(realm.ToJsonString(), Encoding.UTF8, "application/json"), ct);
         if (response.StatusCode != HttpStatusCode.Created)
             throw new KeycloakException($"importing realm {realm["realm"]} answered {(int)response.StatusCode} {response.ReasonPhrase}: {await ErrorOf(response, ct)}");
     }
@@ -75,7 +75,7 @@ public sealed class KeycloakAdmin(HostService service, TimeSpan? within = null)
         using var response = await SendAsync(HttpMethod.Get, "admin/realms?briefRepresentation=true", null, ct);
         if (response.StatusCode != HttpStatusCode.OK)
             throw new KeycloakException($"listing the realms answered {(int)response.StatusCode} {response.ReasonPhrase}");
-        var realms = await response.Content.ReadFromJsonAsync<JsonArray>(ct) ?? throw new KeycloakException("listing the realms answered null");
+        var realms = await AnswerOf(response, ct) as JsonArray ?? throw new KeycloakException("listing the realms answered no list");
         return [.. realms.Select(r => (string)r!["realm"]!)];
     }
 
@@ -90,13 +90,16 @@ public sealed class KeycloakAdmin(HostService service, TimeSpan? within = null)
                 $"admin/realms/{Uri.EscapeDataString(name)}/users?briefRepresentation=true&first={first}&max={Page}", null, ct);
             if (response.StatusCode != HttpStatusCode.OK)
                 throw new KeycloakException($"listing the users of realm {name} answered {(int)response.StatusCode} {response.ReasonPhrase}");
-            var users = await response.Content.ReadFromJsonAsync<JsonArray>(ct)
-                ?? throw new KeycloakException($"listing the users of realm {name} answered null");
+            var users = await AnswerOf(response, ct) as JsonArray
+                ?? throw new KeycloakException($"listing the users of realm {name} answered no list");
             foreach (var user in users)
                 subjects[(string)user!["username"]!] = (string)user["id"]!;
             if (users.Count < Page) return subjects;
         }
     }
+
+    private static async Task<JsonNode?> AnswerOf(HttpResponseMessage response, CancellationToken ct) =>
+        JsonNode.Parse(await response.Content.ReadAsStringAsync(ct));
 
     /// <summary>
     /// Sends one admin call with the held token, or a new one when none is held; a 401 on a held
@@ -126,7 +129,7 @@ public sealed class KeycloakAdmin(HostService service, TimeSpan? within = null)
         if (response.StatusCode != HttpStatusCode.OK)
             throw new KeycloakException($"the admin token request to {Url} answered {(int)response.StatusCode} {response.ReasonPhrase}; " +
                 "the services file's admin password is not this Keycloak's");
-        var token = (string)(await response.Content.ReadFromJsonAsync<JsonObject>(ct))!["access_token"]!;
+        var token = (string)(await AnswerOf(response, ct))!["access_token"]!;
         Tokens[TokenKey] = token;
         return token;
     }

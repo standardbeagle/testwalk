@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Testwalk.Reports;
 
 namespace Testwalk.Scheduling;
@@ -34,17 +35,17 @@ public static class HistoryCommand
             .ToArray();
         if (json)
         {
-            await stdout.WriteLineAsync(JsonSerializer.Serialize(new
+            await stdout.WriteLineAsync(new JsonObject
             {
-                schema = "testwalk.history/1",
-                file = path,
-                tests = records.Select(r => new
+                ["schema"] = "testwalk.history/1",
+                ["file"] = path,
+                ["tests"] = new JsonArray([.. records.Select(r => new JsonObject
                 {
-                    tier = r.Record.Tier, id = r.Record.Id, file = r.Record.File, failChance = Math.Round(r.Chance, 3),
-                    meanSeconds = Math.Round(r.Record.MeanSeconds, 3), recent = r.Record.Recent, flaky = r.Record.IsFlake,
-                    lastSeen = r.Record.LastSeen, lastFail = r.Record.LastFail,
-                }),
-            }, new JsonSerializerOptions { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));
+                    ["tier"] = r.Record.Tier, ["id"] = r.Record.Id, ["file"] = r.Record.File, ["failChance"] = Math.Round(r.Chance, 3),
+                    ["meanSeconds"] = Math.Round(r.Record.MeanSeconds, 3), ["recent"] = r.Record.Recent, ["flaky"] = r.Record.IsFlake,
+                    ["lastSeen"] = r.Record.LastSeen, ["lastFail"] = r.Record.LastFail,
+                })]),
+            }.ToJsonString(new JsonSerializerOptions { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));
             return CheckExitCodes.Pass;
         }
         await stdout.WriteLineAsync($"{records.Length} tests remembered ({path})");
