@@ -963,6 +963,8 @@ through the map; the driver's own `graph` still does.
 
 #### testwalk --reached: only what a change reaches
 
+It comes with the version after 0.7.0; the 0.7.0 package does not have it.
+
 `testwalk --reached [--base <ref>] [--tier <name>,...]` runs what a change reaches and leaves the rest out, with the
 run's builds and services as always. It is for the check while you work. It does not replace the full run before a merge.
 
