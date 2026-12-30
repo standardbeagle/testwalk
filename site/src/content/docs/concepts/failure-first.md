@@ -7,7 +7,7 @@ A driver tier runs the tests most likely to fail first. When your change breaks 
 failing or reached by the changed files, that failure is reported before the long tail of other tests. The whole
 run takes as long as before: every test still runs, and only the order changes. To leave the others out while you
 work, use [`testwalk --reached`](/testwalk/reference/cli/#testwalk---reached), which
-comes with the version after 0.7.0.
+needs testwalk 0.8.0.
 
 testwalk sorts every test into the first bucket that matches:
 
@@ -47,7 +47,7 @@ testwalk history              # likeliest to fail first
 testwalk --no-history         # ignore it for this run
 testwalk --no-schedule        # run in the driver's own order
 testwalk --fail-fast          # stop a driver tier after the first batch with a real failure
-testwalk --reached            # after 0.7.0: run only what the change reaches
+testwalk --reached            # since 0.8.0: run only what the change reaches
 ```
 
 The full rules are in the [scheduling reference](/testwalk/reference/scheduling/).
