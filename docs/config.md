@@ -407,6 +407,16 @@ of the run's can outlive the teardown only in a surviving process, which is the 
 a listener held by no process of the run, such as a port docker publishes for a container a test
 started through docker's daemon.
 
+That is Linux. The other systems differ in this:
+
+- **macOS** has no `setsid` command and no subreaper. The system's own `perl` puts each process in a session of its own, in
+  front of the same gate. An orphan goes to launchd, so the run's own teardown reads the whole process list (`sysctl`), as a
+  reap does, and finds the orphan by its group or by `TESTWALK_TEST_RUN`. With System Integrity Protection on, macOS hides
+  the environment of its own programs: such a one that left its session and lost its parent is not found.
+- **Windows** has job objects. The runner is in one that ends everything in it when the runner ends, however it ends, and
+  each process it starts has a job of its own inside that one. So a killed run leaves nothing for a reap but its
+  directories and its ledger.
+
 ### A service that goes away during a run
 
 When a test of a driver tier fails, the run asks the Postgres and the Keycloak the tier needs for a login. If one does not
