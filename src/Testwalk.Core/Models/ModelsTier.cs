@@ -845,9 +845,7 @@ public sealed class ModelsTier(TestTier tier, Notifier notifier, TextWriter line
         foreach (var name in (string[])["shortestPath", "path"])
         {
             if (!f.TryGetProperty(name, out var path) || path.ValueKind != JsonValueKind.Array || path.GetArrayLength() == 0) continue;
-            text.Append(name == "path" || !f.TryGetProperty("shrunk", out var shrunk) || shrunk.ValueKind != JsonValueKind.Object ? "; path: "
-                : shrunk.TryGetProperty("minimal", out var minimal) && minimal.ValueKind == JsonValueKind.True ? "; shortest path: "
-                : "; shortest path found before the search ended: ").AppendJoin(" → ", path.EnumerateArray().Select(step => step.GetString()));
+            text.Append("; path: ").AppendJoin(" → ", path.EnumerateArray().Select(step => step.GetString()));
             break;
         }
         if (Str(f, "at") is { } at) text.Append($" ({at})");

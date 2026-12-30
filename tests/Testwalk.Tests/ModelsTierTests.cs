@@ -329,7 +329,7 @@ public sealed class ModelsTierTests
         Assert.Contains("state-mismatch", failed[0].GetProperty("message").GetString());
         // The failure line says what differed and how to get there, not only where it was noticed.
         Assert.All(failed, e => Assert.Contains("l1 expected Off, observed On", e.GetProperty("message").GetString()));
-        Assert.All(failed, e => Assert.Contains("; shortest path: turn_on on l1 as ann → turn_off on l1 as ann (", e.GetProperty("message").GetString()));
+        Assert.All(failed, e => Assert.Contains("; path: turn_on on l1 as ann → turn_off on l1 as ann (", e.GetProperty("message").GetString()));
         Assert.Contains(run.Lines, l => l.StartsWith("FAIL models ", StringComparison.Ordinal) && l.Contains("l1 expected Off, observed On"));
     }
 
@@ -525,7 +525,7 @@ public sealed class LevelledModelTests
         var fail = run.Of("fail").Single();
         Assert.Equal(Id, fail.GetProperty("test").GetString());
         Assert.Equal($"testwalk --tier models --select '{Id}'", fail.GetProperty("repro").GetString());
-        Assert.Contains("; shortest path: turn_on on l1 as ann → turn_off on l1 as ann (", fail.GetProperty("message").GetString());
+        Assert.Contains("; path: turn_on on l1 as ann → turn_off on l1 as ann (", fail.GetProperty("message").GetString());
         Assert.Contains(run.Lines, l => l.StartsWith("LEVELS models lamp.kdl: ", StringComparison.Ordinal) && l.EndsWith("; the product first differs at ui", StringComparison.Ordinal));
         Assert.Equal("ui", Model(run).GetProperty("firstFailedLevel").GetString());
         var junit = System.Xml.Linq.XDocument.Load(Path.Combine(reports, "models-testwalk-models.xml"));
