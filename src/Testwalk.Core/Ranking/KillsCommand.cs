@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using System.Globalization;
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Testwalk.Reports;
 
 namespace Testwalk.Ranking;
@@ -84,24 +85,26 @@ public static class KillsCommand
         _ => throw new ArgumentOutOfRangeException(nameof(standing), standing, "not a standing"),
     };
 
-    private static string Json(KillRuns runs, KillMatrix matrix, ImmutableArray<RankedTest> ranked, (int Held, ImmutableArray<string> Unsure, ImmutableArray<string> Lost) heldOut) => JsonSerializer.Serialize(new
+    private static string Json(KillRuns runs, KillMatrix matrix, ImmutableArray<RankedTest> ranked, (int Held, ImmutableArray<string> Unsure, ImmutableArray<string> Lost) heldOut) => new JsonObject
     {
-        schema = "testwalk.kills/1",
-        judged = matrix.Judged,
-        faults = runs.With.Select(r => new
+        ["schema"] = "testwalk.kills/1",
+        ["judged"] = matrix.Judged,
+        ["faults"] = new JsonArray([.. runs.With.Select(r => new JsonObject
         {
-            name = r.Fault,
-            notJudged = matrix.WhyNotJudged(r.Fault),
-            tests = matrix.WhyNotJudged(r.Fault) is null ? matrix.KillersOf(r.Fault) : [],
-            notSeen = matrix.WhyNotJudged(r.Fault) is null ? matrix.UnseenWith(r.Fault) : matrix.Judged,
-            traces = runs.Traces.GetValueOrDefault(r.Fault) is { Judged: > 0 } said ? said.By : (ImmutableArray<string>?)null,
-            tracesJudged = runs.Traces.GetValueOrDefault(r.Fault)?.Judged,
-        }),
-        tests = ranked.Select(r => new
+            ["name"] = r.Fault,
+            ["notJudged"] = matrix.WhyNotJudged(r.Fault),
+            ["tests"] = Names(matrix.WhyNotJudged(r.Fault) is null ? matrix.KillersOf(r.Fault) : []),
+            ["notSeen"] = matrix.WhyNotJudged(r.Fault) is null ? matrix.UnseenWith(r.Fault) : matrix.Judged,
+            ["traces"] = runs.Traces.GetValueOrDefault(r.Fault) is { Judged: > 0 } said ? Names(said.By) : null,
+            ["tracesJudged"] = runs.Traces.GetValueOrDefault(r.Fault)?.Judged,
+        })]),
+        ["tests"] = new JsonArray([.. ranked.Select(r => new JsonObject
         {
-            name = r.Name, standing = JsonNamingPolicy.CamelCase.ConvertName(r.Standing.ToString()), seconds = r.Seconds is { } s ? Math.Round(s, 4) : (double?)null,
-            kills = r.Kills, alone = r.Alone, added = r.Added, why = r.Why,
-        }),
-        heldOut = new { held = heldOut.Held, unsure = heldOut.Unsure, lost = heldOut.Lost },
-    }, new JsonSerializerOptions { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
+            ["name"] = r.Name, ["standing"] = JsonNamingPolicy.CamelCase.ConvertName(r.Standing.ToString()), ["seconds"] = r.Seconds is { } s ? Math.Round(s, 4) : null,
+            ["kills"] = Names(r.Kills), ["alone"] = Names(r.Alone), ["added"] = Names(r.Added), ["why"] = r.Why,
+        })]),
+        ["heldOut"] = new JsonObject { ["held"] = heldOut.Held, ["unsure"] = Names(heldOut.Unsure), ["lost"] = Names(heldOut.Lost) },
+    }.ToJsonString(new JsonSerializerOptions { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
+
+    private static JsonArray Names(IEnumerable<string> names) => new([.. names.Select(n => (JsonNode?)n)]);
 }

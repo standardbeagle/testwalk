@@ -31,7 +31,7 @@ public sealed record TestObservation(string Tier, string Id, string? File, char 
 /// never lose each other's results. History is advice for the scheduler: a store that cannot be read is
 /// started afresh, never a reason to fail a run.
 /// </summary>
-public sealed class TestHistory
+public sealed partial class TestHistory
 {
     public const int MaxRecent = 20;
     public const int MaxTests = 50_000;
@@ -39,12 +39,6 @@ public sealed class TestHistory
 
     /// <summary>A flake mark is cleared after this many passes in a row.</summary>
     public const int FlakeClearsAfter = 30;
-
-    private static readonly JsonSerializerOptions Json = new()
-    {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
-    };
 
     private readonly Dictionary<(string Tier, string Id), TestRecord> _records;
 
@@ -70,7 +64,7 @@ public sealed class TestHistory
         if (!System.IO.File.Exists(path)) return Empty;
         try
         {
-            var stored = JsonSerializer.Deserialize<Stored>(System.IO.File.ReadAllText(path), Json);
+            var stored = JsonSerializer.Deserialize(System.IO.File.ReadAllBytes(path), StoredJson.Default.Stored);
             if (stored?.Tests is null) return Empty;
             return new(stored.Tests.ToDictionary(r => (r.Tier, r.Id)));
         }
@@ -93,7 +87,8 @@ public sealed class TestHistory
         foreach (var observation in seen) history.Observe(observation, now);
         history.Prune(now);
         var temp = $"{path}.{Environment.ProcessId}.tmp";
-        await System.IO.File.WriteAllTextAsync(temp, JsonSerializer.Serialize(new Stored(1, [.. history._records.Values]), Json), ct);
+        await using (var file = System.IO.File.Create(temp))
+            await JsonSerializer.SerializeAsync(file, new Stored(1, [.. history._records.Values]), StoredJson.Default.Stored, ct);
         System.IO.File.Move(temp, path, overwrite: true);
         return history;
     }
@@ -156,4 +151,8 @@ public sealed class TestHistory
     }
 
     private sealed record Stored(int Version, ImmutableArray<TestRecord> Tests);
+
+    [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonSerializable(typeof(Stored))]
+    private sealed partial class StoredJson : JsonSerializerContext;
 }

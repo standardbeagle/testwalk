@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Testwalk.Drivers;
 using Testwalk.Drivers.Builtin;
 
@@ -56,6 +57,18 @@ public sealed class DotnetDriverUnitTests
     [InlineData("Total tests: 2", DotnetDriver.DetailLine.End)]
     public void A_vstest_failure_runs_to_its_captured_output_or_the_summary(string line, DotnetDriver.DetailLine read) =>
         Assert.Equal(read, DotnetDriver.VstestDetail(line));
+
+    [Fact]
+    public void A_long_batch_is_filtered_by_its_classes()
+    {
+        ImmutableArray<string> ids = [.. Enumerable.Range(0, 401).Select(i => $"Ns.{(i % 2 == 0 ? "A" : "Outer+B")}.Holds{i}(x: \"a.b\")")];
+
+        Assert.Equal(["--filter", "FullyQualifiedName~Ns.A.|FullyQualifiedName~Ns.Outer+B."], DotnetDriver.BatchFilter(ids, platform: false).ToArray());
+        Assert.Equal(["--filter-class", "Ns.A", "--filter-class", "Ns.Outer+B"], DotnetDriver.BatchFilter(ids, platform: true).ToArray());
+        Assert.Equal(["--filter", "FullyQualifiedName=Ns.A.Holds0"], DotnetDriver.BatchFilter(ids[..1], platform: false).ToArray());
+        // A name of its own says no class, and a filter would leave the test out.
+        Assert.Empty(DotnetDriver.BatchFilter(ids.Add("Adds two numbers. Then three"), platform: false));
+    }
 
     [Fact]
     public void The_testing_platform_is_read_from_the_nearest_global_json()

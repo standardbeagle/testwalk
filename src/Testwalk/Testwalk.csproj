@@ -4,6 +4,14 @@
     <AssemblyName>testwalk</AssemblyName>
     <RootNamespace>Testwalk.Cli</RootNamespace>
     <PackAsTool>true</PackAsTool>
+    <!-- One native package a platform, each packed on its own system (publish.yml), and `any`, which runs on the .NET runtime, for the rest.
+         Windows is among the rest: the SDK gives a native tool no testwalk.exe there, so Git Bash, and a program that starts it, do not find it. -->
+    <ToolPackageRuntimeIdentifiers>linux-x64;linux-arm64;linux-musl-x64;linux-musl-arm64;osx-arm64;any</ToolPackageRuntimeIdentifiers>
+    <PublishAot>true</PublishAot>
+    <CopyOutputSymbolsToPublishDirectory>false</CopyOutputSymbolsToPublishDirectory>
+    <!-- A run is over before a background collection or a second compilation pays off. -->
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+    <TieredPGO>false</TieredPGO>
     <ToolCommandName>testwalk</ToolCommandName>
     <PackageId>Testwalk</PackageId>
     <Description>A test runner for any language that runs the tests likeliest to fail first, reports each failure the moment it happens with the command that reproduces it, and checks your app against a lifecycle model to find state bugs ordinary tests miss. Drivers for .NET, Go, GoogleTest, CTest, Vitest and Playwright.</Description>

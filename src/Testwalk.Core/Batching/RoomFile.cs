@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Testwalk.Runs;
 
 namespace Testwalk.Batching;
@@ -66,7 +67,7 @@ public sealed class RoomFile(string? path, TimeSpan? look = null)
     public Following Follow()
     {
         if (path is null || ProcFs.Stat(Environment.ProcessId) is not { } self) return new Following(null, "", null);
-        var said = JsonSerializer.Serialize(new { pid = self.Pid, startTicks = self.StartTime });
+        var said = new JsonObject { ["pid"] = self.Pid, ["startTicks"] = self.StartTime }.ToJsonString();
         var follows = Path.ChangeExtension(path, "follows");
         var temporary = $"{follows}.{self.Pid}.tmp";
         try

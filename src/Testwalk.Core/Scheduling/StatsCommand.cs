@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using System.Globalization;
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Testwalk.Drivers;
 using Testwalk.Git;
 using Testwalk.Reports;
@@ -41,7 +42,7 @@ public sealed record TierCourse(string Tier, string Host, int Cores, int Runs, i
 /// with a ref that commit's runs against HEAD's. <c>testwalk stats --at &lt;ref&gt;...</c> prints the commands that measure an older
 /// commit in a checkout of its own. Neither starts a run or changes anything.
 /// </summary>
-public static class StatsCommand
+public static partial class StatsCommand
 {
     private const string Takes = "stats takes --json and --since <ref|date>, or --at <ref>...";
 
@@ -49,6 +50,20 @@ public static class StatsCommand
 
     /// <summary>One commit's side of a comparison; <see cref="Dirty"/> of its runs had a changed tree and are not in it.</summary>
     private sealed record Side(string Commit, int Runs, int Dirty, ImmutableArray<TierCourse> Tiers);
+
+    private sealed record Sides(Side Before, Side After);
+
+    private sealed record Answer(string Schema, string File, DateTimeOffset? Since, int Runs, int PartRuns, int UnreadLines,
+        ImmutableArray<TierCourse> Tiers, Sides? Compare);
+
+    private static readonly AnswerJson Written = new(new()
+    {
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+    });
+
+    [JsonSerializable(typeof(Answer))]
+    private sealed partial class AnswerJson : JsonSerializerContext;
 
     public static async Task<int> RunAsync(IReadOnlyList<string> args, string repo, string home, TextWriter stdout, TextWriter stderr, CancellationToken ct)
     {
@@ -83,11 +98,8 @@ public static class StatsCommand
 
         if (json)
         {
-            await stdout.WriteLineAsync(JsonSerializer.Serialize(new
-            {
-                schema = "testwalk.stats/1", file, since = from, runs = runs.Length, partRuns = parts, unreadLines = unread, tiers,
-                compare = compared is { } c ? new { before = c.Before, after = c.After } : null,
-            }, new JsonSerializerOptions { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping, PropertyNamingPolicy = JsonNamingPolicy.CamelCase }));
+            await stdout.WriteLineAsync(JsonSerializer.Serialize(new Answer("testwalk.stats/1", file, from, runs.Length, parts, unread, tiers,
+                compared is { } c ? new(c.Before, c.After) : null), Written.Answer));
             return CheckExitCodes.Pass;
         }
         await stdout.WriteLineAsync($"{runs.Length} runs{(from is { } start ? $" since {start.UtcDateTime:yyyy-MM-dd HH:mm} UTC" : "")} ({file})");

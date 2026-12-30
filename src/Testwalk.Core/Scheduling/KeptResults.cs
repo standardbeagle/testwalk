@@ -29,19 +29,13 @@ public sealed record KeptResult(string Tier, string Test, double? Seconds, doubl
 /// </list>
 /// A line cut off by a crash ends the notes there. Model: models/kept.kdl.
 /// </summary>
-public sealed class KeptResults : IAsyncDisposable
+public sealed partial class KeptResults : IAsyncDisposable
 {
     /// <summary>Notes older than this are not gone on from: what no key names (a service, a cache) has had time to change.</summary>
     public static readonly TimeSpan MaxAge = TimeSpan.FromHours(24);
 
     /// <summary>How long a pass may wait for its line while its piece runs; at the piece's end its tier settles.</summary>
     public static readonly TimeSpan DefaultSettle = TimeSpan.FromSeconds(5);
-
-    private static readonly JsonSerializerOptions Json = new()
-    {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
-    };
 
     private readonly FileStream _file;
     private readonly Func<CancellationToken, Task<string?>> _tree;
@@ -264,7 +258,7 @@ public sealed class KeptResults : IAsyncDisposable
     private void Append(IEnumerable<Line> lines)
     {
         var text = new StringBuilder();
-        foreach (var line in lines) text.Append(JsonSerializer.Serialize(line, Json)).Append('\n');
+        foreach (var line in lines) text.Append(JsonSerializer.Serialize(line, LineJson.Default.Line)).Append('\n');
         try
         {
             _file.Write(Encoding.UTF8.GetBytes(text.ToString()));
@@ -295,7 +289,7 @@ public sealed class KeptResults : IAsyncDisposable
             Line? line;
             try
             {
-                line = JsonSerializer.Deserialize<Line>(bytes.AsSpan(end, stop - end), Json);
+                line = JsonSerializer.Deserialize(bytes.AsSpan(end, stop - end), LineJson.Default.Line);
             }
             catch (JsonException)
             {
@@ -323,4 +317,8 @@ public sealed class KeptResults : IAsyncDisposable
         public string? Inputs { get; init; }
         public bool? Struck { get; init; }
     }
+
+    [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonSerializable(typeof(Line))]
+    private sealed partial class LineJson : JsonSerializerContext;
 }

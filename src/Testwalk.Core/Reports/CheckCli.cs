@@ -9,7 +9,7 @@ namespace Testwalk.Reports;
 /// The result JSON every run prints on stdout: one line naming its check and result, the shape
 /// <c>worktrack check</c> and <c>testwalk</c> print, so a reader of either reads this one too.
 /// </summary>
-public static class CheckCli
+public static partial class CheckCli
 {
     /// <summary>The variable a run's input file is named in; a tier's process never inherits it.</summary>
     public const string InputVariable = "TESTWALK_INPUT";
@@ -19,13 +19,13 @@ public static class CheckCli
     /// <summary>The exit of a run stopped before it finished: 128 + SIGTERM, as a process the signal ended exits.</summary>
     public const int StoppedExit = 143;
 
-    private static readonly JsonSerializerOptions Json = new()
+    private static readonly ReportJson Json = new(new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
         // stdout is read by people and agents, not embedded in HTML.
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
-    };
+    });
 
     /// <summary>
     /// The findings again, one plain line each on stderr after the report: a fault quotes the END of what a step printed
@@ -59,7 +59,7 @@ public static class CheckCli
         CheckResult.Stopped s => new Report(check, "stopped", Findings: null, Disclosed: null, s.Reason),
         CheckResult.HostBusy b => new Report(check, "host_busy", b.Findings, Disclosed: null, b.Reason),
         _ => throw new ArgumentOutOfRangeException(nameof(result), result, "not a check result"),
-    }) with { Kept = result.Kept.IsEmpty ? null : result.Kept, Preexisting = result.Preexisting.IsEmpty ? null : result.Preexisting, Measured = result.Measured, Tests = result.Tests, Models = result.Models }, Json);
+    }) with { Kept = result.Kept.IsEmpty ? null : result.Kept, Preexisting = result.Preexisting.IsEmpty ? null : result.Preexisting, Measured = result.Measured, Tests = result.Tests, Models = result.Models }, Json.Report);
 
     /// <summary>
     /// The last report <see cref="Render"/> printed in <paramref name="output"/> (one JSON line naming
@@ -77,6 +77,9 @@ public static class CheckCli
         }
         return null;
     }
+
+    [JsonSerializable(typeof(Report))]
+    private sealed partial class ReportJson : JsonSerializerContext;
 
     private sealed record Report(string Check, string Result, IReadOnlyList<Finding>? Findings, IReadOnlyList<Finding>? Disclosed, string? Reason)
     {

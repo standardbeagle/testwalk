@@ -1,0 +1,109 @@
+name: packages
+
+# Packs the tool, one native package for each platform and a portable one for the rest, and installs it on each system.
+# Part of a release (publish.yml), and run for a pull request that changes how the tool is packed. It publishes nothing.
+on:
+  workflow_call:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/packages.yml
+      - src/Testwalk/Testwalk.csproj
+
+permissions:
+  contents: read
+
+jobs:
+  # A native program is built on its own system. The Linux ones link against the C library of the oldest systems .NET runs on,
+  # which Microsoft's cross-build images carry: linked against the runner's own, they would not start on RHEL 8.
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { rid: linux-x64, os: ubuntu-latest, image: cross-amd64, root: x64 }
+          - { rid: linux-arm64, os: ubuntu-latest, image: cross-arm64, root: arm64 }
+          - { rid: osx-arm64, os: macos-latest }
+    runs-on: ${{ matrix.os }}
+    container: ${{ matrix.image && format('mcr.microsoft.com/dotnet-buildtools/prereqs:azurelinux-3.0-net10.0-{0}', matrix.image) || '' }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - run: dotnet pack src/Testwalk -c Release -o nupkg -r ${{ matrix.rid }} ${{ matrix.root && format('-p:SysRoot=/crossrootfs/{0} -p:LinkerFlavor=lld', matrix.root) || '' }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nupkg-${{ matrix.rid }}
+          path: nupkg/*.nupkg
+
+  # Everything that runs on the .NET runtime, and the package that names the others.
+  portable:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: pack
+        run: |
+          # musl has packages of its own: without one, the SDK installs the glibc program there, which does not start.
+          for rid in any linux-musl-x64 linux-musl-arm64; do
+            dotnet pack src/Testwalk -c Release -o nupkg -r "$rid" -p:PublishAot=false
+          done
+          dotnet pack src/Testwalk -c Release -o nupkg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nupkg-portable
+          path: nupkg/*.nupkg
+
+  # What a user gets on each system: the tool installed from the packages, and run.
+  install:
+    needs: [native, portable]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest }
+          - { os: ubuntu-24.04-arm }
+          - { os: ubuntu-latest, container: 'mcr.microsoft.com/dotnet/sdk:10.0-alpine' }
+          - { os: macos-latest }
+          - { os: windows-latest }
+    runs-on: ${{ matrix.os }}
+    container: ${{ matrix.container || '' }}
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: ${{ matrix.container && 'sh' || 'bash' }}
+    steps:
+      - uses: actions/setup-dotnet@v4
+        if: ${{ !matrix.container }}
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: nupkg-*
+          merge-multiple: true
+          path: nupkg
+      - run: |
+          # Testwalk from these packages only, never one already published; on macOS the SDK takes a launcher from nuget.org as well.
+          cat > nuget.config <<'EOF'
+          <configuration>
+            <packageSources>
+              <clear />
+              <add key="packed" value="nupkg" />
+              <add key="nuget.org" value="https://api.nuget.org/v3/index.json" />
+            </packageSources>
+            <packageSourceMapping>
+              <packageSource key="packed"><package pattern="Testwalk*" /></packageSource>
+              <packageSource key="nuget.org"><package pattern="*" /></packageSource>
+            </packageSourceMapping>
+          </configuration>
+          EOF
+          dotnet tool install Testwalk --tool-path tool --configfile nuget.config
+          ./tool/testwalk --version

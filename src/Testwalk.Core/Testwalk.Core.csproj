@@ -2,6 +2,8 @@
   <PropertyGroup>
     <RootNamespace>Testwalk</RootNamespace>
     <IsPackable>false</IsPackable>
+    <!-- testwalk is published as a native program: what needs reflection or a JIT does not build. -->
+    <IsAotCompatible>true</IsAotCompatible>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Npgsql" Version="10.0.3" />

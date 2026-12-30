@@ -11,7 +11,7 @@ namespace Testwalk.Drivers.Builtin;
 /// .NET tests through <c>dotnet test</c>, on Microsoft.Testing.Platform (xUnit v3 and the like, chosen by the
 /// repository's <c>global.json</c> <c>test.runner</c>) or on VSTest: <c>--list-tests</c> to list (which builds),
 /// then <c>--no-build</c> runs filtered to the batch (<c>--filter-method</c>, or VSTest's
-/// <c>--filter FullyQualifiedName=</c>), each result read from dotnet test's own per-test lines as they come
+/// <c>--filter FullyQualifiedName=</c>; by class for a long batch), each result read from dotnet test's own per-test lines as they come
 /// (<c>--output detailed</c>, or the console logger at normal verbosity). The graph is the namespace graph of the
 /// repository's C#: a changed file's namespaces reach the test namespaces nearest them. Arguments: the test
 /// project (a .csproj, its directory, or a solution), then any further <c>dotnet test</c> flags. A test id is its
@@ -19,8 +19,8 @@ namespace Testwalk.Drivers.Builtin;
 /// </summary>
 public sealed partial class DotnetDriver : IBuiltinDriver
 {
-    // Past this many tests a batch runs unfiltered (a command line has a limit); results outside it are ignored.
-    private const int MaxFiltered = 400;
+    // Past this many tests a batch is filtered by its classes: a command line has a limit, and a class is never split across batches.
+    private const int MaxByMethod = 400;
 
     private string _root = ".";
     private string _target = ".";
@@ -105,7 +105,7 @@ public sealed partial class DotnetDriver : IBuiltinDriver
             detail.Clear();
         }
 
-        var filter = ids.Length > MaxFiltered ? [] : Filter(ids);
+        var filter = BatchFilter(ids, _platform);
         var noBuild = _flags.Contains("--no-build") ? [] : new[] { "--no-build" };
         ImmutableArray<string> output = _platform ? ["--output", "detailed", "--no-progress"] : ["--logger", "console;verbosity=normal"];
         var result = await ToolProcess.RunAsync(["dotnet", "test", .. Target(), .. noBuild, .. output, .. _flags, .. filter], _root, async line =>
@@ -192,11 +192,27 @@ public sealed partial class DotnetDriver : IBuiltinDriver
         return isSolution ? ["--solution", _target] : ["--project", _target];
     }
 
-    private ImmutableArray<string> Filter(ImmutableArray<string> ids) => _platform
+    /// <summary>
+    /// What keeps <c>dotnet test</c> to a batch: its methods, or, for a long one, its classes. The results of a test it runs beyond the batch are
+    /// ignored, so nothing (the whole suite) is right as well, only slow: it is the answer when a test has a name of its own, which says no class,
+    /// and when even the classes do not fit a command line.
+    /// </summary>
+    internal static ImmutableArray<string> BatchFilter(ImmutableArray<string> ids, bool platform)
+    {
+        if (ids.Length <= MaxByMethod) return Filter(ids, platform);
+        var classes = ids.Select(SuiteOf).Distinct(StringComparer.Ordinal).ToArray();
+        if (!classes.All(c => c is not null && ClassName().IsMatch(c))) return [];
+        ImmutableArray<string> filter = platform
+            ? [.. classes.SelectMany(c => new[] { "--filter-class", c! })]
+            : ["--filter", string.Join('|', classes.Select(c => $"FullyQualifiedName~{c}."))];
+        return filter.Sum(f => f.Length + 1) <= ToolProcess.ArgumentBudget ? filter : [];
+    }
+
+    private static ImmutableArray<string> Filter(ImmutableArray<string> ids, bool platform) => platform
         ? [.. ids.Select(MethodOf).Distinct(StringComparer.Ordinal).SelectMany(m => new[] { "--filter-method", m })]
         : ["--filter", string.Join('|', ids.Select(MethodOf).Distinct(StringComparer.Ordinal).Select(m => $"FullyQualifiedName={m}"))];
 
-    private ImmutableArray<string> Repro(string id) => ["dotnet", "test", .. Target(), .. Filter([id])];
+    private ImmutableArray<string> Repro(string id) => ["dotnet", "test", .. Target(), .. Filter([id], _platform)];
 
     // A theory's display name carries its arguments, and a generic one's their types ("Holds<Int32>(x: 1)"): the method is the name before them.
     private static string MethodOf(string id)
@@ -282,6 +298,9 @@ public sealed partial class DotnetDriver : IBuiltinDriver
         }
         return any ? total : null;
     }
+
+    [GeneratedRegex(@"^[\w.+`]+$")]
+    private static partial Regex ClassName();
 
     // A skipped test's line carries no time; a theory's name carries its arguments in parentheses, so the time is
     // only a parenthesised duration at the end.

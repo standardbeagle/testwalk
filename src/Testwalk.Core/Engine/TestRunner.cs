@@ -67,7 +67,7 @@ public sealed record SetupVerdict(string Step, string Detail, TimeSpan Wall, Che
 /// the reports are copied to the caller, everything the ledger names is torn down (on every way
 /// out, a signal's cancel included), and whatever survived is a leak that fails the run.
 /// </summary>
-public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure pressure)
+public sealed partial class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure pressure)
 {
     public const string TierVariable = "TESTWALK_TEST_TIER";
     public const string RoutesVariable = "TESTWALK_TEST_ROUTES";
@@ -75,18 +75,25 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
     // Where a re-measured tier's first measure is kept in the run's directory; a tier's name holds no dot.
     private const string FirstMeasureSuffix = ".first-measure";
 
-    private static readonly JsonSerializerOptions SummaryJson = new()
+    private static readonly SummaryJson Written = new(new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
         WriteIndented = true,
-    };
+    });
 
-    private Scheduling.TestHistory _history = Scheduling.TestHistory.Empty;
+    [JsonSerializable(typeof(Summary))]
+    private sealed partial class SummaryJson : JsonSerializerContext;
+
+    // Read when a tier is first ordered by it: only a driver's is.
+    private Lazy<Scheduling.TestHistory> _history = new(Scheduling.TestHistory.Empty);
     private readonly List<Scheduling.TestObservation> _seen = [];
     private string _runId = "";
     private RunChecks _checks = null!;
+    // The run's record names the statewalk its models were checked with; null in a run without any.
+    private Task<string?> _statewalk = Task.FromResult<string?>(null);
+    private bool _asksStatewalk;
 
     public async Task<CheckResult> RunAsync(TestRunRequest request, CancellationToken ct)
     {
@@ -98,7 +105,6 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
         var asked = request.Options.Asked;
         var began = time.GetUtcNow();
         await using var memory = asked is null ? null : new PeakMemory();
-        string? statewalk = null;
         var run = Ulid.NewUlid().ToString().ToLowerInvariant();
         var ledger = RunLedger.Open(request.LedgerDirectory, run, request.Repo);
         var runDirectory = Path.Combine(Path.GetTempPath(), $"testwalk-test-{run}");
@@ -107,11 +113,13 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
         var tiers = new List<TierVerdict>();
         var values = new RunValues(request.HeldSecrets.IsDefault ? [] : request.HeldSecrets);
         values.Repo = Path.GetFullPath(request.Repo);
-        _history = request.Options.HistoryPath is { } historyPath ? Scheduling.TestHistory.Load(historyPath) : Scheduling.TestHistory.Empty;
+        _history = new(() => request.Options.HistoryPath is { } historyPath ? Scheduling.TestHistory.Load(historyPath) : Scheduling.TestHistory.Empty);
         _runId = run;
+        (_statewalk, _asksStatewalk) = (Task.FromResult<string?>(null), asked is not null);
         var scan = new CredentialScan(values);
         _checks = new RunChecks(reporter, ledger, scan, values.Repo, request.Selection, request.Options.Reach);
         CheckResult? interrupted = null;
+        string? statewalk = null;
         ImmutableArray<LedgerSurvivor> survivors;
         try
         {
@@ -123,7 +131,6 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
                 if (await RunBuildsAsync(request, run, processes, builds, ct)
                     && await ProvisionFirstAsync(request, run, ledger, processes, values, setup, ct))
                     await RunTiersAsync(request, run, runDirectory, processes, values, setup, tiers, ct);
-                if (asked is not null) statewalk = await StatewalkVersionAsync(run, processes, tiers, ct);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
@@ -131,6 +138,8 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
                 // Before the teardown, which whoever stopped the run may not wait for.
                 await SettleKeptAsync(request);
             }
+            // On a stop as well: nothing of the run starts a process once its teardown has begun.
+            statewalk = await _statewalk;
             if (interrupted is null && request.CallerReports is { } caller) CopyReports(tiers, runDirectory, caller);
             // Before the teardown deletes the run's directory, which holds the tiers' reports.
             if (interrupted is null) ScanFiles(scan, request.Repo, tiers, runDirectory);
@@ -208,17 +217,16 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
         return result;
     }
 
-    /// <summary>Which statewalk the run's models were checked with; null when none was, or it does not say within ten seconds.</summary>
-    private static async Task<string?> StatewalkVersionAsync(string run, LedgeredProcesses processes, List<TierVerdict> tiers, CancellationToken ct)
+    /// <summary>Which statewalk the run's models are checked with; null when it does not say within ten seconds, or the run is stopped first.</summary>
+    private static async Task<string?> StatewalkVersionAsync(string run, LedgeredProcesses processes, CancellationToken ct)
     {
-        if (!tiers.Any(t => t.Tier.Models.Any(m => m.Tool == Models.ModelCheck.Statewalk))) return null;
         using var bound = CancellationTokenSource.CreateLinkedTokenSource(ct);
         bound.CancelAfter(TimeSpan.FromSeconds(10));
         try
         {
             return await Models.ModelsTier.StatewalkVersionAsync("statewalk version", processes, new Dictionary<string, string> { [RunLedger.RunVariable] = run }, bound.Token);
         }
-        catch (Exception e) when (e is CheckToolMissingException or CheckUnreadableException || e is OperationCanceledException && !ct.IsCancellationRequested)
+        catch (Exception e) when (e is CheckToolMissingException or CheckUnreadableException or OperationCanceledException)
         {
             return null;
         }
@@ -479,7 +487,7 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
                         Progress = Progress("tests"),
                         ServiceGone = stop => ServiceSetup.GoneAsync(request.Plan, tier, request.HostServices, stop),
                     }
-                    .RunAsync(processes, driverArgv, variables, request.Repo, reports, request.Selection, _history, ct);
+                    .RunAsync(processes, driverArgv, variables, request.Repo, reports, request.Selection, _history.Value, ct);
                 if (leftOut is not null) leftOut = leftOut with { Count = driven.LeftOut };
                 selection = request.Selection.IsEmpty && driven.LeftOut == 0 ? TierSelection.None : TierSelection.Selected;
                 output = driven.Output;
@@ -496,6 +504,9 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
                 selection = request.Selection.IsEmpty && leftOut is null or { Count: 0 } ? TierSelection.None : TierSelection.Selected;
                 var placeholders = WithBatchPlaceholders(values.Placeholders(reports));
                 var resolved = tier with { Models = [.. tier.Models.Select(m => m with { Args = [.. m.Args.Select(a => TierCommand.Replace(a, placeholders))] })] };
+                // Asked beside the checks, once the tier's builds, which may bring a statewalk, are done.
+                if (_asksStatewalk && tier.Models.Any(m => m.Tool == Models.ModelCheck.Statewalk))
+                    (_asksStatewalk, _statewalk) = (false, StatewalkVersionAsync(run, processes, ct));
                 var modelled = await new Models.ModelsTier(resolved, request.Notifier, lines, run, request.Options.Slots, request.Tman,
                         request.Environment, pressure)
                     {
@@ -877,7 +888,7 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
                 t.LeftOut is { Models: false } tests ? tests.Count : null, t.LeftOut is { Models: true } models ? models.Count : null))], WarningsOf([.. warnings]), result.Models,
             request.Options.Reach is { } reach ? new ReachedSummary(reach.Modules, reach.Everything, reach.TestsLeftOut(tiers), reach.ModelsLeftOut(tiers), reach.NotRun) : null,
             record is null ? null : Scheduling.RunHistory.Json(record));
-        File.WriteAllText(Path.Combine(caller, TestRun.SummaryFile), JsonSerializer.Serialize(summary, SummaryJson));
+        File.WriteAllText(Path.Combine(caller, TestRun.SummaryFile), JsonSerializer.Serialize(summary, Written.Summary));
     }
 
     private sealed record Summary(string Run, string Result, double WallSeconds, string? Budget,

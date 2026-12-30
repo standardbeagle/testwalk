@@ -46,9 +46,9 @@ public sealed record RunOptions(bool Schedule, bool FailFast, ImmutableArray<str
     {
         var process = Environment.ProcessPath;
         if (process is not null && Path.GetFileNameWithoutExtension(process) == "testwalk") return [process];
+        var beside = Path.Combine(AppContext.BaseDirectory, "testwalk.dll");
         var entry = Assembly.GetEntryAssembly();
-        if (entry?.GetName().Name == "testwalk" && process is not null) return [process, entry.Location];
-        var beside = Path.Combine(Path.GetDirectoryName(typeof(RunOptions).Assembly.Location) ?? "", "testwalk.dll");
+        if (entry?.GetName().Name == "testwalk" && process is not null) return [process, beside];
         if (File.Exists(beside)) return ["dotnet", beside];
         return ["testwalk"];
     }

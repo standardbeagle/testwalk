@@ -56,7 +56,7 @@ public static class TestReports
     /// <summary>Every test the <paramref name="format"/> reports at the top of <paramref name="directory"/> record, file by file in name order.</summary>
     public static ImmutableArray<TestCaseResult> Read(TestReport format, string directory)
     {
-        Func<XDocument, string, IEnumerable<TestCaseResult>> read = format switch
+        Func<string, string, IEnumerable<TestCaseResult>> read = format switch
         {
             TestReport.Trx => TrxCases,
             TestReport.Junit => JunitCases,
@@ -71,16 +71,14 @@ public static class TestReports
             // whether that run passed is its exit's to say, and a crash before any test exits
             // non-zero. vstest writes a TRX whole when the run ends, so an empty one was never written.
             if (format == TestReport.Junit && new FileInfo(path).Length == 0) continue;
-            XDocument report;
             try
             {
-                report = ReportXml.Load(path);
+                cases.AddRange(read(path, file));
             }
             catch (XmlException e)
             {
                 throw new TestReportUnreadableException($"the test report {file} is not XML, even with what XML 1.0 forbids taken out: {e.Message}");
             }
-            cases.AddRange(read(report, file));
         }
         return cases.ToImmutable();
     }
@@ -89,8 +87,9 @@ public static class TestReports
     // Only the top-level results count: a data-driven parent nests its rows under <InnerResults>,
     // and its own outcome already says whether any row failed. A report with no <Counters> was
     // never finished (the run died while writing it), so its results are not the run's.
-    private static IEnumerable<TestCaseResult> TrxCases(XDocument report, string file)
+    private static IEnumerable<TestCaseResult> TrxCases(string path, string file)
     {
+        var report = ReportXml.Load(path);
         if (!report.Descendants().Any(e => e.Name.LocalName == "Counters"))
             throw new TestReportUnreadableException($"the TRX report {file} has no Counters: the run never finished writing it");
         foreach (var result in report.Descendants().Where(e => e.Name.LocalName == "UnitTestResult" && e.Parent?.Name.LocalName == "Results"))
@@ -121,11 +120,12 @@ public static class TestReports
     // or <error> child failed it, a <skipped> child says it did not run; time="0.012" is seconds.
     // node --test also writes, for a test file none of whose tests ran (a name filter skipped them
     // all), one passing <testcase> named for the file itself, which is not a test (FileLevel).
-    private static IEnumerable<TestCaseResult> JunitCases(XDocument report, string file)
+    private static IEnumerable<TestCaseResult> JunitCases(string path, string file)
     {
-        if (report.Root?.Name.LocalName is not ("testsuites" or "testsuite"))
-            throw new TestReportUnreadableException($"the JUnit report {file} is rooted at <{report.Root?.Name.LocalName}>, not <testsuites> or <testsuite>");
-        foreach (var testcase in report.Descendants().Where(e => e.Name.LocalName == "testcase" && !FileLevel(e)))
+        var (root, testcases) = ReportXml.Stream(path, "testcase");
+        if (root is not ("testsuites" or "testsuite"))
+            throw new TestReportUnreadableException($"the JUnit report {file} is rooted at <{root}>, not <testsuites> or <testsuite>");
+        foreach (var testcase in testcases.Where(t => !FileLevel(t)))
         {
             var (name, className) = (testcase.Attribute("name")?.Value, testcase.Attribute("classname")?.Value);
             if (string.IsNullOrEmpty(name)) throw new TestReportUnreadableException($"the JUnit report {file} has a testcase with no name");
