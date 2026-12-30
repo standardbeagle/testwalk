@@ -67,8 +67,9 @@ With the class filter alone, and still 20 s a batch, the large suite took 367 s 
 
 What was removed:
 
-- **The JIT.** testwalk is published as a native program for Linux, macOS (arm64) and Windows (x64). Alpine and every other system get
-  the portable one, which still compiles as it runs.
+- **The JIT.** testwalk is published as a native program for Linux and macOS (arm64). Windows, Alpine and every other system get the
+  portable one, which still compiles as it runs: on Windows the SDK gives a native tool no `.exe`, so programs that start it would not
+  find it.
 - **Reflection** for JSON, which a native program cannot have, and which the build now refuses.
 - **Git processes**: the commit and the state of the tree come from one, and what does not depend on another answer is asked beside it.
 - **The history** where no tier is ordered by it, the whole report in memory, and a background garbage collector.

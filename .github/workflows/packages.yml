@@ -18,12 +18,12 @@ jobs:
   # which Microsoft's cross-build images carry: linked against the runner's own, they would not start on RHEL 8.
   native:
     strategy:
+      fail-fast: false
       matrix:
         include:
           - { rid: linux-x64, os: ubuntu-latest, image: cross-amd64, root: x64 }
           - { rid: linux-arm64, os: ubuntu-latest, image: cross-arm64, root: arm64 }
           - { rid: osx-arm64, os: macos-latest }
-          - { rid: win-x64, os: windows-latest }
     runs-on: ${{ matrix.os }}
     container: ${{ matrix.image && format('mcr.microsoft.com/dotnet-buildtools/prereqs:azurelinux-3.0-net10.0-{0}', matrix.image) || '' }}
     timeout-minutes: 20
@@ -66,6 +66,7 @@ jobs:
   install:
     needs: [native, portable]
     strategy:
+      fail-fast: false
       matrix:
         include:
           - { os: ubuntu-latest }

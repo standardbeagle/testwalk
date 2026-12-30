@@ -61,7 +61,7 @@ jobs:
           last="nupkg/Testwalk.${GITHUB_REF_NAME#v}.nupkg"
           [ -f "$last" ] || { echo "::error::$last was not packed"; exit 1; }
           for file in nupkg/*.nupkg; do [ "$file" = "$last" ] || set -- "$@" "$file"; done
-          [ $# -eq 7 ] || { echo "::error::7 packages for a platform expected, not $#"; exit 1; }
+          [ $# -eq 6 ] || { echo "::error::6 packages for a platform expected, not $#"; exit 1; }
           for file in "$@" "$last"; do
             dotnet nuget push "$file" --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json --skip-duplicate
           done

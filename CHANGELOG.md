@@ -2,8 +2,8 @@
 
 ## Unreleased
 
-- **testwalk itself takes a tenth of the time it took.** It is a native program on Linux, macOS (arm64) and Windows (x64): a run of one
-  result takes 0.03 s and not 0.37 s. `dotnet tool install` picks the package; Alpine and other systems get the portable one. How close
+- **testwalk itself takes a tenth of the time it took.** It is a native program on Linux and macOS (arm64): a run of one
+  result takes 0.03 s and not 0.37 s. `dotnet tool install` picks the package; Windows, Alpine and other systems get the portable one. How close
   each part is to its limit is in [docs/design/performance.md](docs/design/performance.md).
 - **A large .NET suite no longer runs itself again for every batch.** Past 400 tests a batch had no filter; it is now filtered by class.
 - **Fewer, longer batches in a long suite and on a first run:** about four a slot where a tier has no `batch-target`
