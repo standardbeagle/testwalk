@@ -160,7 +160,7 @@ public sealed class ServicesCommandTests(PostgresServiceFixture services) : ICla
         finally
         {
             using var cleanup = new CancellationTokenSource(TimeSpan.FromMinutes(1));
-            await Docker.RunAsync(["rm", "-f", container], null, cleanup.Token);
+            await Docker.RunAsync(["rm", "-f", "-v", container], null, cleanup.Token);
         }
     }
 
@@ -262,6 +262,48 @@ public sealed class ServicesCommandTests(PostgresServiceFixture services) : ICla
         Assert.Equal(CheckExitCodes.Missing, status.Exit);
         Assert.Contains("run `testwalk services up`", status.Stderr);
     }
+
+    // The Postgres images declare their data folder as a volume, so docker makes an unnamed one with each container. What
+    // `up` makes again takes its own along; a volume with a name is somebody's, whatever container it is mounted in.
+    [Fact]
+    public async Task Up_removes_the_unnamed_volume_of_a_container_that_never_started_and_keeps_a_named_one()
+    {
+        using var ground = RunnerGround.Create(RunnerGround.Tier("unit"));
+        using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(3));
+        var half = services.Postgres with { Container = $"{services.Prefix}half-pg18", Port = LoopbackPort.Pick() };
+        var named = $"{services.Prefix}named";
+        HostServicesFile.Write(HostServicesFile.PathUnder(ground.Home), [half]);
+        var image = HostServiceImage.All.Single(i => i.Kind == HostServiceKind.Postgres && i.Major == "18").Image;
+        try
+        {
+            await Docker.RunAsync(["create", "--name", half.Container, "--label", TmanRunLabel.For(Environment.GetEnvironmentVariable("TMAN_RUN_ID")),
+                "--memory", "64m", "--memory-swap", "64m", "-v", $"{named}:/kept", image], null, deadline.Token);
+            var unnamed = Assert.Single(await VolumesOf(half.Container, deadline.Token), v => v != named);
+            Assert.Contains(unnamed, await Volumes(deadline.Token));
+            var (stdout, stderr) = (new StringWriter(), new StringWriter());
+
+            var exit = await ServicesCommand.RunAsync(["up"], services.Environment, services.UpDirectory, ground.Home, stdout, stderr, deadline.Token);
+
+            Assert.True(exit == 0, $"{stdout}{stderr}");
+            Assert.Contains($"{half.Container}: created", stdout.ToString());
+            var left = await Volumes(deadline.Token);
+            Assert.DoesNotContain(unnamed, left);
+            Assert.Contains(named, left);
+        }
+        finally
+        {
+            using var cleanup = new CancellationTokenSource(TimeSpan.FromMinutes(1));
+            await Docker.RunAsync(["rm", "-f", "-v", half.Container], null, cleanup.Token);
+            await Docker.RunAsync(["volume", "rm", "-f", named], null, cleanup.Token);
+        }
+    }
+
+    private static async Task<string[]> VolumesOf(string container, CancellationToken ct) => Lines(await Docker.RunAsync(
+        ["container", "inspect", "-f", "{{range .Mounts}}{{println .Name}}{{end}}", container], null, ct));
+
+    private static async Task<string[]> Volumes(CancellationToken ct) => Lines(await Docker.RunAsync(["volume", "ls", "-q"], null, ct));
+
+    private static string[] Lines(string output) => output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
     // A container made outside the file holds an admin password nobody kept.
     [Fact]

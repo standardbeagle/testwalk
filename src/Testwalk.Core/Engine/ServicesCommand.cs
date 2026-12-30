@@ -323,9 +323,10 @@ public static partial class ServicesCommand
                 var container = service?.Container ?? prefix + image.Stem;
                 var state = await docker.InspectAsync(container, ct);
                 // One that never started is what an `up` that was stopped left half made, perhaps without its certificate: nothing is in it.
+                // `-v` takes the unnamed volume docker made for it along; docker keeps a named one.
                 if (service is not null && state is { State: "created" })
                 {
-                    await docker.RunAsync(["rm", container], null, ct);
+                    await docker.RunAsync(["rm", "-v", container], null, ct);
                     state = null;
                 }
                 var exists = state is not null;
@@ -333,7 +334,7 @@ public static partial class ServicesCommand
                 // in progress too. Only the host's owner knows when nothing uses it, so `up` keeps it and says what to do then.
                 if (exists && service is not null && image.IsOutdated(await LabelsAsync(docker, container, ct), DateTimeOffset.UtcNow))
                     await stderr.WriteLineAsync($"testwalk: {container} was made with other settings than this build's, or its certificate is about to expire, and is kept as it is. "
-                        + $"When no run uses it, `docker rm -f {container}` and `{UpCommand}` make it again on the same port and admin password");
+                        + $"When no run uses it, `docker rm -f -v {container}` and `{UpCommand}` make it again on the same port and admin password");
                 if (service is null)
                 {
                     if (exists)
