@@ -39,7 +39,8 @@ scenarios in 38 models), on a 32-core Linux runner; a week of real fleet history
 
 ## Phase 1: one machine
 
-1. **Batches by time.** Tests are packed into batches of a target duration (default about 20 s) from the
+1. **Batches by time.** Tests are packed into batches of a target duration (default about 20 s, longer in a suite that would make
+   more than about four batches a slot: [performance.md](performance.md)) from the
    history's per-test seconds, cut from the failure-first order; a bucket boundary still ends a batch, so the
    early buckets report first. The unit is the driver's: the .NET driver packs whole test classes (where xUnit's
    fixtures and ordering live); a statewalk models tier batches by model, with a large model's scenarios split

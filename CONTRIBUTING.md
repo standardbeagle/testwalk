@@ -69,6 +69,9 @@ limited to v* tags. A tag publishes without a further approval. Publishing uses 
 stored. The job trades its GitHub OIDC token for a one-hour key that nuget.org grants only to this repository's
 `publish.yml` in the `production` environment.
 
+The tool is one package for each platform and one that names them. `packages.yml` packs them and installs the tool on each
+system, for a release and for a pull request that changes how it is packed.
+
 ## Licence
 
 testwalk is dual-licensed under MIT or Apache-2.0, at your option. Unless you say otherwise, a contribution you

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **testwalk itself takes a tenth of the time it took.** It is a native program on Linux, macOS (arm64) and Windows (x64): a run of one
+  result takes 0.03 s and not 0.37 s. `dotnet tool install` picks the package; Alpine and other systems get the portable one. How close
+  each part is to its limit is in [docs/design/performance.md](docs/design/performance.md).
+- **A large .NET suite no longer runs itself again for every batch.** Past 400 tests a batch had no filter; it is now filtered by class.
+- **Fewer, longer batches in a long suite and on a first run:** about four a slot where a tier has no `batch-target`
+  ([docs/scheduling.md](docs/scheduling.md#batches)). A tier with one keeps it.
 - **`testwalk init models --seams` writes pause points for Node, Python, Rust and C++ too**, into `models/seams`, each with a test that
   fails when a normal build contains one. A `SeamDirectory` in each stops a step in another process, with the same files as .NET's
   `Statewalk.Seams`, so driver and product can be in different languages ([docs/races.md](docs/races.md)).
