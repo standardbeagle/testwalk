@@ -271,7 +271,13 @@ public static class TestCommand
         var reports = Runs.EarlierNames.Read(environment, TestRun.ReportsVariable);
         // The admin passwords are the host's, not the run's, but no output of the run may carry them either.
         ImmutableArray<RunSecret> held = [.. services.Select(s => new RunSecret($"{s.Name} admin password", s.AdminPassword))];
-        var key = await Scheduling.ChangeContext.RepositoryKeyAsync(workingDirectory, ct);
+        // Before the first build: what the run measures is the tree as it is now. Three questions to git that need nothing of each other.
+        var recorded = flags.History || reports is not null;
+        var (asksKey, asksCheckedOut, asksBase) = (Scheduling.ChangeContext.RepositoryKeyAsync(workingDirectory, ct),
+            recorded ? Scheduling.ChangeContext.CheckedOutAsync(workingDirectory, ct) : Task.FromResult<(string?, bool?)>((null, null)),
+            recorded ? BaseAsync() : Task.FromResult<string?>(null));
+        await Task.WhenAll(asksKey, asksCheckedOut, asksBase);
+        var key = await asksKey;
         var options = RunOptions.Default with
         {
             Schedule = flags.Schedule,
@@ -283,15 +289,14 @@ public static class TestCommand
             Modules = plan.Modules,
             HistoryPath = flags.History ? Scheduling.TestHistory.FileFor(Scheduling.TestHistory.DirectoryUnder(home), key) : null,
         };
-        // Before the first build: what the run measures is the tree as it is now.
-        if (flags.History || reports is not null)
+        if (recorded)
         {
-            var (commit, dirty) = await Scheduling.ChangeContext.CheckedOutAsync(workingDirectory, ct);
+            var (commit, dirty) = await asksCheckedOut;
             options = options with
             {
                 Asked = new(new(fast ? Scheduling.RunSelection.Fast : flags.Reached ? Scheduling.RunSelection.Reached : Scheduling.RunSelection.Run,
                         tierNames is null ? null : [.. tierNames], selection.Length),
-                    commit, commit is null ? null : await BaseAsync(), dirty, reach?.NotRun ?? NotRun(),
+                    commit, commit is null ? null : await asksBase, dirty, reach?.NotRun ?? NotRun(),
                     flags.History ? Scheduling.RunHistory.FileFor(Scheduling.TestHistory.DirectoryUnder(home), key) : null),
             };
         }

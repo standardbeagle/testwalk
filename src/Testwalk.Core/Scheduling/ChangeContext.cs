@@ -81,9 +81,12 @@ public static class ChangeContext
     {
         try
         {
-            var commit = (await GitRunner.RunAsync(repo, ["rev-parse", "--verify", "HEAD"], ct)).Trim();
-            var status = await GitRunner.RunAsync(repo, ["--no-optional-locks", "status", "--porcelain", "--untracked-files=normal"], ct);
-            return (commit, status.Trim().Length > 0);
+            // Its headers start with '#', and an entry never does.
+            const string head = "# branch.oid ";
+            var status = (await GitRunner.RunAsync(repo, ["--no-optional-locks", "status", "--porcelain=v2", "--branch", "--untracked-files=normal"], ct))
+                .Split('\n', StringSplitOptions.RemoveEmptyEntries);
+            var commit = status.First(l => l.StartsWith(head, StringComparison.Ordinal))[head.Length..].Trim();
+            return commit == "(initial)" ? (null, null) : (commit, status.Any(l => l[0] != '#'));
         }
         catch (CheckUnreadableException)
         {
@@ -127,7 +130,6 @@ public static class ChangeContext
     /// </summary>
     public static async Task<string?> BaseCommitAsync(string repo, string? baseRef, CancellationToken ct)
     {
-        await GitRunner.RunAsync(repo, ["rev-parse", "--show-toplevel"], ct);
         if (baseRef is not null)
         {
             try
@@ -139,8 +141,10 @@ public static class ChangeContext
                 return (await GitRunner.RunAsync(repo, ["rev-parse", "--verify", $"{baseRef}^{{commit}}"], ct)).Trim();
             }
         }
+        // Outside git this throws, before anything takes a missing answer for a repository without a remote.
+        var shallow = (await GitRunner.RunAsync(repo, ["rev-parse", "--is-shallow-repository"], ct)).Trim() == "true";
         if (await RemoteBaseAsync(repo, ct) is { } remote) return remote;
-        if ((await GitRunner.RunAsync(repo, ["rev-parse", "--is-shallow-repository"], ct)).Trim() == "true")
+        if (shallow)
             throw new CheckUnreadableException("this clone is shallow and has no merge base with the remote's default branch; "
                 + "fetch the whole history (actions/checkout: `fetch-depth: 0`) or name the commit with --base");
         var head = (await GitRunner.RunAsync(repo, ["rev-parse", "--verify", "--quiet", "HEAD"], [0, 1], ct)).Trim();
@@ -149,16 +153,9 @@ public static class ChangeContext
 
     private static async Task<string?> RemoteBaseAsync(string repo, CancellationToken ct)
     {
-        foreach (var candidate in new[] { "origin/HEAD", "origin/main", "origin/master" })
-        {
-            try
-            {
-                return (await GitRunner.RunAsync(repo, ["merge-base", "HEAD", candidate], ct)).Trim();
-            }
-            catch (CheckUnreadableException)
-            {
-            }
-        }
-        return null;
+        // 1: no common commit; 128: no such branch. A repository without a remote answers 128 to each.
+        var bases = await Task.WhenAll(new[] { "origin/HEAD", "origin/main", "origin/master" }
+            .Select(branch => GitRunner.RunAsync(repo, ["merge-base", "HEAD", branch], [0, 1, 128], ct)));
+        return bases.Select(b => b.Trim()).FirstOrDefault(b => b.Length > 0);
     }
 }
