@@ -11,7 +11,8 @@ page lists what works well alongside them.
 
 | You want to | Use |
 |---|---|
-| Run test tiers on Windows or a Mac | WSL2 on Windows, a Linux container or virtual machine on a Mac. `testwalk init models` and `statewalk` run directly on both. See [Install](/testwalk/start/install/). |
+| Use the `postgres` or `keycloak` service on Windows or a Mac | WSL2 on Windows, a Linux container or virtual machine on a Mac. Tiers without them run directly on both. See [Install](/testwalk/start/install/#where-it-runs). |
+| End a program that comes with macOS, such as `/bin/sleep`, after your test put it in a session of its own and its parent ended | End it in the test. macOS hides its environment, by which testwalk finds such processes. |
 
 ## Languages and drivers
 

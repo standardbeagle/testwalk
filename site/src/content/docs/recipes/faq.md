@@ -10,12 +10,8 @@ decides the order, runs them through a driver, provides per-run services, and ju
 
 ### Which platforms?
 
-`testwalk` runs test tiers on Linux, where it uses `/proc`, `setsid`, and process groups to find and stop everything a
-run started. On Windows, run it inside WSL2 (`wsl --install`). On a Mac, run it in a Linux container or virtual
-machine.
-
-On macOS and Windows you can run `testwalk init models`, `statewalk check` and `statewalk run --driver` directly. See
-[Install](/testwalk/start/install/).
+Linux, macOS and Windows. The `postgres` and `keycloak` services run on Linux only. See
+[Install](/testwalk/start/install/#where-it-runs).
 
 ### Can I use it with Python, Java, Ruby, PHP or another language?
 
