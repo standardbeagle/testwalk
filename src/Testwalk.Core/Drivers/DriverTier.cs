@@ -274,6 +274,7 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
                             + (outcome.Drained ? $"; {queue.VoidCount} voids in {VoidLimits.Default.DrainWindow.TotalMinutes:0} min: the box takes no more batches" : ""));
                         // What failed before the void did fail, and has its retry as in any batch.
                         foreach (var id in end.Failed) Next(id);
+                        final.UnionWith(end.Final);
                         if (options.FailFast && final.Count > 0) queue.Stop();
                         continue;
                     }
@@ -309,6 +310,7 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
                         final.Add(id);
                     }
                     foreach (var id in end.Failed) Next(id);
+                    final.UnionWith(end.Final);
                     if (end.Flaked is { } flaked)
                     {
                         Result retried;
@@ -422,8 +424,8 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
         lock (_stderr) _stderr.Append(said);
     }
 
-    /// <summary>How one piece of work ended: the tests it reported, those that failed, the one a retry labelled a flake, the driver's note, its void, and why it goes back to the queue though nothing failed.</summary>
-    private sealed record BatchEnd(HashSet<string> Reported, List<string> Failed, string? Flaked, string? Output, string? Void, string? Yielded = null);
+    /// <summary>How one piece of work ended: the tests it reported, those that failed and may be retried, the failures no retry takes back, the one a retry labelled a flake, the driver's note, its void, and why it goes back to the queue though nothing failed.</summary>
+    private sealed record BatchEnd(HashSet<string> Reported, List<string> Failed, List<string> Final, string? Flaked, string? Output, string? Void, string? Yielded = null);
 
     // Under _gate. A test that may be reported again has finished when its piece has; a driver may also report one nobody asked for.
     private void Finished(IEnumerable<string> tests, Dictionary<string, DriverTest> byId)
@@ -443,6 +445,7 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
         using var either = CancellationTokenSource.CreateLinkedTokenSource(yield, ct);
         var reported = new HashSet<string>(StringComparer.Ordinal);
         var failed = new List<string>();
+        var settled = new List<string>();
         string? flaked = null;
         var wanted = item.Ids.ToHashSet(StringComparer.Ordinal);
         var worst = new Dictionary<string, DriverEvent>(StringComparer.Ordinal);
@@ -474,10 +477,9 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
                 worst[e.Test] = e;
             }
             var test = byId.GetValueOrDefault(e.Test) ?? new DriverTest(e.Test);
-            if (item.Kind == WorkKind.Retry)
-            {
-                return;
-            }
+            var final = e.Final && e.Outcome == DriverOutcome.Fail;
+            // A retry's results wait for its end, but for what no retry takes back: that stands, also of a test nobody asked for.
+            if (item.Kind == WorkKind.Retry && !final) return;
             var again = test.Repeats && e.Outcome != DriverOutcome.Fail;
             lock (_gate)
             {
@@ -486,8 +488,12 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
                 else open.Remove(e.Test);
                 results[e.Test] = new Result(test, e);
                 if (!again) Finished([e.Test], byId);
-                if (e.Outcome == DriverOutcome.Fail && wanted.Contains(e.Test)) failed.Add(e.Test);
+                if (final) settled.Add(e.Test);
+                else if (e.Outcome == DriverOutcome.Fail && wanted.Contains(e.Test)) failed.Add(e.Test);
             }
+            // A failure of none of the tests asked for (a race between them) is all of theirs to a next run, which has no other way to it.
+            if (Kept is not null && e.Outcome == DriverOutcome.Fail && !wanted.Contains(e.Test))
+                foreach (var id in item.Ids) await Kept.NotPassedAsync(tier.Name, id);
             if (Kept is not null && !again && wanted.Contains(e.Test))
             {
                 if (e.Outcome == DriverOutcome.Pass) await NoteAsync(e);
@@ -523,7 +529,7 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
             if (came) Finished(open, byId);
             if (item.Kind == WorkKind.Retry && came)
             {
-                foreach (var e in worst.Values.Where(e => wanted.Contains(e.Test)))
+                foreach (var e in worst.Values.Where(e => wanted.Contains(e.Test) && !settled.Contains(e.Test)))
                 {
                     reported.Add(e.Test);
                     if (e.Outcome != DriverOutcome.Pass)
@@ -544,7 +550,7 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
             await Kept.SettleAsync(ct);
             await SayStoppedAsync();
         }
-        lock (_gate) return new BatchEnd(reported, failed, flaked, output, why, yielded);
+        lock (_gate) return new BatchEnd(reported, failed, settled, flaked, output, why, yielded);
 
         async Task NoteAsync(DriverEvent e)
         {

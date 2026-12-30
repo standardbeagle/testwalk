@@ -110,7 +110,7 @@ public sealed partial class CtestDriver : IBuiltinDriver
                 pendingOutcome == DriverOutcome.Fail
                     ? $"{pendingStatus}{((races.IsEmpty ? GtestDriver.FailureMessage(text) : RaceEvents.Message(races)) is { } why ? ": " + why : "")}" : null,
                 pendingOutcome == DriverOutcome.Fail ? text : null,
-                ["ctest", "--test-dir", _build, "-R", $"^{Regex.Escape(pending)}$", "--output-on-failure"]));
+                ["ctest", "--test-dir", _build, "-R", $"^{Regex.Escape(pending)}$", "--output-on-failure"], Final: pendingOutcome == DriverOutcome.Fail && !races.IsEmpty));
             pending = null;
             output.Clear();
         }

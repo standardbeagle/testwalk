@@ -96,6 +96,17 @@ public sealed class TierJudgeTests
         Assert.False(verdict.FailsOnTimeAlone);
     }
 
+    // No test has its name, so a selection of it would run nothing.
+    [Fact]
+    public void A_drivers_race_of_no_test_is_run_again_with_its_whole_tier()
+    {
+        var race = new TestCaseResult("r/c: data race at c.go:6 and c.go:7", "", TestOutcome.Failed, null, "r.xml") { Message = "data race", Trace = RaceReportsTests.GoOutside };
+
+        var finding = Assert.IsType<CheckResult.Fail>(Judged(Tier("  select \"{select}\"\n"), [race], new ProcessOutput(1, "", "")).Result).Findings[0];
+
+        Assert.Equal("testwalk --tier unit", finding.Fix);
+    }
+
     [Fact]
     public void A_race_that_a_failed_test_tells_is_told_once()
     {

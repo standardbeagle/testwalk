@@ -22,15 +22,19 @@ public sealed record RaceReport(string Name, string Message, string Report, Immu
 /// </summary>
 public static partial class RaceReports
 {
-    /// <summary>The reports in <paramref name="printed"/>, in order, those of one name once.</summary>
+    /// <summary>
+    /// The reports in <paramref name="printed"/>, in order. One told twice is there once; the same places reached from two tests
+    /// are two. A heading with no stack under it is a line somebody printed, not a report.
+    /// </summary>
     public static ImmutableArray<RaceReport> Read(string printed)
     {
         if (!Starts(printed)) return [];
         var races = new List<RaceReport>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
         List<string>? report = null;
         void End()
         {
-            if (report is not null && Parse(report) is var race && races.All(r => r.Name != race.Name)) races.Add(race);
+            if (report is not null && Parse(report) is var race && race.Functions.Length > 0 && seen.Add($"{race.Name}\n{string.Join('\n', race.Functions.Order(StringComparer.Ordinal))}")) races.Add(race);
             report = null;
         }
         foreach (var raw in printed.Split('\n'))

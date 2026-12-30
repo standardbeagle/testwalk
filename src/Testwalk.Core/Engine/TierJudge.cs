@@ -111,7 +111,7 @@ public static class TierJudge
         var testTime = TimeSpan.FromTicks(ran.Sum(c => c.Duration?.Ticks ?? 0));
         double? rate = ran.Length == 0 ? null : testTime > TimeSpan.Zero ? ran.Length / testTime.TotalSeconds : double.PositiveInfinity;
         var toldRaces = failed.SelectMany(c => RaceReports.Read($"{c.Message}\n{c.Trace}")).Select(r => r.Name).ToHashSet(StringComparer.Ordinal);
-        var races = RaceReports.Read(output.Printed).Where(r => !toldRaces.Contains(r.Name)).ToArray();
+        var races = RaceReports.Read(output.Printed).Where(r => !toldRaces.Contains(r.Name)).DistinctBy(r => r.Name).ToArray();
         // A race counts as one result that ran and failed; the times are the tests' alone.
         var measure = new TierMeasure(ran.Length + races.Length, failed.Length + races.Length, cases.Length - ran.Length, testTime, rate, wall);
         var warnings = new List<string>();
@@ -135,7 +135,8 @@ public static class TierJudge
         var findings = new List<Finding>();
         foreach (var test in failed)
             findings.Add(new Finding(tier.Name, test.Message is { } why ? $"{test.Name} failed: {Bounded(why)}" : $"{test.Name} failed",
-                tier.DeclaresSelect ? $"testwalk --tier {tier.Name} --select {Drivers.Shell.Quote(test.Name)}" : $"run tier '{tier.Name}' and read {test.File}"));
+                IsRaceOfNoTest(test) ? $"testwalk --tier {tier.Name}"
+                : tier.DeclaresSelect ? $"testwalk --tier {tier.Name} --select {Drivers.Shell.Quote(test.Name)}" : $"run tier '{tier.Name}' and read {test.File}"));
         foreach (var race in races)
             findings.Add(new Finding(tier.Name, $"{race.Name} failed: {Bounded($"{race.Message}\n{race.Report}")}",
                 "guard what both sides use, with a lock or by handing it over; the report has both stacks"));
@@ -219,6 +220,10 @@ public static class TierJudge
             return verdict(new CheckResult.Vacuous($"tier '{tier.Name}' exited 0 but its {tier.Reports.ToString().ToLowerInvariant()} reports name no test that ran: a command that never reached its tests, or reports written somewhere other than {{reports}}"));
         return verdict(CheckResult.Pass.Clean);
     }
+
+    // A driver names one after its race (RaceEvents); no selection finds it, since no test is called that.
+    private static bool IsRaceOfNoTest(TestCaseResult result) =>
+        result.Trace is { } trace && RaceReports.Read(trace).Any(r => result.Name.EndsWith($": {r.Name}", StringComparison.Ordinal));
 
     // Nearest rank: the ceil(0.95 n)-th fastest of a route's n records, a time one of them took.
     private static void JudgeRouteP95(TestTier tier, ImmutableArray<RouteRecord> routes, TimeSpan limit, TimeLines times, List<Finding> findings)

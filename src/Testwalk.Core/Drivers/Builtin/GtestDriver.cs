@@ -69,7 +69,26 @@ public sealed partial class GtestDriver : IBuiltinDriver
             var id = clashes.Contains(f.Name) ? $"{f.Binary}:{f.Name}" : f.Name;
             _tests[id] = f;
         }
-        return [.. _tests.Select(t => new DriverTest(t.Key, t.Value.Name, t.Value.File, t.Value.Binary))];
+        // A race is told when the binary has ended, after the pass GoogleTest printed: only then is it one.
+        var watched = _binaries.Where(b => HoldsThreadSanitizer(Executable(b))).ToHashSet(StringComparer.Ordinal);
+        return [.. _tests.Select(t => new DriverTest(t.Key, t.Value.Name, t.Value.File, t.Value.Binary, Repeats: watched.Contains(t.Value.Binary)))];
+    }
+
+    // Its name is in every such program: in the runtime's own messages, or in the library's name the program loads.
+    private static bool HoldsThreadSanitizer(string path)
+    {
+        if (!File.Exists(path)) return false;
+        const int Overlap = 32;
+        using var file = File.OpenRead(path);
+        var buffer = new byte[1 << 20];
+        for (int kept = 0, read; (read = file.Read(buffer, kept, buffer.Length - kept)) > 0;)
+        {
+            var held = buffer.AsSpan(0, kept + read);
+            if (held.IndexOf("__tsan_"u8) >= 0 || held.IndexOf("ThreadSanitizer"u8) >= 0) return true;
+            kept = Math.Min(Overlap, held.Length);
+            held[^kept..].CopyTo(buffer);
+        }
+        return false;
     }
 
     public async Task<(int ExitCode, string? Output)> RunAsync(ImmutableArray<string> ids, string reports, Func<DriverEvent, Task> emit, CancellationToken ct)

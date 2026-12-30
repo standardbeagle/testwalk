@@ -149,8 +149,20 @@ public sealed class RaceReportsTests
         var cut = GoInATest[..GoInATest.IndexOf("Goroutine 15 (running)", StringComparison.Ordinal)];
 
         Assert.Equal(["data race at a.go:5 and a.go:6", "data race at c.go:6 and c.go:7"], RaceReports.Read(cut + GoOutside).Select(r => r.Name));
-        Assert.Equal("data race", Assert.Single(RaceReports.Read("WARNING: DATA RACE")).Name);
     }
+
+    // Both tests race in the helper they share: each is told.
+    [Fact]
+    public void The_same_places_reached_from_two_tests_are_two_reports()
+    {
+        var races = RaceReports.Read(GoInATest + "\n" + GoInATest.Replace("a.TestPar1", "a.TestPar3"));
+
+        Assert.Equal(2, races.Length);
+        Assert.Equal(races[0].Name, races[1].Name);
+    }
+
+    [Fact]
+    public void A_heading_without_a_stack_is_no_report() => Assert.Empty(RaceReports.Read("WARNING: DATA RACE\nis what go prints\n"));
 
     [Fact]
     public void Output_with_no_report_has_none() => Assert.Empty(RaceReports.Read("==================\nthe data race we fixed\n==================\n"));

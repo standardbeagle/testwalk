@@ -48,7 +48,8 @@ public sealed partial class GoDriver : IBuiltinDriver
             var e = doc.RootElement;
             if (Str(e, "Action") != "output" || Str(e, "Package") is not { } pkg || Str(e, "Output")?.Trim() is not { } name) continue;
             if (!TestName().IsMatch(name)) continue;
-            tests.Add(new DriverTest($"{pkg}.{name}", name, FileOf(pkg, name), pkg, pkg));
+            // A race can fail a test after its pass was printed, so with the detector a pass is one when the package has ended.
+            tests.Add(new DriverTest($"{pkg}.{name}", name, FileOf(pkg, name), pkg, pkg, Repeats: _flags.Contains("-race")));
         }
         return tests.ToImmutable();
     }
@@ -64,7 +65,7 @@ public sealed partial class GoDriver : IBuiltinDriver
             var failed = new HashSet<string>(StringComparer.Ordinal);
             // go gives a race's report to whichever test prints at that moment, so races are read from all the package printed.
             var printed = new StringBuilder();
-            var told = new HashSet<string>(StringComparer.Ordinal);
+            var told = new HashSet<(string Race, string? Test)>();
             var raced = false;
             var pattern = $"^({string.Join('|', names.Select(Regex.Escape))})$";
             var result = await ToolProcess.RunAsync(["go", "test", "-json", "-count=1", "-run", pattern, .. _flags, group.Key], _root, async line =>
@@ -89,19 +90,21 @@ public sealed partial class GoDriver : IBuiltinDriver
                 reported.Add(test);
                 var text = output.TryGetValue(test, out var kept) ? kept.ToString() : null;
                 string? message = null;
+                var raceFailed = false;
                 if (o != DriverOutcome.Fail) text = null;
                 else
                 {
                     failed.Add($"{group.Key}.{test}");
-                    RaceReport[] races = raced ? RaceReports.Read(printed.ToString()).Where(r => r.Functions.Select(TestIn).Contains(test) && told.Add(r.Name)).ToArray() : [];
+                    RaceReport[] races = raced ? RaceReports.Read(printed.ToString()).Where(r => r.Functions.Select(TestIn).Contains(test) && told.Add((r.Name, test))).ToArray() : [];
+                    raceFailed = races.Length > 0;
                     message = races.Length > 0 ? RaceEvents.Message(races) : FirstFailureLine(text);
                     foreach (var race in races.Where(r => text?.Contains(r.Report, StringComparison.Ordinal) != true)) text += race.Report + "\n";
                 }
-                await emit(new DriverEvent($"{group.Key}.{test}", o, e.TryGetProperty("Elapsed", out var el) ? el.GetDouble() : null, message, text, Again(test)));
+                await emit(new DriverEvent($"{group.Key}.{test}", o, e.TryGetProperty("Elapsed", out var el) ? el.GetDouble() : null, message, text, Again(test), raceFailed));
             }, ct);
             worst = Math.Max(worst, result.ExitCode);
             ImmutableArray<string> Again(string? test) => ["go", "test", "-count=1", "-run", test is null ? pattern : $"^{test}$", .. _flags, group.Key];
-            await RaceEvents.TellAsync(RaceReports.Read(printed.ToString()).Where(r => !told.Contains(r.Name)),
+            await RaceEvents.TellAsync(RaceReports.Read(printed.ToString()).Where(r => !r.Functions.Any(f => told.Contains((r.Name, TestIn(f))))),
                 r => r.Functions.Select(TestIn).Where(names.Contains).Select(t => $"{group.Key}.{t}").FirstOrDefault(t => !failed.Contains(t)),
                 failed, group.Key, id => Again(id?[(group.Key.Length + 1)..]), emit);
             // A package that did not build reports no test: each asked of it failed, with the build's words.
