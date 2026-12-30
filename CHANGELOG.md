@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.1 (2026-12-30)
 
 - **A dead link on `PATH` no longer aborts the run.** A link whose target is gone, loops or can't be reached ended testwalk with an
   unhandled exception. It is now passed over, as a shell does, and the next `PATH` folder is searched.
