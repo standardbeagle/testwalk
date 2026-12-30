@@ -20,7 +20,7 @@ within the bucket, cuts the order into batches of about a target duration, and r
    the long tail.
 6. **The rest**, longest first, so the slowest tests start while there is still the most work to overlap.
 
-`testwalk --reached` (in the version after 0.7.0) runs buckets 1 to 4 and leaves out 5 and 6
+`testwalk --reached` (since 0.8.0) runs buckets 1 to 4 and leaves out 5 and 6
 ([config.md](config.md#testwalk---reached-only-what-a-change-reaches)).
 
 Within buckets 1 to 5 a test is ranked by its chance of failing per second it takes: a quick test likely to

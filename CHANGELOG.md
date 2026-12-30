@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.8.0 (2026-12-30)
 
 - **`testwalk --reached` runs only what a change reaches**, with builds and services: the tests that are new, failed recently or are
   related to the change, and the models of the modules it reaches. A changed file in no module runs everything and is named. The

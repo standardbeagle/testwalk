@@ -27,7 +27,7 @@ testwalk --version
 |---|---|
 | `--tier a,b` | run only these tiers (a `named-only` tier runs only when named) |
 | `--select <item>...` | run only matching tests; takes the rest of the line |
-| `--reached` | (after 0.7.0) run only what the change reaches, and say what was left out ([below](#testwalk---reached)); not with `--select`, `--no-schedule`, `--no-history` or `--resume` |
+| `--reached` | (since 0.8.0) run only what the change reaches, and say what was left out ([below](#testwalk---reached)); not with `--select`, `--no-schedule`, `--no-history` or `--resume` |
 | `--fail-fast` | stop a driver tier after the batch with its first failure that is not a flake |
 | `--no-schedule` | run a driver tier in the driver's listed order |
 | `--slots <n>` | how many batches of a `parallel` driver run at once, for every tier (default each tier's `slots`, else half the cores) |
@@ -43,7 +43,7 @@ Options come before `--select`, which takes the rest of the line.
 
 ## testwalk --reached
 
-It comes with the version after 0.7.0; the 0.7.0 package does not have it.
+It needs testwalk 0.8.0.
 
 A quick check while you work, with builds and services. It does not replace the full run before a merge.
 

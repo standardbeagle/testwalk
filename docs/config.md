@@ -973,7 +973,7 @@ through the map; the driver's own `graph` still does.
 
 #### testwalk --reached: only what a change reaches
 
-It comes with the version after 0.7.0; the 0.7.0 package does not have it.
+It needs testwalk 0.8.0.
 
 `testwalk --reached [--base <ref>] [--tier <name>,...]` runs what a change reaches and leaves the rest out, with the
 run's builds and services as always. It is for the check while you work. It does not replace the full run before a merge.
@@ -1095,7 +1095,7 @@ binders file, not both. With `"--binder" "<name>"` beside it, it runs one of the
 
 #### One model at every level
 
-This section, `"--page"` included, describes the version after 0.7.0. In 0.7.0 a run node with `"--binders"` still needs `"--binder"`.
+This section, `"--page"` included, needs testwalk 0.8.0. In 0.7.0 a run node with `"--binders"` still needs `"--binder"`.
 
 A run node with `"--binders"` and no `"--binder"` runs its model at each level of the application that the model names: the classes, the API
 and the UI (statewalk 1.10.0 and later; an older one ends the tier as `missing`, naming the version needed). With statewalk's
@@ -1183,7 +1183,7 @@ is not counted.
 
 - No `statewalk "run"` node in the whole file names it. This fails `testwalk fast` as well, so a new model fails on its first commit.
 - Its run node ended and judged no scenario: the driver answers `unsupported` to all of them. The failure gives the driver's reason.
-- It names its levels (judged one by one in the version after 0.7.0), and one of them has no run node, had no scenario judged, or is `incomplete` in statewalk's report. The failure names each such level with the
+- It names its levels (judged one by one since 0.8.0), and one of them has no run node, had no scenario judged, or is `incomplete` in statewalk's report. The failure names each such level with the
   reason. A run with `"--driver"` or of one page counts for no level. Tiers that each run one level (`"--binder"`) add up.
 
 A model whose run node is in a tier this run leaves out (a `named-only` one, or because of `--tier`, `--select` or `fast`) does not fail. It counts as undriven, with the
@@ -1205,7 +1205,7 @@ models: 1 driven, 1 undriven, 1 concept
   { "model": "models/order.kdl", "standing": "driven", "unbound": ["Order.archive"] } ] }
 ```
 
-In the version after 0.7.0, a model that names its levels also has `levels`, each with its `level`, `standing`, number of scenarios `judged`, `why` and `notChecked`, and
+Since 0.8.0, a model that names its levels also has `levels`, each with its `level`, `standing`, number of scenarios `judged`, `why` and `notChecked`, and
 `firstFailedLevel` when the product differs from it. `known` marks a model on the list below, `why` says why a model is undriven or fails, and `unbound` names the actions the driver answers `unsupported` to.
 
 **Models from before this rule go on a list**, at the top level of the test file:
