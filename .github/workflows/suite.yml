@@ -14,7 +14,9 @@ jobs:
     # A fork's pull request runs on a GitHub-hosted runner; everything else on the project's self-hosted
     # runners. See "CI runners" in CONTRIBUTING.md: the runners' job-started hook is what keeps a fork off
     # them, since a pull request can edit this file.
-    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && 'ubuntu-latest' || fromJSON('["self-hosted", "Linux", "X64"]') }}
+    # build3 of those: the tests take 2 to 3 minutes there, 10 to 15 on build1 and 23 on beagle-ab, and the wait for room on a
+    # runner counts towards the time limit as well (30 Dec 2026: cancelled at 40 minutes on build1).
+    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && 'ubuntu-latest' || fromJSON('["self-hosted", "Linux", "X64", "buildhost3"]') }}
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
