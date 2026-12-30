@@ -46,7 +46,7 @@ run was stopped. It keeps harness problems from being reported as product bugs.
 
 Per test: its last 20 outcomes, a moving mean of its time, its file and its flake mark. One file per repository
 under `~/.local/state/testwalk/history/`. It prunes itself. `testwalk history` prints it; `--no-history` ignores
-it.
+it. After 0.8.0, a second file there has one line per run, without test names; `testwalk stats` reads it. Neither leaves your machine.
 
 ### How do I write a driver for another language?
 

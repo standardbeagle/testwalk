@@ -542,7 +542,33 @@ finding names the sum and every file, largest first.
 
 The runner prints one line per tier (`unit  412 tests  0.31 s  1329/s  floor 1000  wall 0.52 s  ok`),
 a tier's query cost by route, and the run's line on stderr, then the result JSON on stdout, and writes `summary.json` with every
-tier's numbers to the caller's reports directory.
+tier's numbers to the caller's reports directory (`TESTWALK_TEST_REPORTS`).
+
+### The record of a run on another machine
+
+Every run adds one line to [a file of runs](scheduling.md#the-runs) on the machine it ran on, which `testwalk stats` reads. A CI runner's
+disk is often gone after the job. `summary.json` holds the same line as `record`, so let the job keep that file:
+
+```yaml
+- run: testwalk
+  env:
+    TESTWALK_TEST_REPORTS: ${{ runner.temp }}/testwalk
+- if: always()
+  uses: actions/upload-artifact@v4
+  with:
+    name: testwalk-summary
+    path: ${{ runner.temp }}/testwalk/summary.json
+```
+
+Then add it to the file on your machine, whose path is in the first line of `testwalk stats`:
+
+```sh
+gh run download <run id> --name testwalk-summary --dir from-ci
+jq -c .record from-ci/summary.json >> ~/.local/state/testwalk/history/<name>.runs.jsonl
+```
+
+Do it while no testwalk runs there. A run that is added twice counts once. The record holds the runner's host name, which whoever can
+download the artifact can read. A job that keeps `~/.local/state/testwalk/history` in a cache keeps the file of runs with it.
 
 ### Query cost
 

@@ -180,7 +180,41 @@ Every tier feeds the history, a tier with no driver too (from its reports, once 
 adds a driver to a tier starts with what it already knows.
 
 `testwalk history [--tier <name>] [--json]` prints it, likeliest to fail first. `--no-history` runs without
-reading or writing it; `--no-schedule` runs a driver tier in its driver's listed order.
+reading or writing it, or [the runs](#the-runs); `--no-schedule` runs a driver tier in its driver's listed order.
+
+## The runs
+
+Beside the history is a second file per repository, `<same name>.runs.jsonl`: one JSON line for every run, `fast` and `--reached`
+included. It is the record of runs over time, for comparing a suite before and after a change.
+
+| field | holds |
+|---|---|
+| `schema`, `time`, `run` | `testwalk.run/1`, when the run began, and its id |
+| `commit`, `base`, `dirty` | the commit checked out, the one the change is judged against, and whether the tree differed from the commit (an untracked file counts) |
+| `testwalk`, `statewalk` | their versions; `statewalk` only when the run had a `statewalk` node |
+| `host`, `cores` | the machine's name, and the cores the run could use (an affinity mask, a container's CPU limit and `DOTNET_PROCESSOR_COUNT` count) |
+| `selection` | `mode` (`run`, `fast` or `reached`), the `tiers` that `--tier` named, and how many items `--select` had (`selected`) |
+| `result`, `wallSeconds` | the run's result, and its tiers' wall clocks together |
+| `tiers` | per tier `result`, `tests` (those that ran), `passed`, `failed`, `skipped`, `flaky`, `seconds` (its tests' times together), `wallSeconds`, and `leftOut` by `--reached` |
+| `notRun` | each tier that did not run, and `why` |
+| `models` | how many were `driven`, `undriven` and `concept` |
+| `peakMemoryMb` | the most resident memory the processes the run started held at once, sampled up to once a second |
+
+What is not known is `null`. Memory is measured on Linux only, a page shared by two processes counts twice, and what a container
+holds is not in it. The line names no test: `--select` is a count because its items are often failing tests. Nothing is sent
+anywhere.
+
+A run appends its line under a lock, so runs side by side keep each other's. Past 4 MB the oldest lines go. A line that cannot be
+written is said on stderr and fails nothing. `--no-history` writes none. `summary.json` holds the same object as `record`, with
+`--no-history` too, so a CI job can [bring it home](config.md#the-record-of-a-run-on-another-machine).
+
+`testwalk stats [--json] [--since <ref|date>]` reads the file. For each tier, on each machine and number of cores, it gives how many
+runs there were, how many failed or could not be judged, the median times of those that passed, and the flakes. Runs of a part
+(`fast`, `--reached`, `--select`) are not counted. A date is in UTC (`2026-12-30`). With a ref it takes the runs since that commit was
+made, and compares the commit's own runs with those of `HEAD`; there only runs on an unchanged tree count.
+
+`testwalk stats --at <ref>...` prints the commands that measure an older commit in a checkout of its own, with the testwalk you have
+now. It starts nothing. The new checkout holds only what git has, so install there what your builds do not.
 
 ## Flakes and fail-fast
 
