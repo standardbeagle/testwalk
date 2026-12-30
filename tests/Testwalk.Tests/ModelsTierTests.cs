@@ -40,7 +40,30 @@ public sealed class ModelsPlanTests
         Assert.Equal("{batch.dir}/features", tier.Models[1].Args[1]);
     }
 
+    [Fact]
+    public void A_run_node_drives_every_level_one_binder_or_one_page()
+    {
+        var models = TestPlanFile.Read("""
+            tier "models" {
+              statewalk "run" "lamp.kdl" "--binders" "b.kdl"
+              statewalk "run" "lamp.kdl" "--binders" "b.kdl" "--binder" "api"
+              statewalk "run" "lamp.kdl" "--binders" "b.kdl" "--page" "wall" "--checkpoint" "c.json" "--build" "out"
+            }
+            """).Tiers.Single().Models;
+
+        Assert.Equal([true, false, false], models.Select(m => m.EveryLevel));
+        Assert.Equal([null, null, "wall"], models.Select(m => m.Page));
+        Assert.Equal(["run lamp.kdl", "run lamp.kdl", "run lamp.kdl (page wall)"], models.Select(m => m.Id));
+        Assert.Equal([true, false, false], models.Select(m => m.MayDrive("ui")));
+        Assert.Equal([true, true, false], models.Select(m => m.MayDrive("api")));
+        Assert.Equal([models[0]], ModelsTier.Picked(models[..1].Add(models[2]), ["run lamp.kdl > ui > turn_off l1: On -> Off"]));
+    }
+
     [Theory]
+    [InlineData("statewalk \"run\" \"lamp.kdl\" \"--driver\" \"x\" \"--page\" \"wall\"", "without --binder or --driver")]
+    [InlineData("statewalk \"run\" \"lamp.kdl\" \"--binders\" \"b.kdl\" \"--binder\" \"ui\" \"--page\" \"wall\"", "without --binder or --driver")]
+    [InlineData("statewalk \"run\" \"lamp.kdl\" \"--binders\" \"b.kdl\" \"--page\"", "needs the name of a page")]
+    [InlineData("statewalk \"run\" \"lamp.kdl\" \"--binders\" \"b.kdl\" \"--checkpoint\" \"c.json\"", "is for one page")]
     [InlineData("statewalk \"check\" \"lamp.kdl\"\n  batch-target \"20s\"", "takes no `batch-target`")]
     [InlineData("statewalk \"lint\" \"lamp.kdl\"", "not a command a models tier runs")]
     [InlineData("statewalk \"run\" \"lamp.kdl\" \"features\"", "--driver")]
@@ -306,7 +329,7 @@ public sealed class ModelsTierTests
         Assert.Contains("state-mismatch", failed[0].GetProperty("message").GetString());
         // The failure line says what differed and how to get there, not only where it was noticed.
         Assert.All(failed, e => Assert.Contains("l1 expected Off, observed On", e.GetProperty("message").GetString()));
-        Assert.All(failed, e => Assert.Contains("; path: ", e.GetProperty("message").GetString()));
+        Assert.All(failed, e => Assert.Contains("; path: turn_on on l1 as ann → turn_off on l1 as ann (", e.GetProperty("message").GetString()));
         Assert.Contains(run.Lines, l => l.StartsWith("FAIL models ", StringComparison.Ordinal) && l.Contains("l1 expected Off, observed On"));
     }
 
@@ -447,5 +470,153 @@ public sealed class ModelsTierTests
 
         Assert.True(run.Exit == exit, run.ToString());
         Assert.Contains(run.Lines, l => l.Contains(says));
+    }
+}
+
+/// <summary>One model at each level of an application, through the built tool: samples/models' lamp with a driver for each level.</summary>
+[Trait("Tier", "Integration")]
+public sealed class LevelledModelTests
+{
+    private const string Plan = "tier \"models\" {\n  statewalk \"check\" \"lamp.kdl\"\n  statewalk \"run\" \"lamp.kdl\" \"--binders\" \"binders.kdl\"\n}\n";
+    private const string PagePlan = "tier \"page\" {\n  statewalk \"run\" \"lamp.kdl\" \"--binders\" \"binders.kdl\" \"--page\" \"wall\"\n}\n";
+
+    /// <summary>The lamp at three levels; <paramref name="ui"/> is the driver of the topmost, null for none.</summary>
+    private static SampleGround Lamp(string? ui, string plan = Plan)
+    {
+        var sample = new SampleGround("models");
+        var model = File.ReadAllText(Path.Combine(sample.Repo, "lamp.kdl"));
+        sample.Write("lamp.kdl", model.Replace("fixture \"dark-room\"", "fixture \"dark-room\"\nlevels \"classes\" \"api\" \"ui\"")
+            + "\npage \"wall\" {\n  starts \"Lamp.Off\"\n  actions \"Lamp.*\"\n}\n");
+        sample.Write("binders.kdl", string.Concat(new[] { ("classes", "python3 driver.py"), ("api", "python3 driver.py"), ("ui", ui) }.Where(b => b.Item2 is not null)
+            .Select(b => $"binder \"{b.Item1}\" driver=\"{b.Item2}\" {{\n  performs \"Lamp.*\"\n  observes \"Lamp\"\n}}\n")));
+        // The ui's lamp whose off button does nothing.
+        sample.Write("stuck.py", "import os\nos.environ[\"LAMP_BUG\"] = \"stuck\"\nexec(open(\"driver.py\").read())\n");
+        sample.Write("testwalk.kdl", plan);
+        return sample;
+    }
+
+    private static System.Text.Json.JsonElement Model(SampleRun run) => run.Result.GetProperty("models").GetProperty("list")[0];
+
+    [Fact]
+    public async Task One_node_runs_every_level_and_counts_each()
+    {
+        using var sample = Lamp("python3 driver.py");
+
+        var run = await sample.RunAsync([]);
+
+        Assert.True(run.Exit == 0, run.ToString());
+        Assert.Contains(run.Lines, l => l.Contains("statewalk run lamp.kdl: 16 passed, 0 failed, 0 not checked"));
+        Assert.Contains("LEVELS models lamp.kdl: classes driven (6 judged), api driven (6 judged), ui driven (4 judged)", run.Lines);
+        Assert.Equal(["classes", "api", "ui"], Model(run).GetProperty("levels").EnumerateArray().Select(l => l.GetProperty("level").GetString()));
+        Assert.False(Model(run).TryGetProperty("firstFailedLevel", out _));
+    }
+
+    [Fact]
+    public async Task A_fault_only_the_ui_has_fails_there_and_the_level_is_in_the_event_the_junit_and_the_repro()
+    {
+        using var sample = Lamp("python3 stuck.py");
+        var reports = Path.Combine(sample.Home, "reports");
+        Directory.CreateDirectory(reports);
+        const string Id = "run lamp.kdl > ui > turn_off l1: On -> Off";
+
+        var run = await sample.RunAsync([], new() { ["TESTWALK_TEST_REPORTS"] = reports });
+
+        Assert.True(run.Exit == 1, run.ToString());
+        var fail = run.Of("fail").Single();
+        Assert.Equal(Id, fail.GetProperty("test").GetString());
+        Assert.Equal($"testwalk --tier models --select '{Id}'", fail.GetProperty("repro").GetString());
+        Assert.Contains("; path: turn_on on l1 as ann → turn_off on l1 as ann (", fail.GetProperty("message").GetString());
+        Assert.Contains(run.Lines, l => l.StartsWith("LEVELS models lamp.kdl: ", StringComparison.Ordinal) && l.EndsWith("; the product first differs at ui", StringComparison.Ordinal));
+        Assert.Equal("ui", Model(run).GetProperty("firstFailedLevel").GetString());
+        var junit = System.Xml.Linq.XDocument.Load(Path.Combine(reports, "models-testwalk-models.xml"));
+        Assert.Equal(Id, junit.Descendants("testcase").Single(c => c.Element("failure") is not null).Attribute("name")!.Value);
+
+        // The repro finds its scenario again.
+        var again = await sample.RunAsync(["--tier", "models", "--select", Id]);
+        Assert.True(again.Exit == 1, again.ToString());
+        Assert.Equal(Id, again.Of("fail").Single().GetProperty("test").GetString());
+    }
+
+    [Fact]
+    public async Task A_level_without_a_driver_fails_and_a_driver_that_breaks_ends_only_its_level()
+    {
+        using var none = Lamp(null);
+        using var broken = Lamp("python3 gone.py");
+
+        var refused = await none.RunAsync([]);
+        var faulted = await broken.RunAsync([]);
+
+        Assert.True(refused.Exit == 1, refused.ToString());
+        Assert.Contains("the model has to run at level 'ui', and no binder is at it", refused.Of("fail").Single().GetProperty("message").GetString());
+        Assert.True(faulted.Exit == Testwalk.Reports.CheckExitCodes.Unreadable, faulted.ToString());
+        Assert.Contains(faulted.Lines, l => l.StartsWith("NOT RUN models run lamp.kdl > ui > ", StringComparison.Ordinal));
+        Assert.Contains(faulted.Lines, l => l.Contains("statewalk run lamp.kdl: 12 passed, 0 failed, 0 not checked, 1 not run"));
+    }
+
+    [Fact]
+    public async Task One_page_is_walked_alone_and_the_model_still_owes_its_levels()
+    {
+        // The API and the page share one lamp, in a file. The page alone runs; the tier with every level is beside it.
+        using var sample = Lamp("python3 shared.py", Plan + PagePlan);
+        sample.Write("shared.py", File.ReadAllText(Path.Combine(sample.Repo, "driver.py"))
+            .Replace("    rid, op = ", "    state = json.load(open(\"lamp.json\")) if os.path.exists(\"lamp.json\") else {}\n    rid, op = ")
+            .Replace("def reply(o):\n", "def reply(o):\n    json.dump(state, open(\"lamp.json\", \"w\"))\n"));
+        sample.Write("binders.kdl", File.ReadAllText(Path.Combine(sample.Repo, "binders.kdl")).Replace("driver.py", "shared.py"));
+
+        var run = await sample.RunAsync(["--tier", "page"]);
+
+        Assert.True(run.Exit == 0, run.ToString());
+        Assert.Contains(run.Lines, l => l.Contains("statewalk run lamp.kdl: 4 passed, 0 failed"));
+        Assert.Contains(run.Lines, l => l.StartsWith("UNDRIVEN page lamp.kdl: what drives it, in tier 'models'", StringComparison.Ordinal));
+        Assert.DoesNotContain(run.Lines, l => l.Contains("coverage: "));
+    }
+
+    /// <summary>statewalk by a stand-in that writes down its words and prints a report.</summary>
+    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    private static async Task<(SampleRun Run, string Words)> StandIn(string version, int exit, string report, string node)
+    {
+        using var sample = new SampleGround("models");
+        var bin = Path.Combine(sample.Home, "bin");
+        Directory.CreateDirectory(bin);
+        var statewalk = Path.Combine(bin, "statewalk");
+        File.WriteAllText(statewalk, $"#!/bin/sh\n[ \"$1\" = --version ] && echo 'statewalk {version} (driver protocol 1)' && exit 0\necho \"$*\" >> \"$HOME/words\"\necho '{report}'\nexit {exit}\n");
+        File.SetUnixFileMode(statewalk, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        sample.Write("testwalk.kdl", $"tier \"models\" {{\n  {node}\n}}\n");
+        var run = await sample.RunAsync([], new() { ["PATH"] = bin + ":" + Environment.GetEnvironmentVariable("PATH") });
+        return (run, File.ReadAllText(Path.Combine(sample.Home, "words")));
+    }
+
+    [Theory]
+    [InlineData("\"--binders\" \"b.kdl\"")]
+    [InlineData("\"--binders\" \"b.kdl\" \"--page\" \"wall\"")]
+    public async Task An_older_statewalk_is_told_which_version_is_needed(string words)
+    {
+        if (OperatingSystem.IsWindows()) return; // the stand-in is a shell script
+        const string Refusal = """{"schema":"statewalk.error/1","exitCode":2,"kind":"usage","message":"--binder NAME and --binders FILE go together"}""";
+        var node = $"statewalk \"run\" \"lamp.kdl\" {words}";
+
+        var (old, _) = await StandIn("1.9.0", 2, Refusal, node);
+        var (current, _) = await StandIn("1.10.0", 2, Refusal, node);
+
+        Assert.True(old.Exit == Testwalk.Reports.CheckExitCodes.Missing, old.ToString());
+        Assert.Contains("this needs statewalk 1.10.0 or later", old.Result.GetProperty("reason").GetString());
+        Assert.Contains("the one on PATH is 1.9.0", old.Result.GetProperty("reason").GetString());
+        Assert.True(current.Exit == 1, current.ToString());
+        Assert.Contains("statewalk refused the input", current.Of("fail")[0].GetProperty("message").GetString());
+    }
+
+    [Fact]
+    public async Task A_page_and_its_checkpoint_reach_statewalk_as_written_and_an_unfinished_page_fails()
+    {
+        if (OperatingSystem.IsWindows()) return; // the stand-in is a shell script
+        const string Report = """{"kind":"application","scenarios":[],"page":{"name":"wall","level":"ui","outcome":"incomplete","message":"nothing could be checked on the page","rows":[{"status":"not_bindable","obligation":"Lamp.turn_on l1","note":"no start leads to it"}]}}""";
+
+        var (run, words) = await StandIn("1.10.0", 1, Report, "statewalk \"run\" \"lamp.kdl\" \"--binders\" \"b.kdl\" \"--page\" \"wall\" \"--checkpoint\" \"wall.json\" \"--build\" \"out\"");
+
+        Assert.Equal("run lamp.kdl --binders b.kdl --page wall --checkpoint wall.json --build out --json", words.Trim());
+        Assert.True(run.Exit == 1, run.ToString());
+        var fail = run.Of("fail").Single(e => e.GetProperty("test").GetString() == "run lamp.kdl (page wall)");
+        Assert.Contains("the page was not walked through: nothing could be checked on the page", fail.GetProperty("message").GetString());
+        Assert.Contains("NOT CHECKED models run lamp.kdl (page wall): Lamp.turn_on l1: no start leads to it", run.Lines);
     }
 }

@@ -1036,8 +1036,8 @@ Each node runs `statewalk <command> <args> --json` through the run's ledger, wit
 placeholders. `check` and `tlc` are one test each (`check <model>`, `tlc <model>`), failed by a violation, a deadlock, a
 truncated exploration or a TLC finding, each named in the failure; their exports go beside the tier's reports
 unless the node gives `--out`. `run` is one test per scenario (`run <model> > <scenario>`), a `not_checked`
-scenario a skip; a failed one carries statewalk's expected/observed table and the model's shortest path to
-it into its finding, its live event and its JUnit failure, with a repro that runs it alone through testwalk
+scenario a skip; a failed one carries statewalk's expected/observed table and the shortest path to
+it (from statewalk 1.10.0 on, the smallest one that still failed when it was replayed) into its finding, its live event and its JUnit failure, with a repro that runs it alone through testwalk
 (`testwalk --tier models --select 'run order.kdl > <scenario>'`). Selecting a run node, or one of its scenarios,
 also runs the `gen` node whose `--out` it reads. Unless the node gives `--coverage`, statewalk's coverage goes to
 `.testwalk/coverage/<tier>/<model>.json` in the repository (the model file's name without `.kdl`, with `-<slot>`
@@ -1053,8 +1053,61 @@ and with no product failure the tier is `unreadable`, naming them.
 `tman.run` label. `--select` matches the tests' ids. A models tier takes no `run`, `select`, `driver` or
 `reports` other than `junit`; statewalk must be on PATH.
 
-A `statewalk "run"` node takes either `"--driver"` for one driver or `"--binders" "<file>" "--binder" "<name>"` for the
-drivers listed together in a binders file (see "Binders" in statewalk's `docs/cli.md`), not both.
+A `statewalk "run"` node takes either `"--driver"` for one driver or `"--binders" "<file>"` for the drivers listed together in a
+binders file, not both. With `"--binder" "<name>"` beside it, it runs one of them.
+
+#### One model at every level
+
+This section, `"--page"` included, describes the version after 0.7.0. In 0.7.0 a run node with `"--binders"` still needs `"--binder"`.
+
+A run node with `"--binders"` and no `"--binder"` runs its model at each level of the application that the model names: the classes, the API
+and the UI (statewalk 1.10.0 and later; an older one ends the tier as `missing`, naming the version needed). With statewalk's
+[`samples/order`](https://github.com/standardbeagle/statewalk/tree/main/samples/order):
+
+```kdl
+// order.kdl
+levels "classes" "api" "ui"
+page "my-order" {
+  starts "Order.Draft" "Order.Rejected"
+  actions "Order.submit" "Order.revise" "Order.cancel"
+}
+```
+
+```kdl
+// binders.kdl: a driver for each level (shortened: the sample's api and ui also hand over a session and an id)
+binder "classes" driver="dotnet out/Order.Driver.dll classes" { performs "Order.*"; observes "Order"; }
+binder "api" driver="dotnet out/Order.Driver.dll api" { performs "Order.*"; observes "Order"; }
+binder "ui" driver="dotnet out/Order.Driver.dll ui" { performs "Order.*"; observes "Order"; }
+```
+
+```kdl
+// testwalk.kdl
+tier "models" {
+  statewalk "check" "models/order.kdl"
+  statewalk "run" "models/order.kdl" "--binders" "models/binders.kdl"
+}
+tier "my-order" {
+  named-only
+  statewalk "run" "models/order.kdl" "--binders" "models/binders.kdl" "--page" "my-order"
+}
+```
+
+- It needs no `gen` node: statewalk picks each level's scenarios, every move, pair and refusal for the classes and the API, and every move
+  once for the UI. All levels run, lowest first, also after one that fails.
+- A scenario's test has its level in its name, `run models/order.kdl > ui > <scenario>`, and so in its live event, its JUnit and its repro.
+- The run says how each level went and where the product first differs from the model. What was not checked follows, by reason:
+
+  ```
+  LEVELS models models/order.kdl: classes driven (140 judged), api driven (140 judged), ui driven (25 judged); the product first differs at ui
+  NOT CHECKED models models/order.kdl > ui: Order.approve o1@Draft by manager (state) and 7 more: the driver answered unsupported: the page shows a manager no approve button on this order
+  ```
+
+- The tier's services are started once, for all levels. The node starts no browser of its own: only the driver of the `ui` level does. To run the
+  classes and the API where there is no browser, give each a node with `"--binder"`, and put the UI's in another tier.
+
+`"--page" "<name>"` walks one page of the model alone, for work on that page. statewalk gets to the page through the API, or from the file `"--checkpoint"` names
+(with `"--save-checkpoint"` and `"--build"`; see "Pages" in statewalk's `docs/cli.md`), and walks it through the UI. Its tests are named
+`run models/order.kdl (page my-order) > <scenario>`. It counts for no level and has no coverage file, so the model still needs a node that runs its levels.
 
 `--expect-violation` on a `check` or `tlc` node marks a model that must break: a copy with its protection taken out, kept
 to show that the model can see the defect.
@@ -1093,6 +1146,8 @@ is not counted.
 
 - No `statewalk "run"` node in the whole file names it. This fails `testwalk fast` as well, so a new model fails on its first commit.
 - Its run node ended and judged no scenario: the driver answers `unsupported` to all of them. The failure gives the driver's reason.
+- It names its levels (judged one by one in the version after 0.7.0), and one of them has no run node, had no scenario judged, or is `incomplete` in statewalk's report. The failure names each such level with the
+  reason. A run with `"--driver"` or of one page counts for no level. Tiers that each run one level (`"--binder"`) add up.
 
 A model whose run node is in a tier this run leaves out (a `named-only` one, or because of `--tier`, `--select` or `fast`) does not fail. It counts as undriven, with the
 name of the tier that drives it. A concept model never fails for its driver. testwalk cannot see whether a driver runs the real code: one that keeps
@@ -1113,7 +1168,8 @@ models: 1 driven, 1 undriven, 1 concept
   { "model": "models/order.kdl", "standing": "driven", "unbound": ["Order.archive"] } ] }
 ```
 
-`known` marks a model on the list below, `why` says why a model is undriven or fails, and `unbound` names the actions the driver answers `unsupported` to.
+In the version after 0.7.0, a model that names its levels also has `levels`, each with its `level`, `standing`, number of scenarios `judged`, `why` and `notChecked`, and
+`firstFailedLevel` when the product differs from it. `known` marks a model on the list below, `why` says why a model is undriven or fails, and `unbound` names the actions the driver answers `unsupported` to.
 
 **Models from before this rule go on a list**, at the top level of the test file:
 
@@ -1127,7 +1183,7 @@ the test file at the commit the change starts from (`--base`, else the merge bas
 
 - An entry that is not on the list there fails. A model git sees as renamed keeps its place.
 - The first list takes only models that commit already has. A project that has emptied its list cannot start another.
-- A listed model that is driven, or is a concept, fails until its line is gone. An entry no tier has a node for is refused, as is a glob.
+- A listed model that is driven (at every level, if it names them), or is a concept, fails until its line is gone. An entry no tier has a node for is refused, as is a glob.
 - When git cannot give that commit, the run is `unreadable`, never passed. A shallow clone is the usual cause: use `fetch-depth: 0` in `actions/checkout`.
 
 To write the first list from a run (it reads the models that failed; read it before you commit it, since a model of a design belongs under `kind="concept"`):
