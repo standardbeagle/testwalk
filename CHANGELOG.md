@@ -37,6 +37,9 @@
 - **Batches that restore NuGet packages at the same time no longer break each other.** Each batch has its own `TMPDIR`, and NuGet kept the
   locks of the shared package folder there, so a first run could fail with "Could not find file". Batches and the listing now share
   NuGet's default scratch folder through `NUGET_SCRATCH`, unless you or the tier set it.
+- **A test service that is made again leaves no volume behind.** When `testwalk services up` replaces a container that was created but
+  never started, it now removes the container's unnamed volume too, and the command it prints for a Keycloak with other settings has `-v`.
+  Volumes that have a name are kept ([docs/config.md](docs/config.md#host-test-services)).
 
 ## 0.6.0 (2026-12-29)
 

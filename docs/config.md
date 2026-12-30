@@ -223,6 +223,18 @@ postgres "18" {
 }
 ```
 
+A Postgres container keeps its data in the unnamed volume docker makes for it, since the Postgres images declare one. The
+volume lasts as long as its container: `up` removes a container that was created but never started with `docker rm -v`, which
+takes that container's unnamed volumes and leaves every volume that has a name. When you remove a service by hand, use
+`docker rm -f -v <container>`; without `-v` the volume stays on the host with its databases. The data is in neither of the
+two other places it could be:
+
+- A tmpfs loses its data when the container stops, and a service stops two minutes after its last run, so every start would
+  begin without the projects' migrated templates. It also counts against the container's 2 GB of memory, which all runs on
+  the host share.
+- A named volume stays behind even with `-v`, so whoever removes a container, tman included, would have to remove the
+  volume in a second step.
+
 The test Keycloak can be its own https sign-in provider. When it imports an OIDC provider from an https issuer,
 it has to reach the issuer and trust its certificate, so `up` makes it with a certificate for `sso-provider.standardbeagle.com`, a name that leads to
 the container itself (`--add-host`, no DNS entry), and with the authority that signed it in `conf/truststores`, beside the JVM's
@@ -235,7 +247,7 @@ container.
 
 A Keycloak takes these settings only when it is made. `up` keeps one made with other settings, or whose certificate ends within
 90 days, and says so on stderr: making it again takes the realms of every run on it along. When no run uses it,
-`docker rm -f <container>`, with the name `up` prints, and `testwalk services up` make it again on the same port and admin
+`docker rm -f -v <container>`, with the name `up` prints, and `testwalk services up` make it again on the same port and admin
 password. testwalk up to 0.5.0 keeps the new one too. Until then
 `{oidc.https_issuer}` names an address that Keycloak cannot reach.
 
