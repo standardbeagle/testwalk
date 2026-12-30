@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.7.0 (2026-12-29)
 
 - **testwalk runs on macOS, and on Windows without WSL.** Tiers, drivers and models run there, and a killed run leaves no process
   behind. `postgres` and `keycloak` services still need Linux; the limits are in
@@ -25,8 +25,21 @@
   `summary.json`, for a run that fails too.
 - **A dead link on `PATH` no longer aborts the run.** A link whose target is gone, loops or can't be reached ended testwalk with an
   unhandled exception. It is now passed over, as a shell does, and the next `PATH` folder is searched.
+- **The dotnet driver reports a theory whose cases are known only when it runs** (`DisableDiscoveryEnumeration = true`, or data xUnit
+  can't serialize) as one test under its method's name. It used to fail a passing one with "dotnet test exited 0 without reporting this test".
+- **The dotnet driver runs generic theories** (`Holds<T>(T value)`). Each used to fail with "without reporting this test", because the
+  type arguments in a case's name were taken for part of the method's. In a solution, a test whose argument or message holds a line like
+  `Exit code: 1` no longer makes passing theories fail.
 - **Runs that start at the same time all clean up old Postgres templates.** A run stopped at a template another run had just dropped, and
   passed over one still being dropped, so old templates could outlive it. Runs now take turns, and what can't be dropped no longer keeps the rest.
+- **A run keeps the Postgres template it has just built.** When three other templates of the project were started during its migrations, a
+  run dropped its own and failed. An old template that can't be dropped after a build no longer fails the run either: the setup line says it.
+- **Batches that restore NuGet packages at the same time no longer break each other.** Each batch has its own `TMPDIR`, and NuGet kept the
+  locks of the shared package folder there, so a first run could fail with "Could not find file". Batches and the listing now share
+  NuGet's default scratch folder through `NUGET_SCRATCH`, unless you or the tier set it.
+- **A test service that is made again leaves no volume behind.** When `testwalk services up` replaces a container that was created but
+  never started, it now removes the container's unnamed volume too, and the command it prints for a Keycloak with other settings has `-v`.
+  Volumes that have a name are kept ([docs/config.md](docs/config.md#host-test-services)).
 
 ## 0.6.0 (2026-12-29)
 

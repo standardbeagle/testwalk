@@ -12,7 +12,7 @@ namespace Testwalk.Engine;
 /// What the template a run cloned from is: its name, whether this run built it (ran the migrations)
 /// or found it, and the wall clock of the build, which is the schema's, not the run's setup.
 /// </summary>
-/// <param name="Housekeeping">What the run's template prune or use stamp could not do, said in its step; null when both did their work.</param>
+/// <param name="Housekeeping">What the run's template prune, its drop of the project's old templates or its use stamp could not do, said in its step; null when all did their work.</param>
 public sealed record PostgresTemplate(string Name, bool Built, TimeSpan BuildWall, string? Housekeeping = null);
 
 /// <summary>The migrations exited non-zero: the template is not made and no tier runs.</summary>
@@ -78,6 +78,7 @@ public sealed class RunPostgres(HostService service, PostgresPlan plan, string r
         try
         {
             var housekeeping = await PruneTemplatesAsync(session, template, ct);
+            string? undropped = null;
             var built = false;
             var buildWall = TimeSpan.Zero;
             if (!await EnsureGroupsAndLockAsync(session, key.Lock, template, ct))
@@ -90,7 +91,7 @@ public sealed class RunPostgres(HostService service, PostgresPlan plan, string r
                     await BuildTemplateAsync(session, template, migrate, hold, ct);
                     buildWall = time.GetElapsedTime(started);
                     built = true;
-                    await DropOldTemplatesAsync(session, key.Project, ct);
+                    undropped = await DropOldTemplatesAsync(session, key.Project, template, ct);
                 }
                 // Down to shared without a moment unlocked, so no build can start between.
                 await LockAsync(session, "pg_advisory_lock_shared", key.Lock, ct);
@@ -127,7 +128,7 @@ public sealed class RunPostgres(HostService service, PostgresPlan plan, string r
             })
                 await grant.ExecuteNonQueryAsync(ct);
             var unstamped = await StampUseAsync(session, template, ct);
-            return (new PostgresTemplate(template, built, buildWall, string.Join("; ", new[] { housekeeping, unstamped }.OfType<string>()) is { Length: > 0 } said ? said : null),
+            return (new PostgresTemplate(template, built, buildWall, string.Join("; ", new[] { housekeeping, undropped, unstamped }.OfType<string>()) is { Length: > 0 } said ? said : null),
                 owner, app);
         }
         finally
@@ -259,19 +260,30 @@ public sealed class RunPostgres(HostService service, PostgresPlan plan, string r
     /// <summary>
     /// Drops all but the newest <see cref="TemplatesKept"/> of the project's templates, each only
     /// when its own lock is free (no run is cloning or building it at this moment; one that is keeps
-    /// it until a later build).
+    /// it until a later build). <paramref name="current"/>, which the run just built, is always one of
+    /// those kept: a template is as old as the start of its build, so others can be newer already,
+    /// and its lock, which this session holds, would not stop the drop. Says what it could not drop.
     /// </summary>
-    private static async Task DropOldTemplatesAsync(NpgsqlConnection session, string project, CancellationToken ct)
+    private static async Task<string?> DropOldTemplatesAsync(NpgsqlConnection session, string project, string current, CancellationToken ct)
     {
-        var old = new List<string>();
-        await using (var list = new NpgsqlCommand("select datname from pg_database where datname like $1 order by oid desc offset $2", session))
+        try
         {
-            list.Parameters.AddWithValue($"wtt\\_tpl\\_{project}\\_%");
-            list.Parameters.AddWithValue(TemplatesKept);
-            await using var rows = await list.ExecuteReaderAsync(ct);
-            while (await rows.ReadAsync(ct)) old.Add(rows.GetString(0));
+            var old = new List<string>();
+            await using (var list = new NpgsqlCommand("select datname from pg_database where datname like $1 and datname <> $2 order by oid desc offset $3", session))
+            {
+                list.Parameters.AddWithValue($"wtt\\_tpl\\_{project}\\_%");
+                list.Parameters.AddWithValue(current);
+                list.Parameters.AddWithValue(TemplatesKept - 1);
+                await using var rows = await list.ExecuteReaderAsync(ct);
+                while (await rows.ReadAsync(ct)) old.Add(rows.GetString(0));
+            }
+            var kept = await TryDropTemplatesAsync(session, old, ct);
+            return kept is [] ? null : $"old templates: {string.Join(", ", kept)}";
         }
-        foreach (var name in old) await TryDropTemplateAsync(session, name, ct);
+        catch (PostgresException e)
+        {
+            return $"old templates not dropped ({e.SqlState} {e.MessageText})";
+        }
     }
 
     /// <summary>
@@ -288,7 +300,7 @@ public sealed class RunPostgres(HostService service, PostgresPlan plan, string r
     private static async Task<string?> PruneTemplatesAsync(NpgsqlConnection session, string current, CancellationToken ct)
     {
         var doomed = new List<string>();
-        var kept = new List<string>();
+        List<string> kept;
         try
         {
             // Bounded below the command timeout, which would end the run: a wait this long is said like any failure here, and the run goes on.
@@ -315,17 +327,7 @@ public sealed class RunPostgres(HostService service, PostgresPlan plan, string r
                     await using var rows = await list.ExecuteReaderAsync(ct);
                     while (await rows.ReadAsync(ct)) doomed.Add(rows.GetString(0));
                 }
-                foreach (var name in doomed)
-                {
-                    try
-                    {
-                        await TryDropTemplateAsync(session, name, ct);
-                    }
-                    catch (PostgresException e)
-                    {
-                        kept.Add($"{name} not dropped ({e.SqlState} {e.MessageText})");
-                    }
-                }
+                kept = await TryDropTemplatesAsync(session, doomed, ct);
             }
             finally
             {
@@ -356,6 +358,24 @@ public sealed class RunPostgres(HostService service, PostgresPlan plan, string r
         {
             return $"template use not stamped ({e.SqlState} {e.MessageText})";
         }
+    }
+
+    /// <summary>Drops each of <paramref name="names"/> as <see cref="TryDropTemplateAsync"/> does; one Postgres refuses to drop is returned with why, and stops none after it.</summary>
+    private static async Task<List<string>> TryDropTemplatesAsync(NpgsqlConnection session, List<string> names, CancellationToken ct)
+    {
+        var kept = new List<string>();
+        foreach (var name in names)
+        {
+            try
+            {
+                await TryDropTemplateAsync(session, name, ct);
+            }
+            catch (PostgresException e)
+            {
+                kept.Add($"{name} not dropped ({e.SqlState} {e.MessageText})");
+            }
+        }
+        return kept;
     }
 
     /// <summary>Drops the template <paramref name="name"/> when its lock is free: no run is cloning or building it. One already gone is dropped.</summary>
