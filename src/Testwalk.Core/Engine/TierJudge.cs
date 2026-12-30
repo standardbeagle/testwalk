@@ -41,6 +41,9 @@ public sealed record TierVerdict(TestTier Tier, TierSelection Selection, TierMea
 
     public ImmutableArray<Finding> Disclosed { get; init; } = [];
 
+    /// <summary>What a <c>--reached</c> run left out of the tier; null in any other run.</summary>
+    public LeftOut? LeftOut { get; init; }
+
     /// <summary>How many of its tests a run that was cut short had proved: counted in its measure, not run again.</summary>
     public int Kept { get; init; }
 

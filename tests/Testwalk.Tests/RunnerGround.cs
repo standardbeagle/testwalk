@@ -333,9 +333,23 @@ public sealed class RunnerGround : IDisposable
     public static bool Ended(int pid) =>
         RunProcesses.Host.Find(pid) is not { } found || !RunProcesses.Host.Lives(found) || (OperatingSystem.IsLinux() && ProcFs.KillPending(pid));
 
+    /// <summary>
+    /// Windows counts a killed process as ended a moment before it lets go of its working directory, so there the delete is tried
+    /// again, for 10 s at most. One that a run left behind holds it for longer, and still fails the test.
+    /// </summary>
     public void Dispose()
     {
-        if (Directory.Exists(Root)) Directory.Delete(Root, recursive: true);
+        for (var since = System.Diagnostics.Stopwatch.StartNew(); Directory.Exists(Root); Thread.Sleep(20))
+        {
+            try
+            {
+                Directory.Delete(Root, recursive: true);
+            }
+            catch (IOException) when (OperatingSystem.IsWindows() && since.Elapsed < TimeSpan.FromSeconds(10))
+            {
+                // Still held: tried again.
+            }
+        }
     }
 }
 

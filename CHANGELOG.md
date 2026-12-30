@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **`testwalk --reached` runs only what a change reaches**, with builds and services: the tests that are new, failed recently or are
+  related to the change, and the models of the modules it reaches. A changed file in no module runs everything and is named. The
+  output says per tier how many tests and models were left out ([docs/config.md](docs/config.md#testwalk---reached-only-what-a-change-reaches)).
+  A changed test or model file now also counts as a change to its module when a run orders its tests.
 - **One node runs a model through every level of the application.** `statewalk "run" "models/order.kdl" "--binders" "models/binders.kdl"`, without `"--binder"`,
   runs the classes, the API and the UI as the model names them. Each scenario is a test with its level in its name, and the result says at which level the product
   first differs. A level that nothing drives fails the model, as an undriven model does. Needs statewalk 1.10.0; an older one is told so

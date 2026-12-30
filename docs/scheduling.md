@@ -20,6 +20,9 @@ within the bucket, cuts the order into batches of about a target duration, and r
    the long tail.
 6. **The rest**, longest first, so the slowest tests start while there is still the most work to overlap.
 
+`testwalk --reached` (in the version after 0.7.0) runs buckets 1 to 4 and leaves out 5 and 6
+([config.md](config.md#testwalk---reached-only-what-a-change-reaches)).
+
 Within buckets 1 to 5 a test is ranked by its chance of failing per second it takes: a quick test likely to
 fail runs before a slow one. The order is a pure function of the history and the change, so the same inputs
 give the same order.
@@ -157,7 +160,8 @@ again, it goes on.
 
 The changed files are what differs between the base and the working tree, committed or not, plus untracked
 files git does not ignore. The base is `--base <ref>`, else the merge base with `origin/HEAD` (or
-`origin/main`, `origin/master`), else `HEAD`. Outside git the change is empty and history alone orders.
+`origin/main`, `origin/master`), else `HEAD`. Outside git the change is empty and history alone orders;
+`testwalk --reached` then runs everything.
 
 ## The history
 

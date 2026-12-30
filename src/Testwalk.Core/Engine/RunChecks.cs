@@ -13,7 +13,7 @@ namespace Testwalk.Engine;
 /// still fail with every tier green (its budget, a leaked credential, a survivor of its teardown): the last check
 /// then carries that, so a red run never reads as green.</para>
 /// </summary>
-public sealed class RunChecks(CheckReporter reporter, RunLedger ledger, CredentialScan scan, string repo, ImmutableArray<string> selection)
+public sealed class RunChecks(CheckReporter reporter, RunLedger ledger, CredentialScan scan, string repo, ImmutableArray<string> selection, Reach? reach = null)
 {
     private readonly SourceLocations _places = new(repo);
     private readonly HashSet<Finding> _told = [];
@@ -39,7 +39,7 @@ public sealed class RunChecks(CheckReporter reporter, RunLedger ledger, Credenti
     {
         if (_tier is { } current && current.Tier == tier) return;
         TellTier([], null);
-        var command = Drivers.Shell.Join(["testwalk", "--tier", tier.Name, .. selection.IsEmpty ? [] : (string[])["--select", .. selection]]);
+        var command = Drivers.Shell.Join(["testwalk", .. reach?.Argv ?? [], "--tier", tier.Name, .. selection.IsEmpty ? [] : (string[])["--select", .. selection]]);
         _tier = (tier, reporter.Begin(new CheckStart("test", $"testwalk {tier.Name}", scan.Redact(command)), ledger.CheckOpened));
     }
 

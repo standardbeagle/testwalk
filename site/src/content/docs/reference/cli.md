@@ -7,6 +7,7 @@ description: Every testwalk command and option.
 testwalk [--tier <name>,...] [--select <item>...]   run the tiers
          [--fail-fast] [--no-schedule] [--no-history] [--resume] [--base <ref>] [--batch-target <duration>] [--slots <n>] [--events stdout|none]
          [--notify beagleterm[=<to>]] [--notify-command <shell>]
+testwalk --reached [--base <ref>] [--tier ...]      run only the tests and models a change reaches
 testwalk history [--tier <name>] [--json]           what the history says, likeliest to fail first
 testwalk kills <folder> [--json]                    which test catches which fault
 testwalk driver <name>                              serve a built-in driver on stdin/stdout
@@ -26,6 +27,7 @@ testwalk --version
 |---|---|
 | `--tier a,b` | run only these tiers (a `named-only` tier runs only when named) |
 | `--select <item>...` | run only matching tests; takes the rest of the line |
+| `--reached` | (after 0.7.0) run only what the change reaches, and say what was left out ([below](#testwalk---reached)); not with `--select`, `--no-schedule`, `--no-history` or `--resume` |
 | `--fail-fast` | stop a driver tier after the batch with its first failure that is not a flake |
 | `--no-schedule` | run a driver tier in the driver's listed order |
 | `--slots <n>` | how many batches of a `parallel` driver run at once, for every tier (default each tier's `slots`, else half the cores) |
@@ -38,6 +40,21 @@ testwalk --version
 | `--notify-command '<shell>'` | run a command per failure, with the event JSON on stdin |
 
 Options come before `--select`, which takes the rest of the line.
+
+## testwalk --reached
+
+It comes with the version after 0.7.0; the 0.7.0 package does not have it.
+
+A quick check while you work, with builds and services. It does not replace the full run before a merge.
+
+- Driver tiers run the tests that are new, failed recently, sit beside the change, or are reached by it.
+- Models tiers run the models of each [module](/testwalk/reference/config/#modules-isolation-selection-and-reach) the change is in,
+  and of the modules that use it.
+- Other tiers run whole, unless they have a `watch` that the change does not match.
+
+A changed file in no module runs everything, and the run names that file. So does a change git cannot tell. Each tier's line and the
+result give how many tests or models were left out, and name the tiers that did not run.
+([Details](/testwalk/reference/config/#testwalk---reached-only-what-a-change-reaches))
 
 ## Output
 

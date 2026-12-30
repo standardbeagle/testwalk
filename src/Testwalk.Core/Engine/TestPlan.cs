@@ -78,9 +78,12 @@ public sealed record TestTier(
 
     /// <summary>
     /// The paths that reach the tier in <c>testwalk fast</c> (<c>watch "src/**/*.kw"</c>), beside each model node's own
-    /// directory; empty when it declares none.
+    /// directory, and in <c>testwalk --reached</c>, unless it has a driver; empty when it declares none.
     /// </summary>
     public ImmutableArray<PathGlob> Watch { get; init; } = [];
+
+    /// <summary>Whether a <see cref="Watch"/> glob matches one of <paramref name="files"/>, named from the test file's directory.</summary>
+    public bool Watches(IEnumerable<string> files) => files.Any(f => Watch.Any(g => g.Matches(f)));
 
     /// <summary>The tier's own environment (<c>env "NAME" "value"</c>), set for every process the tier runs, after the run's contract.</summary>
     public ImmutableArray<KeyValuePair<string, string>> Env { get; init; } = [];
