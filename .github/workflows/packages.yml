@@ -91,5 +91,19 @@ jobs:
           merge-multiple: true
           path: nupkg
       - run: |
-          dotnet tool install Testwalk --tool-path tool --source "$PWD/nupkg"
+          # Testwalk from these packages only, never one already published; on macOS the SDK takes a launcher from nuget.org as well.
+          cat > nuget.config <<'EOF'
+          <configuration>
+            <packageSources>
+              <clear />
+              <add key="packed" value="nupkg" />
+              <add key="nuget.org" value="https://api.nuget.org/v3/index.json" />
+            </packageSources>
+            <packageSourceMapping>
+              <packageSource key="packed"><package pattern="Testwalk*" /></packageSource>
+              <packageSource key="nuget.org"><package pattern="*" /></packageSource>
+            </packageSourceMapping>
+          </configuration>
+          EOF
+          dotnet tool install Testwalk --tool-path tool --configfile nuget.config
           ./tool/testwalk --version
