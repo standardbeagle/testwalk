@@ -87,7 +87,8 @@ public sealed partial class TestHistory
         foreach (var observation in seen) history.Observe(observation, now);
         history.Prune(now);
         var temp = $"{path}.{Environment.ProcessId}.tmp";
-        await System.IO.File.WriteAllBytesAsync(temp, JsonSerializer.SerializeToUtf8Bytes(new Stored(1, [.. history._records.Values]), StoredJson.Default.Stored), ct);
+        await using (var file = System.IO.File.Create(temp))
+            await JsonSerializer.SerializeAsync(file, new Stored(1, [.. history._records.Values]), StoredJson.Default.Stored, ct);
         System.IO.File.Move(temp, path, overwrite: true);
         return history;
     }
