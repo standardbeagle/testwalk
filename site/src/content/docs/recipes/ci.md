@@ -44,6 +44,10 @@ jobs:
 Add `dotnet tool install -g Statewalk` for a models tier, and Go, Node or CMake setup steps for their drivers.
 GitHub's Ubuntu runners have docker, which `postgres`, `keycloak` and `statewalk tlc` need.
 
+After testwalk 0.8.0, that directory also holds a file with one line per run, which
+[`testwalk stats`](/testwalk/reference/cli/#testwalk-stats) reads. To compare CI runs on your own machine, let the job keep its
+`summary.json` and [add its record to your file](/testwalk/reference/config/#the-record-of-a-run-on-another-machine).
+
 ## Any CI
 
 ```sh

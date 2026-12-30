@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **testwalk keeps a record of every run, and `testwalk stats` compares two commits.** Each run adds one line to a file beside its
+  history: commit, versions, machine, selection, result, each tier's counts and times, the models' counts and the peak memory (Linux).
+  No test is named in it and it stays on the machine; `--no-history` writes none. `testwalk stats --since <ref|date>` shows each tier's
+  runs, failures, median times and flakes, and a commit against `HEAD`. `testwalk stats --at <ref>` prints the commands that measure an
+  older commit. `summary.json` has the line as `record` ([docs/scheduling.md](docs/scheduling.md#the-runs)).
+
 ## 0.8.0 (2026-12-30)
 
 - **`testwalk --reached` runs only what a change reaches**, with builds and services: the tests that are new, failed recently or are

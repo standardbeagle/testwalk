@@ -9,6 +9,8 @@ testwalk [--tier <name>,...] [--select <item>...]   run the tiers
          [--notify beagleterm[=<to>]] [--notify-command <shell>]
 testwalk --reached [--base <ref>] [--tier ...]      run only the tests and models a change reaches
 testwalk history [--tier <name>] [--json]           what the history says, likeliest to fail first
+testwalk stats [--json] [--since <ref|date>]        the runs recorded here, per tier; with a ref, that commit against HEAD
+testwalk stats --at <ref>...                        print the commands that measure an older commit
 testwalk kills <folder> [--json]                    which test catches which fault
 testwalk driver <name>                              serve a built-in driver on stdin/stdout
 testwalk reap                                       tear down what dead runs left
@@ -32,7 +34,7 @@ testwalk --version
 | `--no-schedule` | run a driver tier in the driver's listed order |
 | `--slots <n>` | how many batches of a `parallel` driver run at once, for every tier (default each tier's `slots`, else half the cores) |
 | `--batch-target <duration>` | the duration each driver batch aims at, for every tier (default each tier's `batch-target`, else `20s`) |
-| `--no-history` | neither read nor write the history |
+| `--no-history` | neither read nor write the history, and add no line to the file of runs |
 | `--resume` | go on from a run of the same inputs that was cut short: only the tests it had not proved run ([details](/testwalk/reference/scheduling/#going-on-from-a-run-that-was-cut-short)) |
 | `--base <ref>` | the change is what differs from `<ref>` (default: the merge base with `origin/HEAD`); `known-undriven` is compared with it too |
 | `--events none` | leave stdout to the result line alone |
@@ -68,6 +70,7 @@ result give how many tests or models were left out, and name the tiers that did 
 ## Other commands
 
 - `testwalk history` prints each test with its chance of failing, likeliest first. `--json` for tools.
+- `testwalk stats` shows the runs over time. See [below](#testwalk-stats).
 - `testwalk kills <folder>` ranks tests by the faults they catch. See [below](#testwalk-kills).
 - `testwalk driver <name>` serves a built-in driver on stdin and stdout, for debugging one by hand.
 - `testwalk reap` removes what dead runs left: databases, roles, realms, containers, processes.
@@ -86,6 +89,24 @@ result give how many tests or models were left out, and name the tiers that did 
   the repository's file declares (Postgres 18 and Keycloak 26 without one); `status` shows them. Each run makes
   its own database, roles and realm inside them, and drops them after. A Keycloak made with other settings than this
   version's is kept, and `up` prints how to make it again.
+
+## testwalk stats
+
+Not in a release yet: it comes after testwalk 0.8.0.
+
+Every run adds one line to a file beside the history: its time, commit, versions, machine, selection and result, and each tier's counts
+and times. No test is named in it, and it stays on your machine. ([All fields](/testwalk/reference/scheduling/#the-runs))
+
+```sh
+testwalk stats                       # each tier: runs, failures, median times, flakes
+testwalk stats --since 2026-12-01    # the runs since a date (UTC)
+testwalk stats --since v1.4.0        # the runs since a commit, and that commit against HEAD
+testwalk stats --at v1.4.0           # the commands that measure that commit; run them yourself
+```
+
+Machines and numbers of cores are kept apart, as times are only comparable on the same ones. A comparison counts only runs on an
+unchanged tree. `--json` prints the same for tools. To bring in a CI job's runs, see
+[the record of a run on another machine](/testwalk/reference/config/#the-record-of-a-run-on-another-machine).
 
 ## testwalk kills
 

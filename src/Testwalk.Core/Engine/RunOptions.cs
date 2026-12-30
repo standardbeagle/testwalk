@@ -32,6 +32,9 @@ public sealed record RunOptions(bool Schedule, bool FailFast, ImmutableArray<str
     /// <summary>Where the run tells its terminal how far it is; null tells none.</summary>
     public Notify.ProgramStatus? Status { get; init; }
 
+    /// <summary>What the run's record says of the command line and the tree (<see cref="Scheduling.RunHistory"/>); null makes no record.</summary>
+    public Scheduling.RunAsked? Asked { get; init; }
+
     /// <summary>The command that runs one test of a tier alone.</summary>
     public ImmutableArray<string> ReproFor(string tier, string test) => ["testwalk", "--tier", tier, "--select", test];
 

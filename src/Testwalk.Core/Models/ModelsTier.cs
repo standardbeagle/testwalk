@@ -522,13 +522,23 @@ public sealed class ModelsTier(TestTier tier, Notifier notifier, TextWriter line
     {
         var modelHasThem = refused.Stderr.Contains("unknown node 'levels'", StringComparison.Ordinal) || refused.Stderr.Contains("unknown node 'page'", StringComparison.Ordinal);
         if (!check.EveryLevel && check.Page is null && !modelHasThem) return;
-        var said = await processes.RunAsync($"tier '{tier.Name}' statewalk version", ["statewalk", "--version"], variables, ct);
-        // "statewalk 1.8.0 (driver protocol 1)", or "1.8.0+<commit>".
-        var word = said.Stdout.Split((char[])[' ', '\n', '\r'], StringSplitOptions.RemoveEmptyEntries).ElementAtOrDefault(1) ?? "";
-        if (!Version.TryParse(word.Split('+', '-')[0], out var version) || version >= ModelCheck.LevelsSince) return;
+        if (await StatewalkVersionAsync($"tier '{tier.Name}' statewalk version", processes, variables, ct) is not { } said) return;
+        var version = Number(said)!;
+        if (version >= ModelCheck.LevelsSince) return;
         throw new CheckToolMissingException($"{check.Id}: this needs statewalk {ModelCheck.LevelsSince} or later, which runs a model at each level it names and walks one page alone; "
             + $"the one on PATH is {version} (`dotnet tool update --global Statewalk`)");
     }
+
+    /// <summary>The version the statewalk on PATH says it is, a build's commit with it; null when it says none.</summary>
+    public static async Task<string?> StatewalkVersionAsync(string label, LedgeredProcesses processes, IReadOnlyDictionary<string, string> variables, CancellationToken ct)
+    {
+        var said = await processes.RunAsync(label, [ModelCheck.Statewalk, "--version"], variables, ct);
+        // "statewalk 1.8.0 (driver protocol 1)", or "1.8.0+<commit>".
+        var word = said.Stdout.Split((char[])[' ', '\n', '\r'], StringSplitOptions.RemoveEmptyEntries).ElementAtOrDefault(1);
+        return word is not null && Number(word) is not null ? word : null;
+    }
+
+    private static Version? Number(string version) => Version.TryParse(version.Split('+', '-')[0], out var number) ? number : null;
 
     /// <summary>Where statewalk writes a run node's coverage: this run's own reports, so no other writer shares the path.</summary>
     private static string RunCoverage(string reports, ModelCheck check) => Path.Combine(reports, $"statewalk-coverage-{check.Slot}.json");

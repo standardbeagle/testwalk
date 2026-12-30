@@ -16,6 +16,9 @@ public sealed record ProcStat(int Pid, int ParentPid, int ProcessGroup, char Sta
     // PF_EXITING: the kernel has begun the process's exit and nothing can stop it now.
     private const uint Exiting = 0x4;
 
+    /// <summary>The pages of memory it holds; 0 where the system's listing does not say.</summary>
+    public long ResidentPages { get; init; }
+
     /// <summary>Whether the process has ended or is past the point of no return: a zombie, dead, or exiting.</summary>
     public bool HasEnded => State is 'Z' or 'X' || (Flags & Exiting) != 0;
 }
@@ -64,7 +67,7 @@ public static class ProcFs
         var text = Encoding.ASCII.GetString(buffer[..length]);
         // The command name is parenthesised and may hold spaces or parentheses, so fields are
         // counted from the last ')': state(0), ppid, pgrp, session, tty, tpgid, flags(6), ...
-        // utime(11) stime cutime cstime ... starttime(19).
+        // utime(11) stime cutime cstime ... starttime(19) vsize rss(21).
         var nameEnd = text.LastIndexOf(')');
         var nameStart = text.IndexOf('(') + 1;
         var f = text[(nameEnd + 2)..].Split(' ');
@@ -72,7 +75,7 @@ public static class ProcFs
             f[0][0], uint.Parse(f[6], CultureInfo.InvariantCulture), long.Parse(f[19], CultureInfo.InvariantCulture),
             long.Parse(f[11], CultureInfo.InvariantCulture) + long.Parse(f[12], CultureInfo.InvariantCulture),
             long.Parse(f[13], CultureInfo.InvariantCulture) + long.Parse(f[14], CultureInfo.InvariantCulture),
-            text[nameStart..nameEnd]);
+            text[nameStart..nameEnd]) { ResidentPages = long.Parse(f[21], CultureInfo.InvariantCulture) };
     }
 
     /// <summary>Whether the process that had <paramref name="pid"/> and began at <paramref name="startTime"/> still runs.</summary>
