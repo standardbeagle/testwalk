@@ -147,7 +147,7 @@ public sealed class KeycloakServiceSmokeTests(KeycloakServiceFixture services) :
         finally
         {
             using var cleanup = new CancellationTokenSource(TimeSpan.FromMinutes(1));
-            await Docker.RunAsync(["rm", "-f", half.Container], null, cleanup.Token);
+            await Docker.RunAsync(["rm", "-f", "-v", half.Container], null, cleanup.Token);
         }
     }
 
@@ -168,14 +168,14 @@ public sealed class KeycloakServiceSmokeTests(KeycloakServiceFixture services) :
             var up = await ground.Run("services", "up");
 
             Assert.Contains($"{old.Container} was made with other settings than this build's", up.Stderr);
-            Assert.Contains($"`docker rm -f {old.Container}` and `testwalk services up`", up.Stderr);
+            Assert.Contains($"`docker rm -f -v {old.Container}` and `testwalk services up`", up.Stderr);
             Assert.Contains($"{old.Container}: kept", up.Stdout);
             Assert.Equal(id.Trim(), (await Docker.RunAsync(["container", "inspect", "-f", "{{.Id}}", old.Container], null, _deadline.Token)).Trim());
         }
         finally
         {
             using var cleanup = new CancellationTokenSource(TimeSpan.FromMinutes(1));
-            await Docker.RunAsync(["rm", "-f", old.Container], null, cleanup.Token);
+            await Docker.RunAsync(["rm", "-f", "-v", old.Container], null, cleanup.Token);
         }
     }
 }
