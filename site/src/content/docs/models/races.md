@@ -35,7 +35,8 @@ Two worked examples, both public:
   same interleavings.
 
 The pause-point machinery both projects built by hand is now a package, `Statewalk.Seams`, beside
-Statewalk.DriverKit, on nuget.org since statewalk 1.2.0. Go and C++ use the same pattern with build tags and `#ifdef` (below).
+Statewalk.DriverKit, on nuget.org since statewalk 1.2.0. `testwalk init models <language> --seams`
+writes the same for Go, Node, Python, Rust and C++ (below).
 
 ## 1. Model the threads, not the feature
 
@@ -173,46 +174,56 @@ await seams.SettleAsync("s1", sweep);     // Parked, Ended or Blocked, on the di
 seams.Go("s1");
 ```
 
-### Go: build tags
+### Go, Node, Python, Rust and C++: `testwalk init models <language> --seams`
 
-```go
-// seams_on.go
-//go:build statewalk_seams
+Go works in testwalk 0.8.0; the other languages come after it.
 
-package seams
+testwalk writes the pause points into your repository, as files of yours to change:
 
-// At parks the calling goroutine when the driver armed point (see the driver's protocol).
-func At(point string) { hook(point) }
+| Language | A pause point | Written to | Kept by | The test that a normal build holds none |
+|---|---|---|---|---|
+| Go | `if seams.Enabled { seams.At("a.b") }` | `internal/seams` | `go build -tags statewalk` | `go test ./internal/seams` |
+| Node, TypeScript | the comment `// seam: a.b` | `models/seams` | `node --import ./models/seams/register.mjs app.mjs` | `node --test models/seams/statewalk_seams.test.mjs` |
+| Python | the comment `# seam: a.b` | `models/seams` | `python3 models/seams/statewalk_seams.py app.py` | `python3 models/seams/test_statewalk_seams.py` |
+| Rust | `statewalk_seams::seam!("a.b");` | `models/seams`, a crate | `--features statewalk` | `cargo test --manifest-path models/seams/Cargo.toml --test absence` |
+| C++ | `STATEWALK_SEAM("a.b");` | `models/seams`, a header | `-DSTATEWALK_SEAMS` | `models/seams/absence_test.cpp`, built and given your programs |
+
+Put the point on a line of its own between two steps that can race. The driver, in the same process, arms a point,
+starts the step, waits until it settles and lets it go. In Python:
+
+```python
+import statewalk_seams as seams
+seams.install()                          # before the product is imported
+from shop import orders
+
+seams.arm("orders.approve.read")
+step = pool.submit(orders.approve, 7)
+outcome = seams.settle(step)             # "parked", "ended" or "blocked", as for .NET
+if outcome.kind == "parked":
+    outcome.parked.release()
 ```
 
-```go
-// seams_off.go
-//go:build !statewalk_seams
+The head of each file shows the same for its language, and how to add it to your build.
 
-package seams
+- **Python and Node have no compile step**, so a point there is a comment. Only the driver's process turns it into a call,
+  as it loads the source. Run the driver on the sources: a bundle may have dropped the comments. Node needs 22.15 or later.
+- **Async code.** In a Python coroutine write `# seam-async: a.b`. In a Node function that is not async write
+  `// seam-sync: a.b`, which stops the whole thread, so only a driver in another process can let it go. A Rust point
+  stops its whole thread: give a driven async program a worker thread per actor.
 
-// At is a no-op the compiler inlines away; no point's name survives in the binary.
-func At(string) {}
+**A step in another process.** The Node, Python, Rust and C++ files have a `SeamDirectory` too, with the files and
+variables of .NET's, so a driver in one language can stop a program in another. In Python:
+
+```python
+folder = seams.SeamDirectory(path)
+folder.arm("a1", "orders.approve.read")
+step = subprocess.Popen([sys.executable, seams.__file__, "app.py", "approve", "7"], env=folder.environment_for("a1"))
+folder.settle("a1", step)
+folder.go("a1")
 ```
 
-The driver builds with `go build -tags statewalk_seams`; the shipped build has no tag. Tag goroutines with a
-`context.Context` value for the actor (Go has no goroutine-local state), and pass it to `At(ctx, point)`.
-
-### C++: a macro
-
-```cpp
-// seams.h
-#ifdef STATEWALK_SEAMS
-void statewalk_seam(const char* point);   // defined in seams.cpp, compiled only with the define
-#define SEAM(point) statewalk_seam(point)
-#else
-#define SEAM(point) ((void)0)
-#endif
-```
-
-`SEAM("index.swap");` at each step boundary. Only the driver's build target adds `-DSTATEWALK_SEAMS` and compiles
-`seams.cpp` (a thread-local actor name, a mutex and a condition variable per armed point). Key the actor on a
-`thread_local` set when the driver starts each actor's thread.
+A process that nobody lets go continues after two minutes. Go's files have no such folder: drive Go steps in the
+driver's own process.
 
 ## 4. Prove the pause points are not shipped
 
@@ -231,10 +242,23 @@ It fails when the assembly references `Statewalk.Seams` (an assembly or a type r
 names, as metadata (UTF-8) or as a string literal (UTF-16). Run the same check over the published binaries in
 packaging (BeagleTerm's `scripts/verify-package.ps1` does).
 
-Go: `go build ./cmd/app && ! strings app | grep -q 'poll.started'`, as a test that builds without the tag.
+Go, Node, Python, Rust and C++: run the test that `--seams` wrote, from the table above. It looks for every point's name
+in what your normal build makes, so give each point a dotted name that appears nowhere else, and put your release's build
+flags, folder or programs where the test says.
 
-C++: `nm -C app | grep -q statewalk_seam && exit 1`, plus `strings app | grep` for the points' names, over the
-release target.
+## Races nobody modelled
+
+Pause points cover the orders you name. A race detector finds unguarded access in whatever your tests run: put
+`go test -race`, or tests built with ThreadSanitizer, in a tier.
+
+After testwalk 0.8.0, testwalk reads the detector's reports and makes each race a failed result with a name, such as
+`data race at cache.go:41 and cache.go:58`, with both stacks:
+
+- The `go` driver (with `"--" "-race"`) and the `gtest` driver give a race to the test its stacks name, even when the
+  tool printed it under another test or called the test passed. A race of no test is a result of its own.
+- The `ctest` driver adds the race to its failed test. ctest shows no output of a test that passed, so keep
+  ThreadSanitizer's exit code (66) as it is.
+- In a tier with a plain command, every race in the command's output fails the tier, also when the command exits 0.
 
 ## What the driven runs found
 
