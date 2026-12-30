@@ -293,7 +293,8 @@ public sealed class DotnetDriverTests
         using var sample = new SampleGround("dotnet");
         WriteVstestProject(sample);
         sample.Write("Old.Tests/Directory.Build.props", "<Project><PropertyGroup><RunSettingsFilePath>$(MSBuildThisFileDirectory)short.runsettings</RunSettingsFilePath></PropertyGroup></Project>");
-        sample.Write("Old.Tests/short.runsettings", "<RunSettings><RunConfiguration><TestSessionTimeout>5000</TestSessionTimeout></RunConfiguration></RunSettings>");
+        // The limit also covers the start of the test host, so it leaves a slow machine time to get to the first row's result.
+        sample.Write("Old.Tests/short.runsettings", "<RunSettings><RunConfiguration><TestSessionTimeout>30000</TestSessionTimeout></RunConfiguration></RunSettings>");
         sample.Write("Old.Tests/SlowTests.cs", """
             namespace Slow;
 
@@ -305,7 +306,8 @@ public sealed class DotnetDriverTests
                 [Xunit.MemberData(nameof(Rows), DisableDiscoveryEnumeration = true)]
                 public void Hangs_on_the_second(int row)
                 {
-                    if (row == 2) System.Threading.Thread.Sleep(60_000);
+                    if (row == 1) System.Threading.Thread.Sleep(6_000); // stands in for a test host that is slow to start
+                    else System.Threading.Thread.Sleep(300_000); // far past the limit: a session that is not stopped passes, and this test fails
                 }
             }
             """);
