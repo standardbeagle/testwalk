@@ -33,7 +33,9 @@ public static partial class ReportXml
         text = Escapes().Replace(text, "");
         text = CharacterReferences().Replace(text, m => Allowed(m) ? m.Value : "");
         // A surrogate is no Char on its own, so text holding a pair takes the walk that keeps it.
-        if (text.All(c => IsXmlChar(c))) return text;
+        var good = 0;
+        while (good < text.Length && IsXmlChar(text[good])) good++;
+        if (good == text.Length) return text;
         var kept = new StringBuilder(text.Length);
         for (var i = 0; i < text.Length; i++)
         {
