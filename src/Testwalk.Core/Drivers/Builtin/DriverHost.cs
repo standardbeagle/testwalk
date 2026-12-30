@@ -150,5 +150,6 @@ public static class DriverHost
         ["outcome"] = e.Outcome.ToString().ToLowerInvariant(),
         ["seconds"] = e.Seconds, ["message"] = e.Message, ["output"] = e.Output,
         ["repro"] = e.Repro.IsDefaultOrEmpty ? null : new JsonArray([.. e.Repro.Select(r => (JsonNode)r)]),
+        ["final"] = e.Final ? true : null,
     };
 }

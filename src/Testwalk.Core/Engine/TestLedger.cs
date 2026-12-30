@@ -168,7 +168,19 @@ public sealed class RunLedger
         }
         var temporary = _path + ".tmp";
         File.WriteAllText(temporary, JsonSerializer.Serialize(_record, LedgerJson.Default.LedgerRecord));
-        File.Move(temporary, _path, overwrite: true);
+        // Windows refuses to replace a file that anything holds open, a reader or a virus scanner, for the moment it does.
+        for (var tries = 0; ; tries++)
+        {
+            try
+            {
+                File.Move(temporary, _path, overwrite: true);
+                return;
+            }
+            catch (UnauthorizedAccessException) when (OperatingSystem.IsWindows() && tries < 100)
+            {
+                Thread.Sleep(10);
+            }
+        }
     }
 }
 

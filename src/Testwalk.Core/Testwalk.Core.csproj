@@ -18,8 +18,12 @@
     <!-- The adapters as an earlier testwalk wrote them, under their first names: a copy of one stays current. -->
     <EmbeddedResource Include="Engine/Adapters/legacy-dotnet/*" LogicalName="Testwalk.Engine.Adapters/legacy-dotnet/%(Filename)%(Extension)" />
     <EmbeddedResource Include="Engine/Adapters/legacy-ts/*" LogicalName="Testwalk.Engine.Adapters/legacy-ts/%(Filename)%(Extension)" />
-    <!-- The Go pause points `testwalk init models` writes into a repository when asked for them. -->
+    <!-- The pause points `testwalk init models` writes into a repository when asked for them, one set per language. -->
     <EmbeddedResource Include="Models/GoSeams/*" LogicalName="Testwalk.Models.GoSeams/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Models/NodeSeams/*" LogicalName="Testwalk.Models.NodeSeams/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Models/PythonSeams/*.py" LogicalName="Testwalk.Models.PythonSeams/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Models/RustSeams/*.rs;Models/RustSeams/Cargo.toml" LogicalName="Testwalk.Models.RustSeams/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Models/CppSeams/*" LogicalName="Testwalk.Models.CppSeams/%(Filename)%(Extension)" />
     <!-- The driver kits `testwalk init models` writes beside a driver, one per language. -->
     <EmbeddedResource Include="Models/DriverKits/go/*" LogicalName="Testwalk.Models.DriverKits/go/%(Filename)%(Extension)" />
     <EmbeddedResource Include="Models/DriverKits/python/*.py" LogicalName="Testwalk.Models.DriverKits/python/%(Filename)%(Extension)" />

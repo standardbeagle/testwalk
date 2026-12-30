@@ -56,9 +56,10 @@ public enum DriverOutcome { Pass, Fail, Skip }
 /// <summary>
 /// One test's result as the driver reports it the moment it is known: its outcome, its seconds, the
 /// failure's message and output, and the argv that runs it alone (its reproduction), if the driver knows one.
+/// <c>Final</c>: a failure that no later pass takes back, so no retry runs (a race: the order that shows it may not come again).
 /// </summary>
 public sealed record DriverEvent(string Test, DriverOutcome Outcome, double? Seconds, string? Message, string? Output,
-    ImmutableArray<string> Repro);
+    ImmutableArray<string> Repro, bool Final = false);
 
 /// <summary>A driver's hello: its name and version and what it can do.</summary>
 public sealed record DriverHello(string Driver, string Version, int Protocol, ImmutableArray<string> CapabilitiesList)
@@ -96,7 +97,7 @@ public static class DriverReplies
         };
         ImmutableArray<string> repro = reply["repro"] is JsonArray argv ? [.. argv.Select(a => a!.GetValue<string>())] : [];
         return new DriverEvent(test, outcome, reply["seconds"]?.GetValue<double>(), reply["message"]?.GetValue<string>(),
-            reply["output"]?.GetValue<string>(), repro);
+            reply["output"]?.GetValue<string>(), repro, reply["final"]?.GetValue<bool>() ?? false);
     }
 
     public static ImmutableArray<DriverTest> Tests(JsonObject reply) =>

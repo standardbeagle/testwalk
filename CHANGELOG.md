@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **`testwalk init models --seams` writes pause points for Node, Python, Rust and C++ too**, into `models/seams`, each with a test that
+  fails when a normal build contains one. A `SeamDirectory` in each stops a step in another process, with the same files as .NET's
+  `Statewalk.Seams`, so driver and product can be in different languages ([docs/races.md](docs/races.md)).
+- **A race found by `go test -race` or ThreadSanitizer is a failed result with a name and its report**, in the `go`, `gtest` and `ctest`
+  drivers and in any tier's output. It is given to the test its stacks name, and a race outside every test is a result of its own. A
+  race in a command's output now fails its tier also when the command exits 0
+  ([docs/races.md](docs/races.md#races-nobody-modelled)).
 - **testwalk keeps a record of every run, and `testwalk stats` compares two commits.** Each run adds one line to a file beside its
   history: commit, versions, machine, selection, result, each tier's counts and times, the models' counts and the peak memory (Linux).
   No test is named in it and it stays on the machine; `--no-history` writes none. `testwalk stats --since <ref|date>` shows each tier's
