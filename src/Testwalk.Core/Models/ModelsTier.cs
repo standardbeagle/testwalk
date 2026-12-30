@@ -187,8 +187,7 @@ public sealed class ModelsTier(TestTier tier, Notifier notifier, TextWriter line
         }
     }
 
-    // Shared by the groups: one fetch of TLC's jar, one write of the coverage directory's .gitignore.
-    private readonly SemaphoreSlim _jar = new(1, 1);
+    // Shared by the groups: one write of the coverage directory's .gitignore.
     private readonly Lock _coverage = new();
 
     public async Task<ModelsTierRun> RunAsync(LedgeredProcesses processes, IReadOnlyDictionary<string, string> variables, string reports,
@@ -224,6 +223,7 @@ public sealed class ModelsTier(TestTier tier, Notifier notifier, TextWriter line
         if (following.Failed is { } unsaid) await lines.WriteLineAsync($"{tier.Name}  cannot say that it would give room back: {unsaid}");
         room.Read();
         var results = groups.Select(_ => new GroupRun()).ToArray();
+        using var runner = new NodeRunner(processes, tier.Name, environment);
         var queue = new Batching.BatchQueue(groups.Select(Piece)) { Slots = room.Now.Fit(allowed, Batching.SlotCost.Model) };
         var running = new Dictionary<Task, (Task<string?> Ended, Group Group, int Slot, GiveWay Way)>();
         var squeezed = false;
@@ -240,7 +240,7 @@ public sealed class ModelsTier(TestTier tier, Notifier notifier, TextWriter line
                     if (queue.Take(slot) is { } item)
                     {
                         var (group, way) = (groups[item.Batch], new GiveWay());
-                        var task = RunGroupAsync(group, results[group.Index], way, lost, processes, variables, reports, environment, root, repo, stop.Token);
+                        var task = RunGroupAsync(group, results[group.Index], way, lost, runner, processes, variables, reports, environment, root, repo, stop.Token);
                         running[task] = (task, group, slot, way);
                     }
                 if (queue.Finished) break;
@@ -369,13 +369,6 @@ public sealed class ModelsTier(TestTier tier, Notifier notifier, TextWriter line
     private static Batching.Batch Piece(Group group) =>
         new(group.Index, Bucket.Rest, [new ScheduledTest(new Drivers.DriverTest(group.Model), Bucket.Rest, 0, 0)], 0);
 
-    /// <summary>
-    /// Whether the node runs a container. Ending the command that started one does not end the container, which would hold its memory
-    /// while the scheduler took that for given back: such a node comes to its end.
-    /// </summary>
-    private static bool HoldsContainer(ModelCheck check) =>
-        (check.Tool, check.Command) is (ModelCheck.Tlc, _) or (ModelCheck.Statewalk, "tlc") or (ModelCheck.Kw, "verify");
-
     private const string RoomAskedFor = "its room was asked for";
 
     /// <summary>
@@ -384,7 +377,7 @@ public sealed class ModelsTier(TestTier tier, Notifier notifier, TextWriter line
     /// its room back (<paramref name="way"/>) or was paused before its last node had ended: what had ended stands in <paramref name="result"/>, which
     /// the next call goes on from, in the same directory; a node stopped or paused in the middle runs again from its start.
     /// </summary>
-    private async Task<string?> RunGroupAsync(Group group, GroupRun result, GiveWay way, Batching.LostTime lost, LedgeredProcesses processes, IReadOnlyDictionary<string, string> tierVariables,
+    private async Task<string?> RunGroupAsync(Group group, GroupRun result, GiveWay way, Batching.LostTime lost, NodeRunner runner, LedgeredProcesses processes, IReadOnlyDictionary<string, string> tierVariables,
         string reports, Func<string, string?> environment, string root, string repo, CancellationToken ct)
     {
         await Task.Yield();
@@ -402,33 +395,16 @@ public sealed class ModelsTier(TestTier tier, Notifier notifier, TextWriter line
                 List<Case> found;
                 try
                 {
-                    RequireDocker(check, variables.TryGetValue("PATH", out var tierPath) ? tierPath : environment("PATH"));
-                    if (check.Tool == ModelCheck.Tlc)
-                    {
-                        await _jar.WaitAsync(ct);
-                        try
-                        {
-                            await TlcContainer.EnsureJarAsync(TlcContainer.JarPath(HostTools.Home(environment) ?? Path.GetTempPath()), ct);
-                        }
-                        catch (Exception e) when (e is HttpRequestException or IOException || e is TaskCanceledException && !ct.IsCancellationRequested)
-                        {
-                            throw new CheckUnreadableException($"tlc {check.Model}: tla2tools.jar is not cached and could not be fetched: {e.Message}");
-                        }
-                        finally
-                        {
-                            _jar.Release();
-                        }
-                        // The fetch may have taken a while, and a container that has started comes to its end.
-                        if (way.Between.IsCancellationRequested) return yielded = RoomAskedFor;
-                    }
+                    await runner.PrepareAsync(check, variables, ct);
+                    // That may have taken a while, and a container that has started comes to its end.
+                    if (check.Tool == ModelCheck.Tlc && way.Between.IsCancellationRequested) return yielded = RoomAskedFor;
                     var (argv, repro) = Command(check, reports, name => variables.TryGetValue(name, out var set) ? set : environment(name), repo);
                     var before = place.InTemp();
                     var lostBefore = lost.Total;
-                    using var either = CancellationTokenSource.CreateLinkedTokenSource(HoldsContainer(check) ? CancellationToken.None : way.Now, ct);
                     ProcessOutput output;
                     try
                     {
-                        output = await processes.RunAsync($"tier '{tier.Name}' {check.Tool} {check.Command}", argv, variables, either.Token);
+                        output = await runner.RunAsync(check, argv, variables, way.Now, ct);
                     }
                     catch (OperationCanceledException) when (way.Now.IsCancellationRequested && !ct.IsCancellationRequested)
                     {
@@ -450,39 +426,14 @@ public sealed class ModelsTier(TestTier tier, Notifier notifier, TextWriter line
                         return why;
                     }
                     if (check.Tool == ModelCheck.Statewalk && output.ExitCode == 2) await RequireLevelsAsync(check, output, processes, variables, ct);
-                    found = check.Tool switch
-                    {
-                        ModelCheck.Kw => [KwCase(check, output, reports, repro)],
-                        ModelCheck.Tlc => [TlcCase(check, output, reports, repro)],
-                        _ => StatewalkCases(check, output, repro, tier.Name, result),
-                    };
+                    found = Judge(check, output, reports, repro, result);
                 }
                 catch (CheckUnreadableException e)
                 {
                     found = [new Case(id, 'N', null, e.Message, null, [])];
                     result.Evidence.Broken = true;
                 }
-                foreach (var c in found)
-                {
-                    result.Cases.Add(c);
-                    if (c.Outcome == 'F')
-                    {
-                        result.Failed = true;
-                        await notifier.PublishAsync(new TestEvent("fail", run, tier.Name, c.Id, c.Id, check.Model, c.Seconds, c.Message,
-                            Drivers.Shell.Join(c.Repro), c.Repro), ct);
-                    }
-                    else if (c.Outcome == 'N')
-                    {
-                        result.Faults.Add($"{c.Id}: {c.Message}");
-                        result.Lines.AppendLine($"NOT RUN {tier.Name} {c.Id}: {c.Message}");
-                    }
-                }
-                var verb = check.Tool == ModelCheck.Tlc ? "tlc" : $"{check.Tool} {check.Command}";
-                var notRun = found.Count(c => c.Outcome == 'N');
-                result.Lines.AppendLine($"{tier.Name}  {verb} {check.Model}: {found.Count(c => c.Outcome == 'P')} passed, "
-                    + $"{found.Count(c => c.Outcome == 'F')} failed, {found.Count(c => c.Outcome == 'S')} not checked"
-                    + (notRun > 0 ? $", {notRun} not run" : "")
-                    + (found.Count == 1 && found[0].Outcome == 'P' && found[0].Message is { } note ? $" ({note})" : ""));
+                await TellAsync(check, found, result, ct);
                 if (!check.Args.Contains("--coverage") && CoverageFile(check) is { } coverage && File.Exists(RunCoverage(reports, check)))
                 {
                     // statewalk wrote it beside this run's reports (which a caller's reports receive); the repository's copy
@@ -502,16 +453,6 @@ public sealed class ModelsTier(TestTier tier, Notifier notifier, TextWriter line
         {
             if (yielded is null && place.Remove() is { } why) result.Lines.AppendLine($"{tier.Name}  {why}");
         }
-    }
-
-    /// <summary>TLC runs in a container: without docker its nodes say what is missing, and what to do without it, before anything is started.</summary>
-    private static void RequireDocker(ModelCheck check, string? path)
-    {
-        if (!HoldsContainer(check) || check.Tool == ModelCheck.Kw || DockerCli.Find(path) is not null) return;
-        throw new CheckToolMissingException($"{check.Id}: {HostTools.NotOnPath("docker")}. TLC runs in a container"
-            + (check.Tool == ModelCheck.Statewalk
-                ? $"; without docker, take this node out: `statewalk check` explores the same states, and TLC is the second opinion"
-                : ""));
     }
 
     /// <summary>
@@ -650,6 +591,40 @@ public sealed class ModelsTier(TestTier tier, Notifier notifier, TextWriter line
                 return (argv, repro);
             }
         }
+    }
+
+    /// <summary>What a node's answer says, by the tool that gave it.</summary>
+    private List<Case> Judge(ModelCheck check, ProcessOutput output, string reports, ImmutableArray<string> repro, GroupRun result) => check.Tool switch
+    {
+        ModelCheck.Kw => [KwCase(check, output, reports, repro)],
+        ModelCheck.Tlc => [TlcCase(check, output, reports, repro)],
+        _ => StatewalkCases(check, output, repro, tier.Name, result),
+    };
+
+    /// <summary>Adds what a node's answer said to its model's, tells each failure at once, and gives the node its line.</summary>
+    private async Task TellAsync(ModelCheck check, List<Case> found, GroupRun result, CancellationToken ct)
+    {
+        foreach (var c in found)
+        {
+            result.Cases.Add(c);
+            if (c.Outcome == 'F')
+            {
+                result.Failed = true;
+                await notifier.PublishAsync(new TestEvent("fail", run, tier.Name, c.Id, c.Id, check.Model, c.Seconds, c.Message,
+                    Drivers.Shell.Join(c.Repro), c.Repro), ct);
+            }
+            else if (c.Outcome == 'N')
+            {
+                result.Faults.Add($"{c.Id}: {c.Message}");
+                result.Lines.AppendLine($"NOT RUN {tier.Name} {c.Id}: {c.Message}");
+            }
+        }
+        var verb = check.Tool == ModelCheck.Tlc ? "tlc" : $"{check.Tool} {check.Command}";
+        var notRun = found.Count(c => c.Outcome == 'N');
+        result.Lines.AppendLine($"{tier.Name}  {verb} {check.Model}: {found.Count(c => c.Outcome == 'P')} passed, "
+            + $"{found.Count(c => c.Outcome == 'F')} failed, {found.Count(c => c.Outcome == 'S')} not checked"
+            + (notRun > 0 ? $", {notRun} not run" : "")
+            + (found.Count == 1 && found[0].Outcome == 'P' && found[0].Message is { } note ? $" ({note})" : ""));
     }
 
     private static List<Case> StatewalkCases(ModelCheck check, ProcessOutput output, ImmutableArray<string> repro, string tierName, GroupRun result)
