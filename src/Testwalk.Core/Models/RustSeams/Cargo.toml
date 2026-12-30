@@ -1,0 +1,21 @@
+# The pause points of this project, a crate that holds nothing without its feature `on`; lib.rs says how to use it.
+[package]
+name = "statewalk_seams"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[features]
+on = []
+
+[lib]
+path = "lib.rs"
+doctest = false
+
+[[test]]
+name = "absence"
+path = "absence.rs"
+
+[[test]]
+name = "parks"
+path = "parks.rs"

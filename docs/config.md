@@ -122,7 +122,8 @@ number, at least 1, at the top level (the run's budget and every tier's default)
 own); absent, it is 10. A file that declares
 `serve` must declare `setup-budget`, the deadline its start is waited for within, and the serve block
 must declare `ready`, `ready-every` and `stop-grace`: nothing is defaulted. Sizes are `B`, `kB` or `MB`, decimal.
-`reports` is `trx`, `junit` or `none` (a type check or a build, judged by its exit alone).
+`reports` is `trx`, `junit` or `none` (a type check or a build, judged by its exit alone). Whatever it is, a race that
+`go test -race` or ThreadSanitizer reports in the command's output is a failed result ([Races nobody modelled](races.md#races-nobody-modelled)).
 
 ### The command
 
@@ -1363,7 +1364,9 @@ add to it instead.
 
 `testwalk init models [dotnet|ts|go|cpp|rust|python|kw] [--name <entity>] [--seams]` writes a starter lifecycle model in
 `models/<entity>.kdl` (default `item`), `models/README.md`, a statewalk driver skeleton in `models/driver/`, and a
-`models` tier: `check`, `tlc` (commented out when docker is not on `PATH`), `gen`, and `run` with the driver. `--seams` adds Go pause points.
+`models` tier: `check`, `tlc` (commented out when docker is not on `PATH`), `gen`, and `run` with the driver.
+`--seams` adds [pause points](races.md) for Go (`internal/seams`), Node, Python, Rust and C++ (`models/seams`), with a test that fails
+when a normal build holds one. .NET has them in the package `Statewalk.Seams`. Name the language when testwalk would have to guess it.
 
 If you omit the language, testwalk picks the driver from the project files in the current directory. .NET (using
 `Statewalk.DriverKit`), Node, Go, and Rust each get their own driver. The Python, Node and Go drivers come with a kit beside

@@ -16,7 +16,7 @@ testwalk driver <name>                              serve a built-in driver on s
 testwalk reap                                       tear down what dead runs left
 testwalk init dotnet|ts                             write a platform adapter into the repository
 testwalk init models [<stack>] [--name <entity>]    scaffold a lifecycle model, a driver and the models tier
-testwalk init models go --seams                     write Go pause points for models that stop the code between two steps
+testwalk init models <language> --seams             write pause points for models that stop the code between two steps
 testwalk fast [--staged] [--all]                    only the model checks and fast tiers a change reaches
 testwalk hook install|uninstall                     a git pre-commit hook running `testwalk fast --staged`
 testwalk services up|status                         this host's shared test services
@@ -79,8 +79,9 @@ result give how many tests or models were left out, and name the tiers that did 
   (`models/item.kdl` by default), a statewalk driver skeleton, and a models tier that fails until the driver reaches your app. A kw app gets kw tiers
   instead.
   Existing model and driver files are kept; the tiers are added to your test file, or printed for you to merge if it
-  already has a `models` tier. For Go, `--seams` writes pause points into
-  `internal/seams`, and a test that fails when a normal build contains them.
+  already has a `models` tier. `--seams` writes [pause points](/testwalk/models/races/) and a test
+  that fails when a normal build contains them: for Go into `internal/seams`, and, after testwalk 0.8.0, for `ts`, `python`,
+  `rust` and `cpp` into `models/seams`.
 - `testwalk fast` runs only the static model checks and `fast #true` tiers a change reaches, with no build.
   `--staged` judges the staged files; `--all` runs everything fast.
 - `testwalk hook install` writes a git pre-commit hook that runs `testwalk fast --staged --events none`;

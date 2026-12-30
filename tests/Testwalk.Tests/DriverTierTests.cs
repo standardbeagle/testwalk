@@ -40,7 +40,9 @@ public sealed class DriverTierTests
                     if out == "silent": continue
                     ev = {"id": rid, "op": "event", "test": i, "outcome": out, "seconds": t.get("seconds", 0.01)}
                     if out == "fail": ev["message"] = i + " broke"
+                    if t.get("final") and out == "fail": ev["final"] = True
                     send(ev)
+                    if t.get("beside") and out == "pass": send({"id": rid, "op": "event", "test": t["beside"], "outcome": "fail", "message": "a race", "final": True})
                 send({"id": rid, "op": "done", "exitCode": 0})
             elif op == "bye":
                 break
@@ -101,6 +103,30 @@ public sealed class DriverTierTests
         var history = await ground.Run("history", "--json");
         var wobbly = JsonDocument.Parse(history.Stdout).RootElement.GetProperty("tests").EnumerateArray().Single(t => t.GetProperty("id").GetString() == "wobbly");
         Assert.True(wobbly.GetProperty("flaky").GetBoolean());
+    }
+
+    // A race: run alone, the test has nothing to race with, so its pass would clear what was seen.
+    [Fact]
+    public async Task A_final_failure_is_not_retried()
+    {
+        using var ground = Ground("""{"tests":[{"id":"racy","outcome":"flaky","final":true}]}""");
+
+        var output = await ground.Run();
+
+        Assert.Equal(CheckExitCodes.Fail, output.Exit);
+        Assert.Equal(["fail"], output.Events.Select(e => e.GetProperty("event").GetString()));
+        Assert.Equal(["racy"], ground.Read("order.txt").Split('\n', StringSplitOptions.RemoveEmptyEntries));
+    }
+
+    [Fact]
+    public async Task A_final_failure_of_no_test_that_a_retry_shows_fails_the_run()
+    {
+        using var ground = Ground("""{"tests":[{"id":"wobbly","outcome":"flaky","beside":"race at a.go:5"}]}""");
+
+        var output = await ground.Run();
+
+        Assert.Equal(CheckExitCodes.Fail, output.Exit);
+        Assert.Contains(output.Messages(), m => m.Contains("race at a.go:5 failed", StringComparison.Ordinal));
     }
 
     [Fact]

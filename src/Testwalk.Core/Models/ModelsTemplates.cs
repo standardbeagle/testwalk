@@ -118,11 +118,34 @@ internal static class Templates
         new Dictionary<(string, string), (string, string)>
         {
             [("go", "seams")] = ("GoSeams", "internal/seams"),
+            [("ts", "seams")] = ("NodeSeams", "models/seams"),
+            [("python", "seams")] = ("PythonSeams", "models/seams"),
+            [("rust", "seams")] = ("RustSeams", "models/seams"),
+            [("cpp", "seams")] = ("CppSeams", "models/seams"),
             [("go", "kit")] = ("DriverKits/go", "models/driver"),
             [("ts", "kit")] = ("DriverKits/ts", "models/driver"),
             [("python", "kit")] = ("DriverKits/python", "models/driver"),
             [("cpp", "kit")] = ("DriverKits/python", "models/driver"),
         }.ToImmutableDictionary();
+
+    /// <summary>The stacks <c>--seams</c> writes pause points for.</summary>
+    public static IEnumerable<string> SeamStacks => ModelsInit.Stacks.Where(s => Embeds(s, "seams"));
+
+    /// <summary>How a pause point is written in a stack with them, where a driver learns to arm it, and what shows that a normal build holds none.</summary>
+    public static string SeamsNext(string stack) => stack switch
+    {
+        "go" => "write `if seams.Enabled { seams.At(\"a.dotted.name\") }` between two steps that can race; internal/seams/seams.go says how a driver arms them, "
+            + "and internal/seams/absence_test.go fails when a normal build holds one (put your release's build flags there)",
+        "ts" => "write the comment `// seam: a.dotted.name` on a line of its own between two steps that can race; models/seams/statewalk_seams.mjs says how a driver arms them, "
+            + "and `node --test models/seams/statewalk_seams.test.mjs` fails when a normal run holds one (name your release's folder there, if you build one)",
+        "python" => "write the comment `# seam: a.dotted.name` on a line of its own between two steps that can race; models/seams/statewalk_seams.py says how a driver arms them, "
+            + "and `python3 models/seams/test_statewalk_seams.py` fails when a normal run holds one",
+        "rust" => "add the crate models/seams and a feature `statewalk` to your Cargo.toml as models/seams/lib.rs says, and write `statewalk_seams::seam!(\"a.dotted.name\");` between two steps that can race; "
+            + "`cargo test --manifest-path models/seams/Cargo.toml --test absence` fails when a normal build holds one (put your release's build flags in absence.rs)",
+        "cpp" => "write `STATEWALK_SEAM(\"a.dotted.name\");` between two steps that can race; models/seams/statewalk_seams.hpp has the lines for your CMakeLists.txt and says how a driver arms them, "
+            + "and models/seams/absence_test.cpp fails when a normal program holds one",
+        _ => throw new ArgumentOutOfRangeException(nameof(stack), stack, "a stack with no pause points"),
+    };
 
     public static bool Embeds(string stack, string what) => EmbeddedFiles.ContainsKey((stack, what));
 

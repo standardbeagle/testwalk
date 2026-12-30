@@ -11,8 +11,8 @@ namespace Testwalk.Models;
 /// statewalk driver skeleton for the project's stack (for Python, Node and Go on a kit that speaks the protocol), and the tier that checks the model and drives the
 /// product through it, which fails until the driver reaches the product. A kw app gets its <c>kw check</c> and <c>kw verify</c> lines instead: its
 /// statechart is its model. Files that exist are kept; the test file is created, or the tiers appended to it, or,
-/// when it already has a <c>models</c> tier, printed for the reader to merge. For Go, <c>--seams</c> adds the pause points
-/// a race model drives the code through: <c>internal/seams</c>, with the test that a normal build holds none of them.
+/// when it already has a <c>models</c> tier, printed for the reader to merge. <c>--seams</c> adds the pause points
+/// a race model drives the code through, for Go, Node, Python, Rust and C++, with the test that a normal build holds none of them.
 /// </summary>
 public static partial class ModelsInit
 {
@@ -28,7 +28,7 @@ public static partial class ModelsInit
             if (args[i] == "--name" && i + 1 < args.Length) name = args[++i];
             else if (args[i] == "--seams") seams = true;
             else if (Stacks.Contains(args[i]) && stack is null) stack = args[i];
-            else throw new AdapterInitRefusedException($"init models takes a stack ({string.Join(", ", Stacks)}), --name <entity> and, for go, --seams; '{args[i]}' is none of them");
+            else throw new AdapterInitRefusedException($"init models takes a stack ({string.Join(", ", Stacks)}), --name <entity> and --seams; '{args[i]}' is none of them");
         }
         name ??= "item";
         if (!EntityName().IsMatch(name)) throw new AdapterInitRefusedException($"--name '{name}' is not an entity name: lower-case letters, digits and '-', starting with a letter");
@@ -36,6 +36,7 @@ public static partial class ModelsInit
         stack ??= Detect(repo);
         if (stack is null && OtherLanguage(repo) is { } marker)
         {
+            if (seams) throw new AdapterInitRefusedException($"{marker} says this project is in a language testwalk has no pause points for; it has them for {string.Join(", ", Templates.SeamStacks)}, and for .NET they are the package Statewalk.Seams");
             stack = "python";
             written.Add($"{marker} says this project is in a language testwalk writes no driver for, so the driver is a Python script: "
                 + "it uses your product from outside, by its routes or commands, whatever it is written in");
@@ -45,7 +46,7 @@ public static partial class ModelsInit
             + "(python suits a product in any language: the driver uses it from outside, by its routes or commands)");
 
         if (seams && !Templates.Embeds(stack, "seams"))
-            throw new AdapterInitRefusedException($"--seams writes Go pause points, and the stack here is {stack}" + (stack == "dotnet" ? "; for .NET they are the package Statewalk.Seams" : ""));
+            throw new AdapterInitRefusedException($"--seams writes pause points for {string.Join(", ", Templates.SeamStacks)}, and the stack here is {stack}" + (stack == "dotnet" ? "; for .NET they are the package Statewalk.Seams" : ""));
 
         void Write(string relative, string content)
         {
@@ -101,10 +102,9 @@ public static partial class ModelsInit
             written.Add("then bind each action in the driver to the product's public surface; an unbound one answers unsupported, which statewalk reports as not checked, never as passed");
         }
         if (seams)
-            written.Add("pause points: write `if seams.Enabled { seams.At(\"a.dotted.name\") }` between two steps that can race; internal/seams/seams.go says how a driver arms them, "
-                + "and internal/seams/absence_test.go fails when a normal build holds one (put your release's build flags there)");
-        else if (stack == "go")
-            written.Add("for a race model that stops the code between two steps: testwalk init models go --seams");
+            written.Add($"pause points: {Templates.SeamsNext(stack)}");
+        else if (Templates.Embeds(stack, "seams"))
+            written.Add($"for a race model that stops the code between two steps: testwalk init models {stack} --seams");
         written.Add(HostTools.NoRunOn(HostTools.ThisSystem) is { } elsewhere
             ? $"to run the tiers: {elsewhere}"
             : "then: testwalk hook install, so each commit runs the checks it reaches (testwalk fast --staged)");

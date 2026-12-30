@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Testwalk.Reports;
 
 namespace Testwalk.Drivers.Builtin;
 
@@ -11,7 +12,8 @@ namespace Testwalk.Drivers.Builtin;
 /// ctest's progress lines as it prints them (<c>1/3 Test #1: name ....   Passed    0.01 sec</c>) with the
 /// test's own output (<c>--output-on-failure</c>) kept as its failure's output. No graph: a CTest test names
 /// a command, not sources (pair it with the gtest driver, or a module map, for that). Arguments: the build
-/// directory (default <c>build</c>), then any further ctest flags. A test id is its CTest name.
+/// directory (default <c>build</c>), then any further ctest flags. A test id is its CTest name. A test that ThreadSanitizer
+/// failed says its races; ctest prints no output of a test that passed, so a race that does not change its program's exit is not seen.
 /// </summary>
 public sealed partial class CtestDriver : IBuiltinDriver
 {
@@ -103,10 +105,12 @@ public sealed partial class CtestDriver : IBuiltinDriver
         {
             if (pending is null) return;
             var text = output.ToString().Trim();
+            var races = RaceReports.Read(text);
             await emit(new DriverEvent(pending, pendingOutcome, pendingSeconds,
-                pendingOutcome == DriverOutcome.Fail ? $"{pendingStatus}{(GtestDriver.FailureMessage(text) is { } why ? ": " + why : "")}" : null,
+                pendingOutcome == DriverOutcome.Fail
+                    ? $"{pendingStatus}{((races.IsEmpty ? GtestDriver.FailureMessage(text) : RaceEvents.Message(races)) is { } why ? ": " + why : "")}" : null,
                 pendingOutcome == DriverOutcome.Fail ? text : null,
-                ["ctest", "--test-dir", _build, "-R", $"^{Regex.Escape(pending)}$", "--output-on-failure"]));
+                ["ctest", "--test-dir", _build, "-R", $"^{Regex.Escape(pending)}$", "--output-on-failure"], Final: pendingOutcome == DriverOutcome.Fail && !races.IsEmpty));
             pending = null;
             output.Clear();
         }

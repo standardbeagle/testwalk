@@ -321,7 +321,7 @@ public sealed class ModelsInitTests : IDisposable
     }
 
     [Fact]
-    public void Init_models_writes_go_pause_points_only_when_asked_and_only_for_go()
+    public void Init_models_writes_go_pause_points_only_when_asked()
     {
         ModelsInit.Init(_repo.FullName, ["go"]).ToList();
         Assert.False(Directory.Exists(Path.Combine(_repo.FullName, "internal")));

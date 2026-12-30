@@ -55,7 +55,9 @@ public sealed record TierVerdict(TestTier Tier, TierSelection Selection, TierMea
 }
 
 /// <summary>
-/// Judges a tier from its reports and route records, never its console: each failed test named, an exit that is not 0 with no failure to name, vacuous when
+/// Judges a tier from its reports and route records, never its console, with one exception: a race detector writes its report only
+/// there, so each race that no failed test tells (<see cref="RaceReports"/>) is a failed result too, whatever the command's exit.
+/// Each failed test is named, an exit that is not 0 with no failure to name, vacuous when
 /// reports are declared and none ran, the floor over the tests' summed durations, the budget
 /// over the wall clock, <c>route-p95</c> over each route's records, <c>per-call</c> over each
 /// test's records, <c>query-cost</c> over what each record's request cost the database
@@ -108,7 +110,10 @@ public static class TierJudge
         var ran = cases.Where(c => c.Outcome != TestOutcome.Skipped).ToArray();
         var testTime = TimeSpan.FromTicks(ran.Sum(c => c.Duration?.Ticks ?? 0));
         double? rate = ran.Length == 0 ? null : testTime > TimeSpan.Zero ? ran.Length / testTime.TotalSeconds : double.PositiveInfinity;
-        var measure = new TierMeasure(ran.Length, failed.Length, cases.Length - ran.Length, testTime, rate, wall);
+        var toldRaces = failed.SelectMany(c => RaceReports.Read($"{c.Message}\n{c.Trace}")).Select(r => r.Name).ToHashSet(StringComparer.Ordinal);
+        var races = RaceReports.Read(output.Printed).Where(r => !toldRaces.Contains(r.Name)).DistinctBy(r => r.Name).ToArray();
+        // A race counts as one result that ran and failed; the times are the tests' alone.
+        var measure = new TierMeasure(ran.Length + races.Length, failed.Length + races.Length, cases.Length - ran.Length, testTime, rate, wall);
         var warnings = new List<string>();
         QueryCostJudgement? queryCost = null;
         var verdict = (CheckResult result) => new TierVerdict(tier, selection, measure, result)
@@ -118,7 +123,7 @@ public static class TierJudge
             QueryCost = queryCost?.Report,
             Squeezed = squeezed,
             Disclosed = queryCost?.Disclosed ?? [],
-            Failures = [.. failed],
+            Failures = [.. failed, .. races.Select(r => new TestCaseResult(r.Name, r.Name, TestOutcome.Failed, null, "") { Message = r.Message, Trace = r.Report })],
         };
         var times = new TimeLines(tier.Tolerance, load, warnings);
         // Findings no load can make: a failed test, a failed exit, route-p95 with no record, a query cost, a bundle over its size.
@@ -130,10 +135,15 @@ public static class TierJudge
         var findings = new List<Finding>();
         foreach (var test in failed)
             findings.Add(new Finding(tier.Name, test.Message is { } why ? $"{test.Name} failed: {Bounded(why)}" : $"{test.Name} failed",
-                tier.DeclaresSelect ? $"testwalk --tier {tier.Name} --select {Drivers.Shell.Quote(test.Name)}" : $"run tier '{tier.Name}' and read {test.File}"));
+                IsRaceOfNoTest(test) ? $"testwalk --tier {tier.Name}"
+                : tier.DeclaresSelect ? $"testwalk --tier {tier.Name} --select {Drivers.Shell.Quote(test.Name)}" : $"run tier '{tier.Name}' and read {test.File}"));
+        foreach (var race in races)
+            findings.Add(new Finding(tier.Name, $"{race.Name} failed: {Bounded($"{race.Message}\n{race.Report}")}",
+                "guard what both sides use, with a lock or by handing it over; the report has both stacks"));
+        // Beside a race it is told too: only the output can say whether the race is all that failed the command.
         if (failed.Length == 0 && output.ExitCode != 0)
             findings.Add(new Finding(tier.Name, $"failed with no failed test in its reports, {output.Cited(tier.Name)}",
-                "a build or load error before any test ran; the output says which"));
+                races.Length > 0 ? "the race alone fails the command; the output says whether anything else did" : "a build or load error before any test ran; the output says which"));
         untimed = findings.Count;
 
         if (tier.Floor is { } floor && ran.Length > 0)
@@ -210,6 +220,10 @@ public static class TierJudge
             return verdict(new CheckResult.Vacuous($"tier '{tier.Name}' exited 0 but its {tier.Reports.ToString().ToLowerInvariant()} reports name no test that ran: a command that never reached its tests, or reports written somewhere other than {{reports}}"));
         return verdict(CheckResult.Pass.Clean);
     }
+
+    // A driver names one after its race (RaceEvents); no selection finds it, since no test is called that.
+    private static bool IsRaceOfNoTest(TestCaseResult result) =>
+        result.Trace is { } trace && RaceReports.Read(trace).Any(r => result.Name.EndsWith($": {r.Name}", StringComparison.Ordinal));
 
     // Nearest rank: the ceil(0.95 n)-th fastest of a route's n records, a time one of them took.
     private static void JudgeRouteP95(TestTier tier, ImmutableArray<RouteRecord> routes, TimeSpan limit, TimeLines times, List<Finding> findings)
