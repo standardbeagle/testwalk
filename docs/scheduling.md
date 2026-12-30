@@ -34,9 +34,12 @@ a run keeps it off 0 and 1. A test with no history is given 0.5 and one second.
 ## Batches
 
 The order is cut, front to back, into batches of about the tier's target duration: `batch-target "20s"` in the
-tier, `--batch-target <duration>` on the command line (over every tier's), else 20 seconds. A batch's length is
+tier, `--batch-target <duration>` on the command line (over every tier's), else 20 seconds, or longer
+where that would make more than about four batches a slot: each batch pays the tool's start again, and in a large
+project that is seconds of CPU. A batch's length is
 the sum of its tests' seconds from the history; a test the history has not timed counts as the whole target, so a
-first run puts each untimed unit in a batch of its own rather than guessing it short. Three rules keep the order's
+new test gets a batch of its own rather than being guessed short. Where many are untimed, as in a first run, they count
+as four batches a slot together: a batch for each would be mostly the tool's start. Three rules keep the order's
 point:
 
 - **A bucket boundary ends a batch**, so an early bucket's results are reported before a later bucket's tests start.

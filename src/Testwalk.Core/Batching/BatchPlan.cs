@@ -16,20 +16,30 @@ public sealed record Batch(int Index, Bucket Bucket, ImmutableArray<ScheduledTes
 /// bucket's tests start in the same batch. A driver's group (a .NET test class, a Go package) is never split: its
 /// tests join the batch where the first of them falls in the order, because the tool runs a group at no extra
 /// cost and a group split across batches pays the tool's start once per piece. A test the history has not timed
-/// counts as long (the target itself), so it never hides in a batch that is then far longer than planned.
+/// counts as long (the target itself), so it never hides in a batch that is then far longer than planned; but where
+/// many are untimed, as in a first run, together they count as <see cref="BatchesASlot"/> batches a slot, since a
+/// batch for each would be mostly the tool's start.
 /// A group longer than the target is a batch of its own.
 /// </summary>
 public static class BatchPlan
 {
-    /// <summary>The batch duration a tier aims at unless it says otherwise (<c>batch-target</c>).</summary>
+    /// <summary>The shortest batch duration a tier aims at unless it says otherwise (<c>batch-target</c>).</summary>
     public static readonly TimeSpan DefaultTarget = TimeSpan.FromSeconds(20);
 
-    /// <summary>The seconds <paramref name="test"/> is expected to take in a batch aiming at <paramref name="target"/> seconds.</summary>
-    public static double Expected(ScheduledTest test, double target) => test.Known ? test.Seconds : target;
+    /// <summary>The batches a slot that a long tier, or its untimed tests, are cut into: enough that a slow one leaves the other slots work.</summary>
+    public const int BatchesASlot = 4;
 
-    public static ImmutableArray<Batch> Cut(ImmutableArray<ScheduledTest> order, TimeSpan target)
+    /// <summary>
+    /// What a tier's batches aim at when nothing says: <see cref="DefaultTarget"/>, or longer where the tests' known time would make more than
+    /// <see cref="BatchesASlot"/> batches a slot. Each batch pays the tool's start again, seconds of CPU in a large project.
+    /// </summary>
+    public static TimeSpan TargetFor(ImmutableArray<ScheduledTest> order, int slots) =>
+        TimeSpan.FromSeconds(Math.Max(DefaultTarget.TotalSeconds, order.Where(t => t.Known).Sum(t => t.Seconds) / (BatchesASlot * slots)));
+
+    public static ImmutableArray<Batch> Cut(ImmutableArray<ScheduledTest> order, TimeSpan target, int slots)
     {
         var seconds = Math.Max(target.TotalSeconds, 0.001);
+        var untimed = Math.Min(seconds, seconds * BatchesASlot * slots / Math.Max(1, order.Count(t => !t.Known)));
         // Each group's tests, in the order they appear; a test with no group is its own.
         var groups = new Dictionary<string, List<ScheduledTest>>(StringComparer.Ordinal);
         foreach (var test in order)
@@ -55,7 +65,7 @@ public static class BatchPlan
             var key = KeyOf(test);
             if (!placed.Add(key)) continue;
             var unit = groups[key];
-            var unitSeconds = unit.Sum(t => Expected(t, seconds));
+            var unitSeconds = unit.Sum(t => t.Known ? t.Seconds : untimed);
             if (current.Count > 0 && (bucket != test.Bucket || sum + unitSeconds > seconds)) Flush();
             if (current.Count == 0) bucket = test.Bucket;
             current.AddRange(unit);

@@ -1040,7 +1040,7 @@ under the original runner.
 | `flake-retries N` | driver tier | a failed test runs again alone up to N times (0 to 5, default 1); passing then labels it a flake |
 | `slots N` | driver or models tier | how many batches (a `parallel` driver's, or a models tier's models) run at once (1 to 64; default what tman allows when it is on `PATH`, else half the cores; `--slots` overrides it; [scheduling.md](scheduling.md#slots)) |
 | `batch-stall "<duration>"` | driver tier | a batch with no test's result for this long is void and its tests run again (default `"10m"`; [scheduling.md](scheduling.md#void-and-drain)) |
-| `batch-target "<duration>"` | driver tier | the duration each of the driver's batches aims at, from the history's seconds per test (default `"20s"`; `--batch-target` overrides it for every tier; [scheduling.md](scheduling.md#batches)) |
+| `batch-target "<duration>"` | driver tier | the duration each of the driver's batches aims at, from the history's seconds per test (default `"20s"`, or longer in a long tier; `--batch-target` overrides it for every tier; [scheduling.md](scheduling.md#batches)) |
 | `fail-fast` | top level | a driver tier stops after the batch holding its first failure that is not a flake (also `--fail-fast`) |
 | `known-undriven "<model>"...` | top level (repeatable) | the application models that had no driver when the rule came; the list may only get shorter ([below](#what-a-model-proves)) |
 | `notify "beagleterm" ["<process>"]` | top level | post each failure to BeagleTerm, and message the process when one is named ([scheduling.md](scheduling.md)) |

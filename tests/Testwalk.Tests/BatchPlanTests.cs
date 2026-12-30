@@ -21,7 +21,7 @@ public sealed class BatchPlanTests
     {
         var order = ImmutableArray.Create(T("a", 8), T("b", 8), T("c", 8), T("d", 8), T("e", 1));
 
-        var batches = BatchPlan.Cut(order, Twenty);
+        var batches = BatchPlan.Cut(order, Twenty, 1);
 
         Assert.Equal([["a", "b"], ["c", "d", "e"]], Ids(batches));
         Assert.Equal([16, 17], batches.Select(b => b.Seconds));
@@ -32,7 +32,7 @@ public sealed class BatchPlanTests
     {
         var order = ImmutableArray.Create(T("failed", 0.1, Bucket.RecentFailure), T("rest1", 0.1), T("rest2", 0.1));
 
-        var batches = BatchPlan.Cut(order, Twenty);
+        var batches = BatchPlan.Cut(order, Twenty, 1);
 
         Assert.Equal([["failed"], ["rest1", "rest2"]], Ids(batches));
         Assert.Equal([Bucket.RecentFailure, Bucket.Rest], batches.Select(b => b.Bucket));
@@ -45,7 +45,7 @@ public sealed class BatchPlanTests
         var order = ImmutableArray.Create(T("C.likely", 0.1, Bucket.RecentFailure, "C"), T("D.one", 0.1, Bucket.RecentFailure, "D"),
             T("E.one", 0.1, group: "E"), T("C.other", 0.1, group: "C"));
 
-        var batches = BatchPlan.Cut(order, Twenty);
+        var batches = BatchPlan.Cut(order, Twenty, 1);
 
         Assert.Equal([["C.likely", "C.other", "D.one"], ["E.one"]], Ids(batches));
     }
@@ -55,7 +55,7 @@ public sealed class BatchPlanTests
     {
         var order = ImmutableArray.Create(T("a", 1), T("Big.x", 30, group: "Big"), T("Big.y", 6, group: "Big"), T("b", 1));
 
-        var batches = BatchPlan.Cut(order, Twenty);
+        var batches = BatchPlan.Cut(order, Twenty, 1);
 
         Assert.Equal([["a"], ["Big.x", "Big.y"], ["b"]], Ids(batches));
     }
@@ -66,9 +66,28 @@ public sealed class BatchPlanTests
         var order = ImmutableArray.Create(T("new1", 1, Bucket.Unknown, known: false), T("new2", 1, Bucket.Unknown, known: false),
             T("old", 0.1, Bucket.Unknown));
 
-        var batches = BatchPlan.Cut(order, Twenty);
+        var batches = BatchPlan.Cut(order, Twenty, 1);
 
         Assert.Equal([["new1"], ["new2"], ["old"]], Ids(batches));
+    }
+
+    [Fact]
+    public void A_first_run_spreads_its_untimed_tests_over_a_few_batches_a_slot()
+    {
+        var order = Enumerable.Range(0, 800).Select(i => T($"C{i / 10}.t{i}", 1, Bucket.Rest, $"C{i / 10}", known: false)).ToImmutableArray();
+
+        Assert.Equal(4, BatchPlan.Cut(order, Twenty, 1).Length);
+        Assert.Equal(16, BatchPlan.Cut(order, Twenty, 4).Length);
+    }
+
+    [Fact]
+    public void A_long_tier_without_a_target_is_cut_into_a_few_batches_a_slot()
+    {
+        var order = Enumerable.Range(0, 800).Select(i => T($"t{i}", 1)).ToImmutableArray();
+
+        Assert.Equal(TimeSpan.FromSeconds(100), BatchPlan.TargetFor(order, 2));
+        Assert.Equal(8, BatchPlan.Cut(order, BatchPlan.TargetFor(order, 2), 2).Length);
+        Assert.Equal(BatchPlan.DefaultTarget, BatchPlan.TargetFor(order[..30], 2));
     }
 
     [Fact]
@@ -77,7 +96,7 @@ public sealed class BatchPlanTests
         var order = Enumerable.Range(0, 500).Select(i => T($"t{i}", i % 7 * 0.9, i < 40 ? Bucket.Unknown : Bucket.Rest, i % 3 == 0 ? $"g{i % 11}" : null))
             .ToImmutableArray();
 
-        var batches = BatchPlan.Cut(order, Twenty);
+        var batches = BatchPlan.Cut(order, Twenty, 1);
 
         var flat = batches.SelectMany(b => b.Ids).ToArray();
         Assert.Equal(order.Select(o => o.Test.Id).Order(), flat.Order());
@@ -92,7 +111,7 @@ public sealed class BatchPlanTests
     {
         var order = Enumerable.Range(0, 40).Select(i => T($"t{i}", 1)).ToImmutableArray();
 
-        Assert.Equal(2, BatchPlan.Cut(order, Twenty).Length);
-        Assert.Equal(8, BatchPlan.Cut(order, TimeSpan.FromSeconds(5)).Length);
+        Assert.Equal(2, BatchPlan.Cut(order, Twenty, 1).Length);
+        Assert.Equal(8, BatchPlan.Cut(order, TimeSpan.FromSeconds(5), 1).Length);
     }
 }

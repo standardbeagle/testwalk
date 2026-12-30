@@ -116,7 +116,7 @@ public sealed class SchedulerTests
     {
         var order = Scheduler.Order("unit", [new DriverTest("x"), new DriverTest("y")], History(("y", "PPP", 1, null)), ScheduleContext.None);
 
-        var batches = Batching.BatchPlan.Cut(order, TimeSpan.FromSeconds(20));
+        var batches = Batching.BatchPlan.Cut(order, TimeSpan.FromSeconds(20), 1);
 
         Assert.Equal([["x"], ["y"]], batches.Select(b => b.Ids.ToArray()));
     }

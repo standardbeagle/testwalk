@@ -120,7 +120,7 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
             lister = Start(processes, argv, variables, listing, "list");
             DriverHello hello;
             Dictionary<string, DriverTest> byId;
-            ImmutableArray<Batch> batches;
+            ImmutableArray<ScheduledTest> order;
             try
             {
                 hello = await lister.HelloAsync(repo, BuiltinArgs(listing), ct);
@@ -134,7 +134,7 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
                 var related = new HashSet<string>(await lister.GraphAsync(options.ChangedFiles, ct), StringComparer.Ordinal);
                 var modules = options.Modules.ReachedBy(options.ChangedFiles);
                 related.UnionWith(chosen.Where(t => t.File is { } file && modules.Any(m => m.Tests.Any(g => g.Matches(file)) || m.Owns(file))).Select(t => t.Id));
-                var order = options.Schedule
+                order = options.Schedule
                     ? Scheduler.Order(tier.Name, chosen, history, new ScheduleContext(options.ChangedFiles.ToHashSet(StringComparer.Ordinal), related))
                     : [.. chosen.Select(t => new ScheduledTest(t, Bucket.Rest, 0, 0))];
                 if (options.Reach is { Everything: null })
@@ -158,7 +158,6 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
                     await _lines.WriteLineAsync($"{tier.Name}  {kept.Count} tests passed in a run that was cut short and are not run again; {order.Length} to go");
                 }
                 lock (_gate) Finished(kept.Keys, byId);
-                batches = BatchPlan.Cut(order, BatchTarget(tier, options));
                 await _lines.WriteLineAsync($"{tier.Name}  driver {hello.Driver} {hello.Version}: {listed.Length} tests listed, {order.Length} to run"
                     + (leftOut > 0 ? $", {leftOut} left out" : "")
                     + (options.Schedule ? "  " + string.Join(", ", order.GroupBy(o => o.Bucket).Select(g => $"{g.Key.ToString().ToLowerInvariant()} {g.Count()}")) : ""));
@@ -184,6 +183,8 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
             using var lost = _lost = new LostTime(_time, pressure);
             _waitedStall = HostLoad.Stalled(stalled, pressure?.SomeTotal());
             var slots = capacity.Plan;
+            var target = options.BatchTarget ?? tier.BatchTarget ?? BatchPlan.TargetFor(order, slots.Slots);
+            var batches = BatchPlan.Cut(order, target, slots.Slots);
             IBatchRunner runner;
             if (parallel)
             {
@@ -201,7 +202,7 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
                 lister = null;
                 runner = shared;
             }
-            await _lines.WriteLineAsync($"{tier.Name}  {batches.Length} batch{(batches.Length == 1 ? "" : "es")} of about {BatchTarget(tier, options).TotalSeconds:0.#} s, "
+            await _lines.WriteLineAsync($"{tier.Name}  {batches.Length} batch{(batches.Length == 1 ? "" : "es")} of about {target.TotalSeconds:0.#} s, "
                 + $"{slots.Slots} slot{(slots.Slots == 1 ? "" : "s")} ({slots.Why})");
 
             var room = RoomFile.Find(environment ?? Environment.GetEnvironmentVariable);
@@ -700,9 +701,6 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
         selection.IsDefaultOrEmpty
             ? listed
             : [.. listed.Where(t => selection.Any(s => t.Id == s || t.Name == s || t.Id.Contains(s, StringComparison.Ordinal)))];
-
-    /// <summary>The duration a tier's batches aim at: the command line's <c>--batch-target</c>, else the tier's <c>batch-target</c>, else 20 s.</summary>
-    public static TimeSpan BatchTarget(TestTier tier, RunOptions options) => options.BatchTarget ?? tier.BatchTarget ?? BatchPlan.DefaultTarget;
 
     private TestEvent Event(string kind, DriverTest test, DriverEvent e)
     {
