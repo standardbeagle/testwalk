@@ -222,7 +222,8 @@ folder.settle("a1", step)
 folder.go("a1")
 ```
 
-A process that nobody lets go continues after two minutes. Go's files have no such folder: drive Go steps in the
+A step that nobody lets go does not hang the run: in the driver's own process it fails after 20 seconds in Python, Rust
+and C++, and another process continues after two minutes. Go's files have no such folder: drive Go steps in the
 driver's own process.
 
 ## 4. Prove the pause points are not shipped
@@ -258,7 +259,11 @@ After testwalk 0.8.0, testwalk reads the detector's reports and makes each race 
   tool printed it under another test or called the test passed. A race of no test is a result of its own.
 - The `ctest` driver adds the race to its failed test. ctest shows no output of a test that passed, so keep
   ThreadSanitizer's exit code (66) as it is.
-- In a tier with a plain command, every race in the command's output fails the tier, also when the command exits 0.
+- In a tier with a plain command, every race in the command's output fails the tier, also when the command exits 0. A
+  report counts when its `WARNING:` starts a line: one behind a prefix, as `docker compose` prints it, is not seen. A test
+  that prints a whole sample report counts as a race too, so keep such output quiet.
+
+No retry clears a race: run alone, a test may have nothing left to race with, and its pass would prove nothing.
 
 ## What the driven runs found
 

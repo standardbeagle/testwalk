@@ -27,8 +27,8 @@ When Together
 ```
 
 The runner sends the group, waits until every action has a reply or is given up, observes every instance once, and
-judges replies and observation together. It never observes while an action of the group is in flight: that would be a
-read racing the writes, and its answer would prove nothing.
+judges replies and observation together. It never observes while it still waits for an action of the group: that would be
+a read racing the writes. The one exception is an action that was given up and may still land, below.
 
 Three is the limit. The orders to try grow as n!, and a race between more than three actions nearly always shows with
 two or three.
@@ -99,8 +99,8 @@ as not checked.
 What a lost reply never does:
 
 - **It does not excuse the others.** Every answered action must still agree with the order.
-- **It does not excuse the world.** An action applied by half, or applied twice, ends in a world that neither branch
-  gives, and fails.
+- **It does not excuse the world.** An action applied by half ends in a world that neither branch gives, and fails. So does
+  one applied twice, when twice differs from once: a second payment shows, a second approval of the same order does not.
 - **It does not count as covered.** The action's transition is listed as not checked, since no reply was seen.
 
 ### A request that lands late
@@ -112,9 +112,9 @@ The driver therefore says with `unknown` whether the request is **over**: it kno
 with it (the server's log or a request id says it ended, the process that carried it is gone).
 
 - Over: one observation decides, as above.
-- Not over: the action stays open. If the observation shows it applied, it is closed. If not, the runner goes on with
-  both possibilities, and after each later step accepts a world with the action applied by then, or without it. An open
-  action can be applied once, and closes when it is seen.
+- Not over: the action stays open. The runner keeps both possibilities, and after each later step accepts a world with the
+  action applied by then, or without it. An open action can be applied once. It closes only when no order without it
+  explains what was seen: a world that fits both, because another action set the same value, proves nothing.
 
 An action still open when the scenario ends has no verdict of its own. The scenario passes if everything seen agrees,
 and the result says that the action's end was not seen. `reset` must not start the next scenario while such a request
@@ -123,7 +123,7 @@ can still reach it: a driver that cannot make sure of that must give each scenar
 ### A retry
 
 A client that sends the same action again after a lost reply is the common case, and has its own fault: applied twice.
-It is modelled as a group or a sequence of two actions that carry the same idempotency key as an argument. The model
+It is modelled as a group of two actions that carry the same idempotency key as an argument. The model
 says what the second one does (`done` with no effect, or refused), and the rules above need nothing new.
 
 ## Failing, and failing again
