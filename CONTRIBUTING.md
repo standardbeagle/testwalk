@@ -45,12 +45,16 @@ A new language needs both.
 ## CI runners
 
 A push to a pull request runs the build and the fast tests (`ci.yml`), a few minutes on a GitHub-hosted runner. The
-whole suite runs once, when a maintainer puts the label `merge-ready` on the pull request (`merge.yml`), and its
-result is the check `merge-gate`. A push after that takes the label off, and the new commit needs it again. The
-branch has to be up to date with main, so what was tested is what is merged. A release runs the suite for its tag.
+whole suite runs at the merge (`merge.yml`), and its result is the check `merge-gate`. A release runs the suite for
+its tag.
 
-For a pull request from a fork the suite runs on GitHub-hosted runners (`ubuntu-latest`), which have docker, so the
-integration tests run there too. Tags and pull requests from branches of this repository run it on the project's
+Pull requests from branches of this repository merge in batches. When yours is reviewed and its own checks are green,
+add the label `merge-ready` instead of merging it. The queue tests it together with others and moves main to exactly
+what was tested. A pull request that breaks something loses the label and gets a comment that says why.
+
+For a pull request from a fork, a maintainer's `merge-ready` runs the suite for it alone, on GitHub-hosted runners
+(`ubuntu-latest`), which have docker, so the integration tests run there too. A push after that needs the label again,
+and the branch has to be up to date with main. Tags and pull requests from branches of this repository run it on the project's
 self-hosted runners. Two things keep a fork off those machines, and neither
 depends on the workflow files, which a fork's pull request can edit:
 
