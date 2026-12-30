@@ -67,6 +67,8 @@ mod on {
     pub const ACTOR_VARIABLE: &str = "STATEWALK_SEAMS_ACTOR";
     /// How long a point waits for a driver in another process, so that a dead driver never wedges a product.
     pub const MAX_PAUSE: Duration = Duration::from_secs(120);
+    /// How long a point waits for a driver in its own process. Then it panics in the step, so that a failed driver ends.
+    pub const MAX_HELD: Duration = Duration::from_secs(20);
     /// How long without a park or an end until a step counts as blocked.
     pub const SETTLE: Duration = Duration::from_millis(400);
     const POLL: Duration = Duration::from_millis(5);
@@ -86,8 +88,10 @@ mod on {
             state.held.insert(id);
             state.pending.push_back(Parked { point: point.to_string(), id });
             CHANGED.notify_all();
-            while state.held.contains(&id) {
-                state = CHANGED.wait(state).unwrap_or_else(PoisonError::into_inner);
+            let (mut state, _) = CHANGED.wait_timeout_while(state, MAX_HELD, |s| s.held.contains(&id)).unwrap_or_else(PoisonError::into_inner);
+            if state.held.remove(&id) {
+                drop(state);
+                panic!("statewalk seams: parked at {point} and never let go within {MAX_HELD:?}");
             }
             return;
         }

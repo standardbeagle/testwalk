@@ -17,7 +17,7 @@
 namespace fs = std::filesystem;
 
 // Folders that hold none of the project's own sources. Add yours; one that starts with a dot is passed over too.
-static const std::set<std::string> skip = {"models", "build", "out", "_deps", "third_party", "vendor", "node_modules"};
+static const std::set<std::string> skip = {"build", "out", "_deps", "third_party", "vendor", "node_modules"};
 
 // A text that is in every program with a pause point in it, and in no other.
 static const std::string machinery = "STATEWALK_SEAMS_DIR";
@@ -38,15 +38,16 @@ static std::set<std::string> points_in(const fs::path& root) {
     for (auto at = fs::recursive_directory_iterator(root); at != fs::recursive_directory_iterator(); ++at) {
         const auto name = at->path().filename().string();
         if (at->is_directory()) {
-            if (skip.count(name) || name[0] == '.' || fs::exists(at->path() / "CMakeCache.txt")) at.disable_recursion_pending();
+            const auto inside = fs::relative(at->path(), root).generic_string();
+            if (inside == "models/seams" || inside == "models/driver" || skip.count(name) || name[0] == '.' || fs::exists(at->path() / "CMakeCache.txt")) at.disable_recursion_pending();
             continue;
         }
         if (!kinds.count(at->path().extension().string())) continue;
         std::ifstream file(at->path());
-        for (std::string line; std::getline(file, line);) {
-            if (std::regex_match(line, comment)) continue;
-            for (std::sregex_iterator m(line.begin(), line.end(), call), end; m != end; ++m) points.insert((*m)[1]);
-        }
+        std::string code; // without its comment lines, and whole: a call may go over two lines
+        for (std::string line; std::getline(file, line);)
+            if (!std::regex_match(line, comment)) code += line + "\n";
+        for (std::sregex_iterator m(code.begin(), code.end(), call), end; m != end; ++m) points.insert((*m)[1]);
     }
     return points;
 }
@@ -64,10 +65,6 @@ int main(int argc, char** argv) {
         return 2;
     }
     auto traces = points_in(argv[1]);
-    if (traces.empty()) {
-        std::cout << "no pause point in the sources yet\n";
-        return 0;
-    }
     const auto count = traces.size();
     traces.insert(machinery);
     int wrong = 0;
@@ -82,10 +79,12 @@ int main(int argc, char** argv) {
     std::vector<std::string> all;
     for (const auto& program : driven) all.push_back(bytes(program));
     for (const auto& trace : traces) {
+        if (count == 0) break; // no point that a driven program could hold
         if (std::any_of(all.begin(), all.end(), [&](const std::string& held) { return held.find(trace) != std::string::npos; })) continue;
         std::cerr << "\"" << trace << "\" is in no driven program, so its absence proves nothing\n";
         ++wrong;
     }
-    if (wrong == 0) std::cout << count << " pause points, in no normal program\n";
+    if (wrong == 0 && count == 0) std::cout << "no pause point in the sources yet, nor in a normal program\n";
+    else if (wrong == 0) std::cout << count << " pause points, in no normal program\n";
     return wrong == 0 ? 0 : 1;
 }

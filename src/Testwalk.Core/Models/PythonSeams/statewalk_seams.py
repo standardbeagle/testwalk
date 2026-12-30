@@ -47,6 +47,7 @@ from pathlib import Path
 DIRECTORY_VARIABLE = "STATEWALK_SEAMS_DIR"
 ACTOR_VARIABLE = "STATEWALK_SEAMS_ACTOR"
 MAX_PAUSE = 120.0  # seconds a point waits for a driver in another process, so that a dead driver never wedges a product
+MAX_HELD = 20.0    # seconds a point waits for a driver in its own process: then the step fails, so that a failed driver ends
 SETTLE = 0.4       # seconds without a park or an end after which a step counts as blocked
 _POLL = 0.005
 
@@ -67,8 +68,9 @@ def at(point):
             _held.add(parked)
             _pending.append(parked)
             _changed.notify_all()
-            while parked in _held:
-                _changed.wait()
+            if not _changed.wait_for(lambda: parked not in _held, MAX_HELD):
+                _held.discard(parked)
+                raise TimeoutError(f"statewalk seams: parked at {point} and never let go within {MAX_HELD:.0f} s")
             return
     directory, actor = os.environ.get(DIRECTORY_VARIABLE), os.environ.get(ACTOR_VARIABLE)
     if directory and actor:
@@ -81,8 +83,15 @@ async def at_async(point):
     done = loop.create_future()
 
     def hold():
-        at(point)
-        loop.call_soon_threadsafe(lambda: done.done() or done.set_result(None))
+        error = None
+        try:
+            at(point)
+        except TimeoutError as e:
+            error = e
+        try:
+            loop.call_soon_threadsafe(lambda: done.done() or (done.set_exception(error) if error else done.set_result(None)))
+        except RuntimeError:
+            pass  # the loop has closed, and the coroutine with it
 
     threading.Thread(target=hold, daemon=True).start()
     await done

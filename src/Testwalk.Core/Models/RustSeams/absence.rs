@@ -21,11 +21,7 @@ const MACHINERY: &str = "STATEWALK_SEAMS_DIR";
 fn no_pause_point_is_in_a_normal_build() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap();
     let mut points = BTreeSet::new();
-    points_in(&root, &mut points);
-    if points.is_empty() {
-        println!("no pause point in the sources yet");
-        return;
-    }
+    points_in(&root, &root, &mut points);
     let traces: Vec<&str> = points.iter().map(String::as_str).chain([MACHINERY]).collect();
     let mut wrong = vec![];
     for flags in BUILDS {
@@ -34,6 +30,9 @@ fn no_pause_point_is_in_a_normal_build() {
             for trace in traces.iter().filter(|t| holds(&bytes, t)) {
                 wrong.push(format!("{} built with {flags:?} holds {trace:?}", program.display()));
             }
+        }
+        if points.is_empty() {
+            continue; // nothing that a driven program could hold
         }
         // The same search where every point has to be, so that it cannot pass by looking for the wrong thing.
         let driven: Vec<Vec<u8>> = build(&root, &[*flags, &["--features", FEATURE]].concat()).iter().map(|p| fs::read(p).unwrap()).collect();
@@ -62,13 +61,13 @@ fn build(root: &Path, flags: &[&str]) -> Vec<PathBuf> {
 }
 
 /// The name in each `seam!("...")` of the project's sources; a name that is no literal does not compile.
-fn points_in(folder: &Path, points: &mut BTreeSet<String>) {
+fn points_in(root: &Path, folder: &Path, points: &mut BTreeSet<String>) {
     for entry in fs::read_dir(folder).unwrap() {
         let path = entry.unwrap().path();
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
         if path.is_dir() {
-            if !name.starts_with('.') && name != "target" && name != "models" && name != "node_modules" {
-                points_in(&path, points);
+            if !name.starts_with('.') && name != "target" && name != "node_modules" && path != root.join("models/seams") && path != root.join("models/driver") {
+                points_in(root, &path, points);
             }
         } else if name.ends_with(".rs") {
             let source = fs::read_to_string(&path).unwrap();

@@ -11,10 +11,13 @@ import { arm, at, pointsIn, reset, SeamDirectory, settle, withPoints } from "./s
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 // Folders that hold none of the project's own sources. Add yours.
-const skip = new Set(["models", "node_modules", "dist", "build", "out", "coverage"]);
+const skip = new Set(["node_modules", "dist", "build", "out", "coverage"]);
 // What your release is made of, if a bundler or a compiler makes it: folders or files, from the project's root. The test
 // fails when one is missing, so build before it.
 const releases = [];
+
+// The pause points' own files and the driver, which use the machinery by right.
+const own = [join(root, "models", "seams"), join(root, "models", "driver")];
 
 const CALL = "statewalk.seams";
 
@@ -22,7 +25,7 @@ function* files(folder, all = false) {
   for (const entry of readdirSync(folder, { withFileTypes: true })) {
     const path = join(folder, entry.name);
     if (entry.isDirectory()) {
-      if (all || (!skip.has(entry.name) && !entry.name.startsWith("."))) yield* files(path, all);
+      if (all || (!skip.has(entry.name) && !own.includes(path) && !entry.name.startsWith("."))) yield* files(path, all);
     } else if (/\.[cm]?[jt]sx?$/.test(entry.name)) yield path;
   }
 }

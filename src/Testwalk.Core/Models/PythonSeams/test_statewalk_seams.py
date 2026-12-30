@@ -15,12 +15,14 @@ import statewalk_seams as seams  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 # Folders that hold none of the project's own code. Add yours.
-SKIP = {"models", "node_modules", "venv", "env", "site-packages", "__pycache__", "build", "dist"}
+SKIP = {"node_modules", "venv", "env", "site-packages", "__pycache__", "build", "dist"}
+# The pause points' own files and the driver, which use the machinery by right.
+OWN = {ROOT / "models" / "seams", ROOT / "models" / "driver"}
 
 
 def sources():
     for folder, folders, files in os.walk(ROOT):
-        folders[:] = [f for f in folders if f not in SKIP and not f.startswith(".") and not (Path(folder) / f / "pyvenv.cfg").exists()]
+        folders[:] = [f for f in folders if f not in SKIP and Path(folder) / f not in OWN and not f.startswith(".") and not (Path(folder) / f / "pyvenv.cfg").exists()]
         yield from (Path(folder) / f for f in files if f.endswith(".py"))
 
 

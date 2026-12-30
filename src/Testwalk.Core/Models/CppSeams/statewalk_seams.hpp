@@ -70,6 +70,8 @@ inline constexpr const char* directory_variable = "STATEWALK_SEAMS_DIR";
 inline constexpr const char* actor_variable = "STATEWALK_SEAMS_ACTOR";
 // How long a point waits for a driver in another process, so that a dead driver never wedges a product.
 inline constexpr std::chrono::milliseconds max_pause{120'000};
+// How long a point waits for a driver in its own process. Then it throws in the step, so that a failed driver ends.
+inline constexpr std::chrono::milliseconds max_held{20'000};
 // How long without a park or an end until a step counts as blocked.
 inline constexpr std::chrono::milliseconds settle_window{400};
 inline constexpr std::chrono::milliseconds poll{5};
@@ -147,8 +149,9 @@ inline void at(const char* point) {
             s.held.insert(id);
             s.pending.emplace_back(id, point);
             s.changed.notify_all();
-            s.changed.wait(lock, [&] { return s.held.count(id) == 0; });
-            return;
+            if (s.changed.wait_for(lock, max_held, [&] { return s.held.count(id) == 0; })) return;
+            s.held.erase(id);
+            throw std::runtime_error(std::string("statewalk seams: parked at ") + point + " and never let go");
         }
     }
     const char* directory = std::getenv(directory_variable);

@@ -156,6 +156,25 @@ public sealed class SeamKitsTests : IDisposable
         Assert.Equal("parked at shop.take.read parked at shop.take.read ended blocked 0\nended 0", output.Trim());
     }
 
+    // A driver that fails between settle and release: the thread pool waits for the parked step as the program ends.
+    [Fact]
+    public async Task Python_ends_when_a_step_is_never_let_go()
+    {
+        ModelsInit.Init(_repo.FullName, ["python", "--seams"]).ToList();
+        Write("models/driver/lost.py", """
+            import concurrent.futures, sys
+            sys.path[:0] = ["models/seams"]
+            import statewalk_seams as seams
+            seams.MAX_HELD = 0.3
+            seams.arm("a.b")
+            step = concurrent.futures.ThreadPoolExecutor().submit(seams.at, "a.b")
+            print(seams.settle(step, 10))
+            raise SystemExit(str(step.exception()))
+            """);
+
+        await Fails("parked at a.b and never let go", "python3", "models/driver/lost.py");
+    }
+
     [Fact]
     public async Task Node()
     {
@@ -220,13 +239,15 @@ public sealed class SeamKitsTests : IDisposable
     public async Task Cpp()
     {
         ModelsInit.Init(_repo.FullName, ["cpp", "--seams"]).ToList();
-        Write("shop.cpp", $$"""
-            #include "models/seams/statewalk_seams.hpp"
+        // The project's own folder of models is no less its source than any other.
+        Write("src/models/shop.cpp", $$"""
+            #include "../../models/seams/statewalk_seams.hpp"
             #include <iostream>
 
             int main() {
                 std::cout << "read" << std::endl;
-                STATEWALK_SEAM("{{Point}}");
+                STATEWALK_SEAM(
+                    "{{Point}}");
                 std::cout << "written" << std::endl;
             }
             """);
@@ -234,14 +255,17 @@ public sealed class SeamKitsTests : IDisposable
         await Task.WhenAll(
             Passes([.. compile, "models/seams/seams_test.cpp", "-o", "seams_test"]),
             Passes([.. compile, "models/seams/absence_test.cpp", "-o", "absence_test"]),
-            Passes([.. compile, "-O2", "shop.cpp", "-o", "shop"]),
-            Passes([.. compile, "-O2", "-DSTATEWALK_SEAMS", "shop.cpp", "-o", "shop_seams"]));
+            Passes([.. compile, "-O2", "src/models/shop.cpp", "-o", "shop"]),
+            Passes([.. compile, "-O2", "-DSTATEWALK_SEAMS", "src/models/shop.cpp", "-o", "shop_seams"]));
 
         Assert.Contains("3 passed", await Passes("./seams_test"));
         Assert.Contains("1 pause points, in no normal program", await Passes("./absence_test", ".", "--normal", "shop", "--driven", "shop_seams"));
         await ParksOnlyWithItsPoints([Path.Combine(_repo.FullName, "shop")], [Path.Combine(_repo.FullName, "shop_seams")]);
 
         await Fails($"holds \"{Point}\"", "./absence_test", ".", "--normal", "shop_seams", "--driven", "shop_seams");
+        // The search for the machinery needs no point in the sources.
+        Directory.CreateDirectory(Path.Combine(_repo.FullName, "none"));
+        await Fails("holds \"STATEWALK_SEAMS_DIR\"", "./absence_test", "none", "--normal", "shop_seams", "--driven", "shop_seams");
         await Fails($"\"{Point}\" is in no driven program", "./absence_test", ".", "--normal", "shop", "--driven", "shop");
     }
 }
