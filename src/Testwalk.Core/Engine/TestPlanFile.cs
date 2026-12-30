@@ -214,6 +214,25 @@ public static partial class TestPlanFile
         };
     }
 
+    private static void RefuseUndrivable(ImmutableArray<string> run, int line)
+    {
+        var (driver, binders, binder) = (run.Contains("--driver"), run.Contains("--binders"), run.Contains("--binder"));
+        if (driver == binders || binder && !binders)
+            throw new TestPlanRefusedException(line, "statewalk run needs what drives the product: `\"--driver\" \"<command>\"` with its scenarios, "
+                + "or `\"--binders\" \"<file>\"` for every level the model names (`\"--binder\" \"<name>\"` beside it for one of its drivers), and not both");
+        const string page = Models.ModelCheck.PageOption;
+        if (!run.Contains(page))
+        {
+            if (run.FirstOrDefault(w => w is "--checkpoint" or "--save-checkpoint") is { } ofPage)
+                throw new TestPlanRefusedException(line, $"statewalk run {ofPage} is for one page: name it with `\"{page}\" \"<name>\"`");
+            return;
+        }
+        if (!binders || binder)
+            throw new TestPlanRefusedException(line, $"statewalk run {page} gets to the page through the API and walks it through the UI: it takes `\"--binders\" \"<file>\"`, without --binder or --driver");
+        if (run.IndexOf(page) + 1 is var at && (at >= run.Length || run[at].StartsWith("--", StringComparison.Ordinal)))
+            throw new TestPlanRefusedException(line, $"statewalk run {page} needs the name of a page in the model");
+    }
+
     // One path is one model: a glob would let a new model join the list without a line anyone reviews.
     private static ImmutableArray<string> KnownUndrivenOf(List<KdlNode> nodes, IEnumerable<TestTier> tiers, string directory)
     {
@@ -382,9 +401,7 @@ public static partial class TestPlanFile
                     throw new TestPlanRefusedException(child.Line, $"statewalk '{words[0]}' is not a command a models tier runs; they are {string.Join(", ", Models.ModelCheck.Commands)}");
                 if (words[0] == "gen" && !words.Contains("--out"))
                     throw new TestPlanRefusedException(child.Line, "statewalk gen writes the scenarios a later run node reads: `statewalk \"gen\" \"model.kdl\" \"--out\" \"<dir>\"`");
-                if (words[0] == "run" && (words.Contains("--driver"), words.Contains("--binders"), words.Contains("--binder")) is not ((true, false, false) or (false, true, true)))
-                    throw new TestPlanRefusedException(child.Line, "statewalk run needs its scenarios and what drives the product: "
-                        + "`\"--driver\" \"<command>\"`, or `\"--binders\" \"<file>\" \"--binder\" \"<name>\"`, and not both");
+                if (words[0] == "run") RefuseUndrivable(words, child.Line);
                 if (words.Contains(Models.ModelCheck.ExpectViolation) && words[0] is not ("check" or "tlc"))
                     throw new TestPlanRefusedException(child.Line, $"{Models.ModelCheck.ExpectViolation} is for statewalk check and tlc, which look for violations; {words[0]} does not");
                 if (words[1] == Models.ModelCheck.ExpectViolation)

@@ -11,9 +11,11 @@ public sealed class ModelDutyTests
 {
     private static ModelVerdict? Judge(string plan, string model, string tool = ModelCheck.Statewalk, params (string Command, string Report)[] reports)
     {
+        var tiers = TestPlanFile.Read(plan).Tiers;
         var evidence = new ModelEvidence();
-        foreach (var (command, report) in reports) evidence.Read(command, JsonDocument.Parse(report).RootElement);
-        return new ModelDuty(TestPlanFile.Read(plan).Tiers, KnownUndriven.None, "/repo").Judge(model, tool, evidence);
+        foreach (var (command, report) in reports)
+            evidence.Read(tiers.SelectMany(t => t.Models).First(m => m.Command == command), JsonDocument.Parse(report).RootElement);
+        return new ModelDuty(tiers, KnownUndriven.None, "/repo").Judge(model, tool, evidence);
     }
 
     private const string CheckOnly = "tier \"models\" { statewalk \"check\" \"m.kdl\"; }";
@@ -87,6 +89,92 @@ public sealed class ModelDutyTests
         var verdict = Judge(Run, "m.kdl", reports: ("run", Scenarios("""{"name":"a","outcome":"error"}""")))!;
 
         Assert.Equal((ModelStanding.Undriven, null), (verdict.Standing, verdict.Failure));
+    }
+
+    private const string EveryLevel = "tier \"models\" { statewalk \"check\" \"m.kdl\"; statewalk \"run\" \"m.kdl\" \"--binders\" \"b.kdl\"; }";
+    private const string Named = """{"kind":"application","levels":["classes","ui"]}""";
+
+    private static string Ran(string ui, string scenarios, string? firstFailed = null) => $$"""
+        {"kind":"application","firstFailedLevel":{{(firstFailed is null ? "null" : $"\"{firstFailed}\"")}},
+         "levels":[{"level":"classes","outcome":"pass","rows":[]},{"level":"ui",{{ui}}}],
+         "scenarios":[{"name":"a","outcome":"pass","level":"classes"}{{scenarios}}]}
+        """;
+
+    [Fact]
+    public void A_model_is_driven_when_every_level_it_names_is_and_the_first_that_differs_is_named()
+    {
+        var verdict = Judge(EveryLevel, "m.kdl", reports: [("check", Named), ("run", Ran("\"outcome\":\"fail\"", """,{"name":"a","outcome":"fail","level":"ui"}""", "ui"))])!;
+
+        Assert.Equal((ModelStanding.Driven, null, "ui"), (verdict.Standing, verdict.Failure, verdict.FirstFailedLevel));
+        Assert.Equal([("classes", 1), ("ui", 1)], verdict.Levels.Select(l => (l.Level, l.Judged)));
+        Assert.Contains("\"firstFailedLevel\":\"ui\"", ModelVerdict.Json([verdict])!.ToJsonString());
+    }
+
+    [Fact]
+    public void A_level_with_nothing_judged_fails_the_model_though_another_level_was_driven_and_what_was_left_says_why()
+    {
+        const string Rows = """
+            "outcome":"incomplete","message":"nothing could be checked here","rows":[
+              {"status":"not_bindable","obligation":"Lamp.on by user","note":"the page has no button"},
+              {"status":"not_checked","obligation":"Lamp.off by user","note":"the page has no button"},
+              {"status":"checked","obligation":"x","note":null},{"status":"not_checked","obligation":"y","note":"the product disagreed here"}]
+            """;
+        var verdict = Judge(EveryLevel, "m.kdl", reports: ("run", Ran(Rows, """,{"name":"a","outcome":"not_checked","level":"ui"}""")))!;
+
+        Assert.Equal(ModelStanding.Undriven, verdict.Standing);
+        Assert.Contains("no application code ran for this application model at level ui", verdict.Failure);
+        Assert.DoesNotContain("level classes", verdict.Failure);
+        Assert.Equal(["Lamp.on by user and 1 more: the page has no button"], verdict.Levels[1].NotChecked.AsEnumerable());
+    }
+
+    [Fact]
+    public void A_level_statewalk_calls_incomplete_fails_even_when_some_of_it_was_judged()
+    {
+        var verdict = Judge(EveryLevel, "m.kdl", reports: ("run", Ran("\"outcome\":\"incomplete\",\"message\":\"no run did 2 of what can be done here\"", """,{"name":"a","outcome":"pass","level":"ui"}""")))!;
+
+        Assert.Equal((ModelStanding.Undriven, "level ui was not run through: no run did 2 of what can be done here"), (verdict.Standing, verdict.Failure));
+    }
+
+    [Fact]
+    public void A_driver_fault_at_one_level_is_not_held_against_the_model()
+    {
+        var verdict = Judge(EveryLevel, "m.kdl", reports: ("run", Ran("\"outcome\":\"error\"", """,{"name":"level ui","outcome":"error","level":"ui"}""")))!;
+
+        Assert.Equal((ModelStanding.Undriven, null), (verdict.Standing, verdict.Failure));
+        Assert.Equal([ModelStanding.Driven, ModelStanding.Undriven], verdict.Levels.Select(l => l.Standing));
+    }
+
+    [Fact]
+    public void A_level_no_node_runs_fails_and_one_another_tier_runs_does_not()
+    {
+        const string Classes = "tier \"models\" { statewalk \"check\" \"m.kdl\"; statewalk \"run\" \"m.kdl\" \"--binders\" \"b.kdl\" \"--binder\" \"classes\"; }";
+        const string One = """{"levels":[{"level":"classes","outcome":"pass"}],"scenarios":[{"name":"a","outcome":"pass"}]}""";
+
+        var alone = Judge(Classes, "m.kdl", reports: [("check", Named), ("run", One)])!;
+        var elsewhere = Judge(Classes + "\ntier \"e2e\" { statewalk \"run\" \"m.kdl\" \"--binders\" \"b.kdl\" \"--binder\" \"ui\"; }", "m.kdl", reports: [("check", Named), ("run", One)])!;
+
+        Assert.Contains("at level ui: no `statewalk \"run\"` node runs it there", alone.Failure);
+        Assert.Null(elsewhere.Failure);
+        Assert.Contains("level ui: what drives it, in tier 'e2e'", elsewhere.Why);
+        Assert.Equal(ModelStanding.Driven, elsewhere.Levels[0].Standing);
+
+        // The two tiers together drive the model.
+        var other = ModelVerdict.AtLevels("m.kdl", [new("ui", ModelStanding.Driven, 3)]);
+        var merged = ModelVerdict.Merge([elsewhere, other]).Single();
+        Assert.Equal((ModelStanding.Driven, null, null), (merged.Standing, merged.Failure, merged.Why));
+        Assert.Equal(["classes", "ui"], merged.Levels.Select(l => l.Level));
+    }
+
+    [Fact]
+    public void A_run_of_one_page_drives_no_level()
+    {
+        const string Page = "tier \"models\" { statewalk \"run\" \"m.kdl\" \"--binders\" \"b.kdl\" \"--page\" \"mine\"; }";
+        const string Report = """{"kind":"application","page":{"level":"ui","outcome":"pass"},"scenarios":[{"name":"a","outcome":"pass"}]}""";
+
+        Assert.Contains("a run of one page counts for no level", Judge(Page, "m.kdl", reports: ("run", Report))!.Failure);
+        var beside = Judge(Page + "\n" + EveryLevel.Replace("models", "all"), "m.kdl", reports: ("run", Report))!;
+        Assert.Equal((ModelStanding.Undriven, null), (beside.Standing, beside.Failure));
+        Assert.Contains("tier 'all'", beside.Why);
     }
 
     [Fact]
