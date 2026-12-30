@@ -64,7 +64,7 @@ public sealed partial class TestHistory
         if (!System.IO.File.Exists(path)) return Empty;
         try
         {
-            var stored = JsonSerializer.Deserialize(System.IO.File.ReadAllText(path), StoredJson.Default.Stored);
+            var stored = JsonSerializer.Deserialize(System.IO.File.ReadAllBytes(path), StoredJson.Default.Stored);
             if (stored?.Tests is null) return Empty;
             return new(stored.Tests.ToDictionary(r => (r.Tier, r.Id)));
         }
@@ -87,7 +87,7 @@ public sealed partial class TestHistory
         foreach (var observation in seen) history.Observe(observation, now);
         history.Prune(now);
         var temp = $"{path}.{Environment.ProcessId}.tmp";
-        await System.IO.File.WriteAllTextAsync(temp, JsonSerializer.Serialize(new Stored(1, [.. history._records.Values]), StoredJson.Default.Stored), ct);
+        await System.IO.File.WriteAllBytesAsync(temp, JsonSerializer.SerializeToUtf8Bytes(new Stored(1, [.. history._records.Values]), StoredJson.Default.Stored), ct);
         System.IO.File.Move(temp, path, overwrite: true);
         return history;
     }

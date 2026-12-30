@@ -27,6 +27,26 @@ public static partial class ReportXml
     /// <summary>The report at <paramref name="path"/>, cleaned (<see cref="Clean"/>) and parsed; one that is still not XML throws <see cref="XmlException"/>.</summary>
     public static XDocument Load(string path) => XDocument.Parse(Clean(File.ReadAllText(path)));
 
+    /// <summary>
+    /// The name of the report's root, then each of its elements called <paramref name="name"/>, one at a time: a report of 50,000 tests is
+    /// never held whole. One that is not XML throws <see cref="XmlException"/> at its fault, once what stands before it is given.
+    /// </summary>
+    public static (string Root, IEnumerable<XElement> Elements) Stream(string path, string name)
+    {
+        var reader = XmlReader.Create(new StringReader(Clean(File.ReadAllText(path))), new() { DtdProcessing = DtdProcessing.Parse, MaxCharactersFromEntities = 10_000_000 });
+        reader.MoveToContent();
+        return (reader.LocalName, Elements());
+
+        IEnumerable<XElement> Elements()
+        {
+            using (reader)
+                while (!reader.EOF)
+                    // ReadFrom leaves the reader on what follows the element, which may be the next one.
+                    if (reader.NodeType == XmlNodeType.Element && reader.LocalName == name) yield return (XElement)XNode.ReadFrom(reader);
+                    else reader.Read();
+        }
+    }
+
     /// <summary><paramref name="text"/> without terminal escape sequences and without any character XML 1.0 forbids, raw or as a character reference.</summary>
     public static string Clean(string text)
     {
