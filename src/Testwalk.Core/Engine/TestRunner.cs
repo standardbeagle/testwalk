@@ -106,7 +106,7 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
         _history = request.Options.HistoryPath is { } historyPath ? Scheduling.TestHistory.Load(historyPath) : Scheduling.TestHistory.Empty;
         _runId = run;
         var scan = new CredentialScan(values);
-        _checks = new RunChecks(reporter, ledger, scan, values.Repo, request.Selection);
+        _checks = new RunChecks(reporter, ledger, scan, values.Repo, request.Selection, request.Options.Reach);
         CheckResult? interrupted = null;
         ImmutableArray<LedgerSurvivor> survivors;
         try
@@ -161,7 +161,7 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
             result = new CheckResult.Fail([.. FindingsOf(result), .. leaked]);
         result = scan.Redact(result);
         var models = Models.ModelVerdict.Merge(tiers.SelectMany(t => t.Models));
-        result = result with { Tests = Counts(tiers), Models = Models.ModelVerdict.Json(models) };
+        result = result with { Tests = Counts(tiers, request.Options.Reach), Models = Models.ModelVerdict.Json(models) };
         // A run that could not be judged stays so: what survived it (a realm on a service that has gone) is said, and is no failure of the change.
         if (!survivors.IsEmpty && result is CheckResult.Unreadable unjudged and not CheckResult.ReportUnreadable)
             result = unjudged with
@@ -175,7 +175,8 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
                     $"testwalk reap, once it has ended; its ledger {run}.json is kept until then")),
             ]);
         var wall = TimeSpan.FromTicks(tiers.Sum(t => t.Measure.Wall.Ticks));
-        await lines.WriteLineAsync(Line([$"run {run}", $"{tiers.Count} tiers", $"wall {TierJudge.Seconds(wall)}",
+        foreach (var left in request.Options.Reach?.NotRun ?? []) await lines.WriteLineAsync(Line([left.Tier, "not run", left.Why]));
+        await lines.WriteLineAsync(Line([$"run {run}", $"{tiers.Count} tiers", request.Options.Reach?.Line(tiers), $"wall {TierJudge.Seconds(wall)}",
             request.Plan.Budget is { } budget ? $"budget {budget}" : null, Word(result)]));
         if (!models.IsEmpty) await lines.WriteLineAsync($"models: {Models.ModelVerdict.Counts(models)}");
         if (request.CallerReports is { } reports) WriteSummary(reports, run, request, builds, setup, tiers, wall, result, warnings);
@@ -204,14 +205,29 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
         }
     }
 
-    /// <summary>The result line's counts: every tier's tests, and the sum; <c>kept</c> of the passed were taken over from a run that was cut short.</summary>
-    private static JsonObject Counts(IReadOnlyList<TierVerdict> tiers)
+    /// <summary>The result line's counts: every tier's tests, and the sum; <c>kept</c> of the passed were taken over from a run that was cut short. A <c>--reached</c> run's say what it left out.</summary>
+    private static JsonObject Counts(IReadOnlyList<TierVerdict> tiers, Reach? reach)
     {
         static JsonObject Of(int passed, int failed, int skipped, int kept) =>
             new() { ["passed"] = passed, ["failed"] = failed, ["skipped"] = skipped, ["kept"] = kept };
         var perTier = new JsonObject();
         foreach (var t in tiers) perTier[t.Tier.Name] = Of(t.Measure.Ran - t.Measure.Failed, t.Measure.Failed, t.Measure.Skipped, t.Kept);
         var all = Of(tiers.Sum(t => t.Measure.Ran - t.Measure.Failed), tiers.Sum(t => t.Measure.Failed), tiers.Sum(t => t.Measure.Skipped), tiers.Sum(t => t.Kept));
+        if (reach is not null)
+        {
+            foreach (var t in tiers)
+                if (t.LeftOut is { } left) perTier[t.Tier.Name]![left.Models ? "leftOutModels" : "leftOutTests"] = left.Count;
+            foreach (var t in reach.NotRun)
+            {
+                var none = Of(0, 0, 0, 0);
+                if (t.Models > 0) none["leftOutModels"] = t.Models;
+                none["notRun"] = t.Why;
+                perTier[t.Tier] = none;
+            }
+            all["leftOutTests"] = reach.TestsLeftOut(tiers);
+            all["leftOutModels"] = reach.ModelsLeftOut(tiers);
+            all["reached"] = reach.Json();
+        }
         all["tiers"] = perTier;
         return all;
     }
@@ -394,6 +410,7 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
             ImmutableArray<string> flakes = [];
             ImmutableArray<Models.ModelVerdict> models = [];
             var keptHere = 0;
+            var leftOut = request.Options.Reach is null ? null : new LeftOut(0, Models: !tier.Models.IsEmpty);
             var keptWall = TimeSpan.Zero;
             // Waiting for a place on the machine is not the tier's own time.
             var waited = TimeSpan.Zero;
@@ -401,7 +418,6 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
             var squeezed = false;
             if (tier.Driver is { } driver)
             {
-                selection = request.Selection.IsEmpty ? TierSelection.None : TierSelection.Selected;
                 var placeholders = WithBatchPlaceholders(values.Placeholders(reports));
                 var resolved = driver with { Args = [.. driver.Args.Select(a => TierCommand.Replace(a, placeholders))] };
                 var driverArgv = DriverArgv(resolved, request.Options);
@@ -415,6 +431,8 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
                         ServiceGone = stop => ServiceSetup.GoneAsync(request.Plan, tier, request.HostServices, stop),
                     }
                     .RunAsync(processes, driverArgv, variables, request.Repo, reports, request.Selection, _history, ct);
+                if (leftOut is not null) leftOut = leftOut with { Count = driven.LeftOut };
+                selection = request.Selection.IsEmpty && driven.LeftOut == 0 ? TierSelection.None : TierSelection.Selected;
                 output = driven.Output;
                 flakes = driven.Flakes;
                 (keptHere, keptWall, waited, waitedStall, squeezed) = (driven.Kept, driven.KeptWall, driven.Waited, driven.WaitedStall, driven.Squeezed);
@@ -425,7 +443,8 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
             }
             else if (!tier.Models.IsEmpty)
             {
-                selection = request.Selection.IsEmpty ? TierSelection.None : TierSelection.Selected;
+                if (leftOut is not null) leftOut = leftOut with { Count = ReachedMode.ModelsIn(request.Plan.Tiers.Single(t => t.Name == tier.Name)) - ReachedMode.ModelsIn(tier) };
+                selection = request.Selection.IsEmpty && leftOut is null or { Count: 0 } ? TierSelection.None : TierSelection.Selected;
                 var placeholders = WithBatchPlaceholders(values.Placeholders(reports));
                 var resolved = tier with { Models = [.. tier.Models.Select(m => m with { Args = [.. m.Args.Select(a => TierCommand.Replace(a, placeholders))] })] };
                 var modelled = await new Models.ModelsTier(resolved, request.Notifier, lines, run, request.Options.Slots, request.Tman,
@@ -462,7 +481,7 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
             var routes = tier.RouteP95 is null && tier.PerCall is null && !tier.QueryCost ? [] : RouteRecords.Read(variables[RoutesVariable]);
             // A tier that failed is judged by its failures; its bundle is judged on the run that passes.
             var bundle = tier.Bundle is { } limit && output.ExitCode == 0 ? BundleSize.Measure(request.Repo, limit) : null;
-            var judged = TierJudge.Judge(tier, selection, output, cases, routes, bundle, wall, load, squeezed) with { Models = models, Kept = keptHere };
+            var judged = TierJudge.Judge(tier, selection, output, cases, routes, bundle, wall, load, squeezed) with { Models = models, Kept = keptHere, LeftOut = leftOut };
             if (tier.Driver is null && tier.Models.IsEmpty) await ObserveAsync(tier, cases, request, ct);
             if (keptHere > 0)
                 judged = judged with
@@ -663,7 +682,7 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
     /// tolerance, its warnings added to <paramref name="warnings"/>); then a tier the host was too
     /// busy to judge; then vacuous (a tier that ran nothing, or a selection no tier ran a test of).
     /// A pass discloses each tier that ran whole because it declares no select, and what each
-    /// tier's query cost could not judge.
+    /// tier's query cost could not judge, and what <c>--reached</c> left out.
     /// </summary>
     private static CheckResult Verdict(TestRunRequest request, List<BuildVerdict> builds, List<SetupVerdict> setup, List<TierVerdict> tiers,
         List<string> warnings)
@@ -700,7 +719,8 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
         return new CheckResult.Pass([.. tiers.Where(t => t.Selection == TierSelection.Whole).Select(t =>
             new Finding(t.Tier.Name, "declares no select, so it ran whole for the selection",
                 "add `select` (and `select-join` for a runner that reads one filter) to run only the selected tests")),
-            .. tiers.SelectMany(t => t.Disclosed)]);
+            .. tiers.SelectMany(t => t.Disclosed),
+            .. request.Options.Reach?.Disclose(tiers) ?? []]);
     }
 
     /// <summary>The host's load over every tier together, their stalls weighted by their walls; unmeasured when any tier's was.</summary>
@@ -804,13 +824,18 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
                     ? new FirstMeasureSummary(Math.Round(first.Measure.TestTime.TotalSeconds, 3), Math.Round(first.Measure.Wall.TotalSeconds, 3),
                         [.. ((CheckResult.Fail)first.Result).Findings.Select(f => f.Message)], LoadSummary.Of(first.Load), WarningsOf(first.Warnings))
                     : null,
-                t.QueryCost, WarningsOf([.. t.Disclosed.Select(f => f.Message)])))], WarningsOf([.. warnings]), result.Models);
+                t.QueryCost, WarningsOf([.. t.Disclosed.Select(f => f.Message)]),
+                t.LeftOut is { Models: false } tests ? tests.Count : null, t.LeftOut is { Models: true } models ? models.Count : null))], WarningsOf([.. warnings]), result.Models,
+            request.Options.Reach is { } reach ? new ReachedSummary(reach.Modules, reach.Everything, reach.TestsLeftOut(tiers), reach.ModelsLeftOut(tiers), reach.NotRun) : null);
         File.WriteAllText(Path.Combine(caller, TestRun.SummaryFile), JsonSerializer.Serialize(summary, SummaryJson));
     }
 
     private sealed record Summary(string Run, string Result, double WallSeconds, string? Budget,
         ImmutableArray<BuildSummary> Builds, double SetupSeconds, string? SetupBudget, ImmutableArray<SetupSummary> Setup,
-        ImmutableArray<TierSummary> Tiers, ImmutableArray<string>? Warnings, JsonObject? Models);
+        ImmutableArray<TierSummary> Tiers, ImmutableArray<string>? Warnings, JsonObject? Models, ReachedSummary? Reached);
+
+    /// <summary>What a <c>--reached</c> run was kept to, or why it ran everything, and what it left out.</summary>
+    private sealed record ReachedSummary(ImmutableArray<string> Modules, string? Everything, int LeftOutTests, int LeftOutModels, ImmutableArray<TierNotRun> NotRun);
 
     private static ImmutableArray<string>? WarningsOf(ImmutableArray<string> warnings) => warnings.IsEmpty ? null : warnings;
 
@@ -820,7 +845,7 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
 
     private sealed record TierSummary(string Name, string Result, string Selection, int Tests, int Failed, int Skipped, int Kept,
         double TestSeconds, double? Rate, long? Floor, double WallSeconds, string? Budget, LoadSummary Load, ImmutableArray<string>? Warnings,
-        FirstMeasureSummary? FirstMeasure, QueryCostReport? QueryCost, ImmutableArray<string>? NotJudged);
+        FirstMeasureSummary? FirstMeasure, QueryCostReport? QueryCost, ImmutableArray<string>? NotJudged, int? LeftOutTests, int? LeftOutModels);
 
     /// <summary>The measure a re-measure replaced: its times, the timing findings it failed on, its load and its warnings.</summary>
     private sealed record FirstMeasureSummary(double TestSeconds, double WallSeconds, ImmutableArray<string> Findings, LoadSummary Load,
@@ -840,13 +865,14 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
         return Line([
             tier.Name,
             measured ? $"{m.Ran} tests" : null,
+            v.LeftOut is { } left ? $"{left} left out" : null,
             measured && m.Failed > 0 ? $"{m.Failed} failed" : null,
             measured ? TierJudge.Seconds(m.TestTime) : null,
             measured && m.Rate is { } rate && double.IsFinite(rate) ? string.Create(CultureInfo.InvariantCulture, $"{rate:0}/s") : null,
             tier.Floor is { } floor ? $"floor {floor}" : null,
             $"wall {TierJudge.Seconds(m.Wall)}",
             tier.Budget is { } budget ? $"budget {budget}" : null,
-            v.Selection == TierSelection.Whole ? "whole (declares no select)" : v.Selection == TierSelection.Selected ? "selected" : null,
+            v.Selection == TierSelection.Whole ? "whole (declares no select)" : v.Selection == TierSelection.Selected && v.LeftOut is null ? "selected" : null,
             TimesJudged(tier) ? HostLoad.Describe(v.Load) : null,
             v.FirstMeasure is { } first ? $"re-measured (first wall {TierJudge.Seconds(first.Measure.Wall)}, {HostLoad.Describe(first.Load)})" : null,
             Word(v.Result),

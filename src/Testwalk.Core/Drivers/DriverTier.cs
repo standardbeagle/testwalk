@@ -40,6 +40,9 @@ public sealed record DriverTierRun(ProcessOutput Output, ImmutableArray<string> 
     /// <summary>It had fewer slots than it could have used for a while, so its time says nothing about the change.</summary>
     public bool Squeezed { get; init; }
 
+    /// <summary>How many of its tests the change does not reach, which a <c>--reached</c> run left out.</summary>
+    public int LeftOut { get; init; }
+
     /// <summary>The host's CPU stall (<see cref="ICpuPressure"/>) while it waited, which was not the tier's either.</summary>
     public TimeSpan WaitedStall { get; init; }
 }
@@ -109,6 +112,7 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
         string? infrastructure = null;
         string? gone = null;
         var notRun = 0;
+        var leftOut = 0;
         var kept = new Dictionary<string, KeptResult>(StringComparer.Ordinal);
         _started = _time.GetTimestamp();
         try
@@ -128,10 +132,17 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
                     throw new CheckUnreadableException($"tier '{tier.Name}': driver {driver.Name} listed the test id '{twice.Key}' {twice.Count()} times; an id must be unique in its tier");
                 var chosen = Select(listed, selection);
                 var related = new HashSet<string>(await lister.GraphAsync(options.ChangedFiles, ct), StringComparer.Ordinal);
-                foreach (var id in ModuleRelated(chosen, options)) related.Add(id);
+                var modules = options.Modules.ReachedBy(options.ChangedFiles);
+                related.UnionWith(chosen.Where(t => t.File is { } file && modules.Any(m => m.Tests.Any(g => g.Matches(file)) || m.Owns(file))).Select(t => t.Id));
                 var order = options.Schedule
                     ? Scheduler.Order(tier.Name, chosen, history, new ScheduleContext(options.ChangedFiles.ToHashSet(StringComparer.Ordinal), related))
                     : [.. chosen.Select(t => new ScheduledTest(t, Bucket.Rest, 0, 0))];
+                if (options.Reach is { Everything: null })
+                {
+                    // A test whose file nobody knows runs: nothing says that the change does not reach it.
+                    var reached = order.Where(o => o.Bucket <= Bucket.Related || (o.Test.File ?? history.Find(tier.Name, o.Test.Id)?.File) is null).ToImmutableArray();
+                    (leftOut, order) = (order.Length - reached.Length, reached);
+                }
                 byId = order.ToDictionary(o => o.Test.Id, o => o.Test, StringComparer.Ordinal);
                 foreach (var k in Kept?.Kept ?? [])
                 {
@@ -149,6 +160,7 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
                 lock (_gate) Finished(kept.Keys, byId);
                 batches = BatchPlan.Cut(order, BatchTarget(tier, options));
                 await _lines.WriteLineAsync($"{tier.Name}  driver {hello.Driver} {hello.Version}: {listed.Length} tests listed, {order.Length} to run"
+                    + (leftOut > 0 ? $", {leftOut} left out" : "")
                     + (options.Schedule ? "  " + string.Join(", ", order.GroupBy(o => o.Bucket).Select(g => $"{g.Key.ToString().ToLowerInvariant()} {g.Count()}")) : ""));
             }
             catch (DriverFaultException e)
@@ -391,6 +403,7 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
             KeptWall = _keptWall,
             Waited = Waited,
             Squeezed = _squeezed,
+            LeftOut = leftOut,
             WaitedStall = _waitedStall + (_lost?.Stall ?? TimeSpan.Zero),
         };
     }
@@ -687,18 +700,6 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
         selection.IsDefaultOrEmpty
             ? listed
             : [.. listed.Where(t => selection.Any(s => t.Id == s || t.Name == s || t.Id.Contains(s, StringComparison.Ordinal)))];
-
-    // The tests whose file a module owns that a changed file's module reaches (its own, or one using it).
-    private static IEnumerable<string> ModuleRelated(ImmutableArray<DriverTest> tests, RunOptions options)
-    {
-        if (options.Modules.IsEmpty || options.ChangedFiles.IsDefaultOrEmpty) yield break;
-        var owners = options.ChangedFiles.Select(options.Modules.Owner).OfType<Module>().Select(m => m.Name).Distinct();
-        var reached = options.Modules.Reaching(owners);
-        foreach (var test in tests)
-        {
-            if (test.File is { } file && reached.Any(m => m.Tests.Any(g => g.Matches(file)) || m.Owns(file))) yield return test.Id;
-        }
-    }
 
     /// <summary>The duration a tier's batches aim at: the command line's <c>--batch-target</c>, else the tier's <c>batch-target</c>, else 20 s.</summary>
     public static TimeSpan BatchTarget(TestTier tier, RunOptions options) => options.BatchTarget ?? tier.BatchTarget ?? BatchPlan.DefaultTarget;

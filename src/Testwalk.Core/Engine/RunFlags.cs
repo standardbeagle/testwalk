@@ -12,6 +12,9 @@ public sealed class RunFlags
     /// <summary>Go on from a run of the same inputs that was cut short (<c>--resume</c>, <c>TESTWALK_RESUME=1</c>, or a scheduler's <c>TMAN_RESTART</c>).</summary>
     public bool Resume { get; private set; }
 
+    /// <summary>Run only what the change reaches (<c>--reached</c>, <see cref="ReachedMode"/>).</summary>
+    public bool Reached { get; private set; }
+
     public string? Base { get; private set; }
 
     /// <summary>How many batches run at once (<c>--slots 4</c>), over each tier's own.</summary>
@@ -48,6 +51,7 @@ public sealed class RunFlags
             case "--no-schedule": Schedule = false; return null;
             case "--no-history": History = false; return null;
             case "--resume": Resume = true; return null;
+            case "--reached": Reached = true; return null;
             case "--base":
                 Base = Value(ref i);
                 return Base is null ? "--base needs a git ref" : null;

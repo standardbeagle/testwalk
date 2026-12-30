@@ -56,6 +56,19 @@ public sealed partial class ModuleMap
     /// <summary>The module owning <paramref name="path"/>, or null when it is shared.</summary>
     public Module? Owner(string path) => Modules.FirstOrDefault(m => m.Owns(path));
 
+    /// <summary>
+    /// The modules <paramref name="path"/> belongs to: the one owning it, and each whose <c>tests</c> or <c>models</c> name it.
+    /// Empty when it is shared.
+    /// </summary>
+    public ImmutableArray<Module> Holding(string path)
+    {
+        var owner = Owner(path);
+        return [.. Modules.Where(m => ReferenceEquals(m, owner) || m.Tests.Any(g => g.Matches(path)) || m.Models.Any(g => g.Matches(path)))];
+    }
+
+    /// <summary>The modules a change to <paramref name="files"/> reaches: those the files belong to, and every module that uses one of them.</summary>
+    public ImmutableArray<Module> ReachedBy(IEnumerable<string> files) => Reaching(files.SelectMany(f => Holding(f)).Select(m => m.Name));
+
     public Module? Named(string name) => Modules.FirstOrDefault(m => m.Name == name);
 
     /// <summary>

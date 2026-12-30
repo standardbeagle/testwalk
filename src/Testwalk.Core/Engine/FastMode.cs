@@ -20,21 +20,18 @@ public static class FastMode
         var files = changed?.Select(p => Path.GetFullPath(p, root)).ToImmutableArray();
         var everything = files is null || files.Value.Any(f => Path.GetDirectoryName(f) == Path.GetFullPath(workingDirectory)
             && Path.GetFileName(f) is Reports.ModuleMap.TestwalkFileName or TestPlan.FileName);
-        bool Watched(TestTier tier) => files is { } fs && fs.Any(f =>
-        {
-            var relative = Path.GetRelativePath(workingDirectory, f).Replace('\\', '/');
-            return !relative.StartsWith("../", StringComparison.Ordinal) && tier.Watch.Any(g => g.Matches(relative));
-        });
+        ImmutableArray<string> local = [.. (files ?? []).Select(f => Path.GetRelativePath(workingDirectory, f).Replace('\\', '/'))
+            .Where(f => !f.StartsWith("../", StringComparison.Ordinal))];
         var selected = ImmutableArray.CreateBuilder<TestTier>();
         foreach (var tier in tiers)
         {
             if (!tier.Models.IsEmpty)
             {
-                var watched = everything || Watched(tier);
+                var watched = everything || tier.Watches(local);
                 var nodes = tier.Models.Where(m => m.Fast && (watched || Reaches(m, workingDirectory, files!.Value))).ToImmutableArray();
                 if (!nodes.IsEmpty) selected.Add(tier with { Models = nodes, Builds = [] });
             }
-            else if (tier.Fast && (everything || tier.Watch.IsEmpty || Watched(tier)))
+            else if (tier.Fast && (everything || tier.Watch.IsEmpty || tier.Watches(local)))
                 selected.Add(tier);
         }
         return selected.ToImmutable();

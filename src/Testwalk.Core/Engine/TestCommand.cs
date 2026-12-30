@@ -17,6 +17,7 @@ public static class TestCommand
 
     public const string Usage =
         "usage: testwalk [--tier <name>,...] [options] [--select <item>...]\n" +
+        "       testwalk --reached [--base <ref>] [--tier <name>,...] [options]   (only the tests and models a change reaches; it says what it left out)\n" +
         "         options: --fail-fast  --no-schedule  --no-history  --resume  --base <ref>  --batch-target <duration>  --slots <n>  --events stdout|none\n" +
         "                  --notify beagleterm[=<to>]  --notify-command <shell command>\n" +
         "       testwalk fast [--staged] [--all] [--base <ref>] [--tier <name>,...] [options]   (the checks a change reaches)\n" +
@@ -145,6 +146,11 @@ public static class TestCommand
             tierNames = names;
             i++;
         }
+        if (flags.Reached)
+        {
+            var clash = fast ? "fast" : !selection.IsEmpty ? "--select" : !flags.Schedule ? "--no-schedule" : !flags.History ? "--no-history" : flags.Resume ? "--resume" : null;
+            if (clash is not null) return await UsageAsync(stderr, $"--reached does not go with {clash}: it picks the tests itself, from the change and the history");
+        }
 
         var file = ModuleMap.PathIn(workingDirectory);
         if (!File.Exists(file)) return await UsageAsync(stderr, $"there is no {ModuleMap.TestwalkFileName} in {workingDirectory}. "
@@ -176,13 +182,13 @@ public static class TestCommand
             // Named-only tiers are in reach too: a models tier kept out of the default run still guards a commit.
             var candidates = tierNames is null ? plan.Tiers : tiers;
             var root = await Scheduling.ChangeContext.RootAsync(workingDirectory, ct) ?? workingDirectory;
-            ImmutableArray<string>? change = all ? null
+            ImmutableArray<string>? files = all ? null
                 : staged ? await Scheduling.ChangeContext.StagedFilesAsync(workingDirectory, ct)
-                : await Scheduling.ChangeContext.ChangedFilesAsync(workingDirectory, flags.Base, ct);
-            tiers = FastMode.Select(candidates, root, workingDirectory, change);
+                : (await Scheduling.ChangeContext.ChangeAsync(workingDirectory, flags.Base, ct)).Files;
+            tiers = FastMode.Select(candidates, root, workingDirectory, files);
             if (tiers.IsEmpty)
             {
-                await stderr.WriteLineAsync($"testwalk fast: the change ({change?.Length ?? 0} files) reaches no fast check");
+                await stderr.WriteLineAsync($"testwalk fast: the change ({files?.Length ?? 0} files) reaches no fast check");
                 await stdout.WriteLineAsync(CheckCli.Render(Noun, new CheckResult.Pass([])));
                 return CheckExitCodes.Pass;
             }
@@ -191,6 +197,15 @@ public static class TestCommand
             await stderr.WriteLineAsync($"testwalk fast: {string.Join(", ", tiers.Select(t => t.Models.IsEmpty ? t.Name : $"{t.Name} ({string.Join(", ", t.Models.Select(m => m.Id))})"))}");
         }
         if (tiers.IsEmpty) return await UsageAsync(stderr, "every tier is named-only; name the ones to run with --tier");
+        var change = flags.Reached || flags.Schedule && tiers.Any(t => t.Driver is not null)
+            ? await Scheduling.ChangeContext.ChangeAsync(workingDirectory, flags.Base, ct)
+            : null;
+        Reach? reach = null;
+        if (flags.Reached)
+        {
+            (tiers, reach) = ReachedMode.Select(plan, tiers, change!, workingDirectory, flags.Base);
+            await stderr.WriteLineAsync($"testwalk --reached: {reach.Said(change!.Files.Length)}");
+        }
         var status = tellTerminal?.Invoke("starting");
         var known = Models.KnownUndriven.None;
         try
@@ -252,21 +267,20 @@ public static class TestCommand
         // The admin passwords are the host's, not the run's, but no output of the run may carry them either.
         ImmutableArray<RunSecret> held = [.. services.Select(s => new RunSecret($"{s.Name} admin password", s.AdminPassword))];
         var key = await Scheduling.ChangeContext.RepositoryKeyAsync(workingDirectory, ct);
-        var changed = flags.Schedule && tiers.Any(t => t.Driver is not null)
-            ? await Scheduling.ChangeContext.ChangedFilesAsync(workingDirectory, flags.Base, ct)
-            : [];
         var options = RunOptions.Default with
         {
             Schedule = flags.Schedule,
             FailFast = flags.FailFast || plan.FailFast,
             BatchTarget = flags.BatchTarget,
             Slots = flags.Slots,
-            ChangedFiles = changed,
+            ChangedFiles = change?.Files ?? [],
+            Reach = reach,
             Modules = plan.Modules,
             HistoryPath = flags.History ? Scheduling.TestHistory.FileFor(Scheduling.TestHistory.DirectoryUnder(home), key) : null,
         };
         var notifier = Notify.Notifiers.For(flags, plan, environment, workingDirectory, stdout, stderr);
-        await using var kept = flags.History && !fast && tiers.Any(t => t.Driver is not null)
+        // A run of a part keeps no notes: they would clear those of a full run that was cut short.
+        await using var kept = flags.History && !fast && reach is null && tiers.Any(t => t.Driver is not null)
             ? await OpenKeptAsync(home, workingDirectory, tierNames is null ? [] : tiers.Select(t => t.Name), selection,
                 flags.Resume || environment("TESTWALK_RESUME") == "1" || environment(Batching.RoomFile.RestartVariable) is { Length: > 0 }, environment, stderr, ct)
             : null;

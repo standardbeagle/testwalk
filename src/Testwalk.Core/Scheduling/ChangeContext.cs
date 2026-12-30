@@ -5,31 +5,43 @@ using Testwalk.Reports;
 namespace Testwalk.Scheduling;
 
 /// <summary>
+/// A change: its <see cref="Files"/>, relative to the repository's root, as drivers and the module map name them, and
+/// why there may be more of them than git could say (<see cref="Untold"/>; null when these are all).
+/// <see cref="Prefix"/> is the test file's directory under that root, <c>""</c> or ending in <c>/</c>.
+/// </summary>
+public sealed record Change(ImmutableArray<string> Files, string Prefix, string? Untold)
+{
+    /// <summary>The changed files under the test file's directory, relative to it, as a tier's <c>watch</c> names them.</summary>
+    public IEnumerable<string> Local => Files.Where(f => f.StartsWith(Prefix, StringComparison.Ordinal)).Select(f => f[Prefix.Length..]);
+}
+
+/// <summary>
 /// The files a change touches, from git: what differs between <c>base</c> and the working tree (committed and
 /// not), plus untracked files git does not ignore. The base is the one given, else the merge base with the
 /// remote's default branch, else HEAD (only uncommitted work). Outside git, or when git cannot answer, the change
-/// is unknown and empty: scheduling then rests on history alone.
+/// is empty and says why it is not told: scheduling then rests on history alone.
 /// </summary>
 public static class ChangeContext
 {
-    public static async Task<ImmutableArray<string>> ChangedFilesAsync(string repo, string? baseRef, CancellationToken ct)
+    public static async Task<Change> ChangeAsync(string repo, string? baseRef, CancellationToken ct)
     {
         try
         {
-            var root = (await GitRunner.RunAsync(repo, ["rev-parse", "--show-toplevel"], ct)).Trim();
-            var from = baseRef ?? await DefaultBaseAsync(repo, ct);
-            var diff = await GitRunner.RunAsync(repo, ["diff", "--name-only", "--no-renames", from, "--"], ct);
-            var untracked = await GitRunner.RunAsync(repo, ["ls-files", "--others", "--exclude-standard"], ct);
-            // Paths relative to the repository's root, as drivers and the module map name them.
-            var prefix = Path.GetRelativePath(root, repo).Replace('\\', '/');
-            IEnumerable<string> fromRoot = diff.Split('\n', StringSplitOptions.RemoveEmptyEntries);
-            IEnumerable<string> local = untracked.Split('\n', StringSplitOptions.RemoveEmptyEntries)
-                .Select(p => prefix == "." ? p : $"{prefix}/{p}");
-            return [.. fromRoot.Concat(local).Select(p => p.Trim()).Where(p => p.Length > 0).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
+            var prefix = (await GitRunner.RunAsync(repo, ["rev-parse", "--show-prefix"], ct)).Trim();
+            var from = baseRef ?? await RemoteBaseAsync(repo, ct);
+            // With a remote, what is committed here may be part of the change, and HEAD alone does not show it.
+            var untold = from is null && (await GitRunner.RunAsync(repo, ["remote"], ct)).Trim().Length > 0
+                ? "there is no merge base with the remote's default branch (a shallow clone, or none of origin/HEAD, origin/main and origin/master)"
+                : null;
+            from ??= "HEAD";
+            var diff = await GitRunner.RunAsync(repo, ["diff", "--name-only", "--no-renames", "--no-relative", from, "--"], ct);
+            var untracked = await GitRunner.RunAsync(repo, ["ls-files", "--others", "--exclude-standard", "--full-name", "--", ":/"], ct);
+            // Both from the repository's root, and all of it, wherever in it the test file is.
+            return new([.. $"{diff}\n{untracked}".Split('\n').Select(p => p.Trim()).Where(p => p.Length > 0).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)], prefix, untold);
         }
-        catch (CheckUnreadableException)
+        catch (CheckUnreadableException e)
         {
-            return [];
+            return new([], "", e.Message);
         }
     }
 
@@ -100,8 +112,6 @@ public static class ChangeContext
         var head = (await GitRunner.RunAsync(repo, ["rev-parse", "--verify", "--quiet", "HEAD"], [0, 1], ct)).Trim();
         return head.Length == 0 ? null : head;
     }
-
-    private static async Task<string> DefaultBaseAsync(string repo, CancellationToken ct) => await RemoteBaseAsync(repo, ct) ?? "HEAD";
 
     private static async Task<string?> RemoteBaseAsync(string repo, CancellationToken ct)
     {
