@@ -59,10 +59,30 @@ public sealed record ModelCheck(string Command, ImmutableArray<string> Args, int
     private static bool NamesInvariant(ImmutableArray<string> args, int at) =>
         at + 1 < args.Length && !StatewalkOptions.Contains(args[at + 1]);
 
+    public const string PageOption = "--page";
+
+    /// <summary>The first statewalk that runs a model at each level of the application, and walks one page alone.</summary>
+    public static readonly Version LevelsSince = new(1, 10, 0);
+
+    /// <summary>The page a <c>statewalk run</c> node walks alone; null when it runs the model's scenarios.</summary>
+    public string? Page => IsRun && Args.IndexOf(PageOption) is var at and >= 0 && at + 1 < Args.Length ? Args[at + 1] : null;
+
+    /// <summary>Whether a <c>statewalk run</c> node runs every level its model names: it has a binders file and names no binder.</summary>
+    public bool EveryLevel => IsRun && Page is null && Args.Contains("--binders") && !Args.Contains("--binder");
+
+    /// <summary>
+    /// Whether the node may run its model at <paramref name="level"/>. A binder is at the level it is called like, and only its file
+    /// says the level of one with another name. A run with <c>--driver</c>, or of one page, counts for no level.
+    /// </summary>
+    public bool MayDrive(string level) => EveryLevel
+        || IsRun && Args.IndexOf("--binder") is var at and >= 0 && at + 1 < Args.Length && (Args[at + 1] == level || !LevelEvidence.Names.Contains(Args[at + 1]));
+
+    private bool IsRun => Tool == Statewalk && Command == "run";
+
     /// <summary>The node's test id. statewalk's keep their first spelling (<c>check order.kdl</c>) so history carries over.</summary>
     public string Id => Tool switch
     {
-        Statewalk => $"{Command} {Model}",
+        Statewalk => Page is { } page ? $"{Command} {Model} (page {page})" : $"{Command} {Model}",
         Tlc => Args.IndexOf("--config") is var c and >= 0 && c + 1 < Args.Length ? $"tlc {Model} ({Path.GetFileName(Args[c + 1])})" : $"tlc {Model}",
         _ => $"{Tool} {Command} {Model}",
     };
@@ -96,7 +116,7 @@ public sealed record ModelsTierRun(ProcessOutput Output, ImmutableArray<TestObse
 /// <c>tlc</c> are one test each (<c>check &lt;model&gt;</c>), failed by a violation, a deadlock, a truncated
 /// exploration or a TLC finding, each named in its message, or with <c>--expect-violation</c> passed by a broken
 /// invariant and failed by its absence; <c>run</c> is one test per scenario
-/// (<c>run &lt;model&gt; &gt; &lt;scenario&gt;</c>), its <c>not_checked</c> a skip. statewalk's exit 2 (the model or the
+/// (<c>run &lt;model&gt; &gt; &lt;scenario&gt;</c>, with the level before the scenario when the node runs every level), its <c>not_checked</c> a skip. statewalk's exit 2 (the model or the
 /// scenarios do not load) fails the tier with its message; exit 3 (a driver or TLC fault) is unreadable, never the
 /// change's. <c>tlc</c> runs under tman when this run is not already inside one, so its container carries a live
 /// <c>tman.run</c> label.
@@ -334,6 +354,11 @@ public sealed class ModelsTier(TestTier tier, Notifier notifier, TextWriter line
                 if (verdict.Known) result.Cases.Add(new Case(verdict.Id, 'S', null, verdict.Why, null, []));
                 await lines.WriteLineAsync($"UNDRIVEN {tier.Name} {verdict.Model}: {verdict.Why}");
             }
+            if (!verdict.Levels.IsEmpty)
+                await lines.WriteLineAsync($"LEVELS {tier.Name} {verdict.Model}: {string.Join(", ", verdict.Levels.Select(l => $"{l.Level} {l.Standing.ToString().ToLowerInvariant()} ({l.Judged} judged)"))}"
+                    + (verdict.FirstFailedLevel is { } first ? $"; the product first differs at {first}" : ""));
+            foreach (var level in verdict.Levels)
+                foreach (var left in level.NotChecked) await lines.WriteLineAsync($"NOT CHECKED {tier.Name} {verdict.Model} > {level.Level}: {left}");
             if (!verdict.Unbound.IsEmpty)
                 await lines.WriteLineAsync($"UNBOUND {tier.Name} {verdict.Model}: its driver has no binding for {string.Join(", ", verdict.Unbound)}");
         }
@@ -424,11 +449,12 @@ public sealed class ModelsTier(TestTier tier, Notifier notifier, TextWriter line
                             if (left is not null) result.Lines.AppendLine($"{tier.Name}  {left}");
                         return why;
                     }
+                    if (check.Tool == ModelCheck.Statewalk && output.ExitCode == 2) await RequireLevelsAsync(check, output, processes, variables, ct);
                     found = check.Tool switch
                     {
                         ModelCheck.Kw => [KwCase(check, output, reports, repro)],
                         ModelCheck.Tlc => [TlcCase(check, output, reports, repro)],
-                        _ => StatewalkCases(check, output, repro, tier.Name, result.Evidence),
+                        _ => StatewalkCases(check, output, repro, tier.Name, result),
                     };
                 }
                 catch (CheckUnreadableException e)
@@ -488,6 +514,22 @@ public sealed class ModelsTier(TestTier tier, Notifier notifier, TextWriter line
                 : ""));
     }
 
+    /// <summary>
+    /// A statewalk from before levels refuses a node or a model that has them in words of its own (exit 2), so its version is asked for then,
+    /// and the refusal says which one is needed.
+    /// </summary>
+    private async Task RequireLevelsAsync(ModelCheck check, ProcessOutput refused, LedgeredProcesses processes, IReadOnlyDictionary<string, string> variables, CancellationToken ct)
+    {
+        var modelHasThem = refused.Stderr.Contains("unknown node 'levels'", StringComparison.Ordinal) || refused.Stderr.Contains("unknown node 'page'", StringComparison.Ordinal);
+        if (!check.EveryLevel && check.Page is null && !modelHasThem) return;
+        var said = await processes.RunAsync($"tier '{tier.Name}' statewalk version", ["statewalk", "--version"], variables, ct);
+        // "statewalk 1.8.0 (driver protocol 1)", or "1.8.0+<commit>".
+        var word = said.Stdout.Split((char[])[' ', '\n', '\r'], StringSplitOptions.RemoveEmptyEntries).ElementAtOrDefault(1) ?? "";
+        if (!Version.TryParse(word.Split('+', '-')[0], out var version) || version >= ModelCheck.LevelsSince) return;
+        throw new CheckToolMissingException($"{check.Id}: this needs statewalk {ModelCheck.LevelsSince} or later, which runs a model at each level it names and walks one page alone; "
+            + $"the one on PATH is {version} (`dotnet tool update --global Statewalk`)");
+    }
+
     /// <summary>Where statewalk writes a run node's coverage: this run's own reports, so no other writer shares the path.</summary>
     private static string RunCoverage(string reports, ModelCheck check) => Path.Combine(reports, $"statewalk-coverage-{check.Slot}.json");
 
@@ -519,9 +561,10 @@ public sealed class ModelsTier(TestTier tier, Notifier notifier, TextWriter line
     /// <summary>A run node's coverage file: <c>.testwalk/coverage/&lt;tier&gt;/&lt;model&gt;.json</c>, with the node's line when two run nodes share a model.</summary>
     private string? CoverageFile(ModelCheck check)
     {
-        if (check.Command != "run" || check.Tool != ModelCheck.Statewalk) return null;
+        // statewalk writes none for a page, which is part of a level.
+        if (check.Command != "run" || check.Tool != ModelCheck.Statewalk || check.Page is not null) return null;
         var stem = Path.GetFileNameWithoutExtension(check.Model);
-        var shared = tier.Models.Count(m => m.Tool == ModelCheck.Statewalk && m.Command == "run" && Path.GetFileNameWithoutExtension(m.Model) == stem) > 1;
+        var shared = tier.Models.Count(m => m.Tool == ModelCheck.Statewalk && m.Command == "run" && m.Page is null && Path.GetFileNameWithoutExtension(m.Model) == stem) > 1;
         return $"{CoverageRoot}/coverage/{tier.Name}/{stem}{(shared ? $"-{check.Slot}" : "")}.json";
     }
 
@@ -599,14 +642,17 @@ public sealed class ModelsTier(TestTier tier, Notifier notifier, TextWriter line
         }
     }
 
-    private static List<Case> StatewalkCases(ModelCheck check, ProcessOutput output, ImmutableArray<string> repro, string tierName, ModelEvidence evidence)
+    private static List<Case> StatewalkCases(ModelCheck check, ProcessOutput output, ImmutableArray<string> repro, string tierName, GroupRun result)
     {
+        var evidence = result.Evidence;
         var json = LastJson(output.Stdout);
         // exit 3 is a driver or tool fault; a run that got as far as its scenarios still says which ran.
         if (output.ExitCode == 3 && !(check.Command == "run" && json is { } ran && ran.TryGetProperty("scenarios", out _)))
             throw new CheckUnreadableException($"statewalk {check.Command} {check.Model} faulted (exit 3): {Excerpt(output)}");
         if (output.ExitCode == 2) evidence.Broken = true;
-        else if (json is { } report) evidence.Read(check.Command, report);
+        else if (json is { } report) evidence.Read(check, report);
+        if (check.Page is not null && json is { } walked && walked.TryGetProperty("page", out var rows))
+            foreach (var left in LevelEvidence.NotCheckedOf(rows)) result.Lines.AppendLine($"NOT CHECKED {tierName} {check.Id}: {left}");
         return (check.Command, output.ExitCode, json) switch
         {
             // gen writes the scenarios a later run node reads: it passes by writing them.
@@ -751,7 +797,7 @@ public sealed class ModelsTier(TestTier tier, Notifier notifier, TextWriter line
         foreach (var s in scenarios.EnumerateArray())
         {
             var name = Str(s, "name") ?? "?";
-            var id = $"run {check.Model} > {name}";
+            var id = check.EveryLevel && Str(s, "level") is { } level ? $"{check.Id} > {level} > {name}" : $"{check.Id} > {name}";
             // The scenario alone, through testwalk, so its gen node runs first: statewalk's own line needs scenarios
             // already on disk.
             ImmutableArray<string> repro = ["testwalk", "--tier", tierName, "--select", id];
@@ -773,13 +819,17 @@ public sealed class ModelsTier(TestTier tier, Notifier notifier, TextWriter line
                     break;
             }
         }
+        // No scenario of an incomplete page failed. A level that is incomplete fails its model's `driven` test.
+        if (json.TryGetProperty("page", out var page) && page.ValueKind == JsonValueKind.Object && Str(page, "outcome") == "incomplete")
+            cases.Add(new Case(check.Id, 'F', null, $"the page was not walked through: {Str(page, "message")}", page.GetRawText(), ["testwalk", "--tier", tierName, "--select", check.Id]));
         return cases;
     }
 
     /// <summary>
     /// A failed scenario's message, what differed first so it survives the one-line FAIL: statewalk's kind, each
-    /// mismatch's expected and observed value (else statewalk's own message), the shortest path statewalk confirmed
-    /// (else the path the run took), then where it was noticed.
+    /// mismatch's expected and observed value (else statewalk's own message), the path, then where it was noticed. The path is
+    /// the smallest statewalk found by replaying (<c>failure.shrunk</c>, which <c>shortestPath</c> has in words), else the
+    /// shortest it confirmed, else the one the run took.
     /// <c>state-mismatch: m1 expected Invited, observed Active; path: invite on m1 as olive → remove on m1 as olive →
     /// restore on m1 as olive (pairs.feature:94: Do restore on m1 as olive)</c>.
     /// </summary>
@@ -795,7 +845,9 @@ public sealed class ModelsTier(TestTier tier, Notifier notifier, TextWriter line
         foreach (var name in (string[])["shortestPath", "path"])
         {
             if (!f.TryGetProperty(name, out var path) || path.ValueKind != JsonValueKind.Array || path.GetArrayLength() == 0) continue;
-            text.Append("; path: ").AppendJoin(" → ", path.EnumerateArray().Select(step => step.GetString()));
+            text.Append(name == "path" || !f.TryGetProperty("shrunk", out var shrunk) || shrunk.ValueKind != JsonValueKind.Object ? "; path: "
+                : shrunk.TryGetProperty("minimal", out var minimal) && minimal.ValueKind == JsonValueKind.True ? "; shortest path: "
+                : "; shortest path found before the search ended: ").AppendJoin(" → ", path.EnumerateArray().Select(step => step.GetString()));
             break;
         }
         if (Str(f, "at") is { } at) text.Append($" ({at})");
