@@ -18,8 +18,12 @@ jobs:
     if: github.repository == 'standardbeagle/testwalk'
     uses: ./.github/workflows/suite.yml
 
-  publish:
+  packages:
     needs: suite
+    uses: ./.github/workflows/packages.yml
+
+  publish:
+    needs: packages
     if: github.repository == 'standardbeagle/testwalk'
     runs-on: ubuntu-latest
     environment: production
@@ -41,17 +45,25 @@ jobs:
         run: |
           v=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' Directory.Build.props)
           [ "v$v" = "$GITHUB_REF_NAME" ] || { echo "::error::tag $GITHUB_REF_NAME does not match Version $v"; exit 1; }
-      - run: dotnet pack src/Testwalk -c Release -o nupkg
-      - uses: actions/upload-artifact@v4
+      - uses: actions/download-artifact@v4
         with:
-          name: nupkg
-          path: nupkg/*.nupkg
+          pattern: nupkg-*
+          merge-multiple: true
+          path: nupkg
       - name: nuget.org login (trusted publishing)
         id: nuget
         uses: NuGet/login@v1
         with:
           user: ${{ vars.NUGET_USER }}
       - name: push to nuget.org
-        run: dotnet nuget push "nupkg/*.nupkg" --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json --skip-duplicate
+        run: |
+          # The package that names the others goes last: an install that finds it before them fails.
+          last="nupkg/Testwalk.${GITHUB_REF_NAME#v}.nupkg"
+          [ -f "$last" ] || { echo "::error::$last was not packed"; exit 1; }
+          for file in nupkg/*.nupkg; do [ "$file" = "$last" ] || set -- "$@" "$file"; done
+          [ $# -eq 7 ] || { echo "::error::7 packages for a platform expected, not $#"; exit 1; }
+          for file in "$@" "$last"; do
+            dotnet nuget push "$file" --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json --skip-duplicate
+          done
         env:
           NUGET_API_KEY: ${{ steps.nuget.outputs.NUGET_API_KEY }}
