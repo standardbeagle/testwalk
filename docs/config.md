@@ -128,6 +128,7 @@ must declare `ready`, `ready-every` and `stop-grace`: nothing is defaulted. Size
 
 ```
 testwalk [--tier <name>,...] [--select <item>...]   run tiers
+testwalk --reached [--base <ref>] [--tier ...]       run only the tests and models a change reaches
 testwalk reap                                       tear down what dead runs left
 testwalk services up | status                       this host's shared test services
 testwalk init dotnet | ts                            write an adapter into the repository
@@ -952,12 +953,36 @@ as whole words.
 **Ownership.** A path is owned by the first module, in file order, whose `paths` match it. A path in no
 module is shared: it reaches no module.
 
-**Reach.** For a driver tier, testwalk maps each changed file to the module owning it, then takes that
-module and every module that reaches it through `uses`, transitively (a dependent's tests exercise what it
+**Reach.** testwalk maps each changed file to the modules it belongs to: the one owning it, and any whose
+`tests` or `models` match it. It then takes those
+modules and every module that reaches it through `uses`, transitively (a dependent's tests exercise what it
 depends on). A listed test whose file one of those modules owns, by its `tests` or its `paths`, is
 **related**, and runs in the related bucket, ahead of the rest of the suite
 ([scheduling.md](scheduling.md)). A map with no modules, or a change with no changed files, relates no test
 through the map; the driver's own `graph` still does.
+
+#### testwalk --reached: only what a change reaches
+
+`testwalk --reached [--base <ref>] [--tier <name>,...]` runs what a change reaches and leaves the rest out, with the
+run's builds and services as always. It is for the check while you work. It does not replace the full run before a merge.
+
+- A **driver tier** runs its tests in the buckets unknown, recent failure, near and related ([scheduling.md](scheduling.md)),
+  and any test whose file neither the driver nor the history knows. A test with no history is unknown, so a first
+  run on a host runs them all.
+- A **models tier** runs every node of the models that the reached modules name in `models`, `statewalk run` included. A model that no
+  module names runs only when everything does. The tier's `watch`, when it matches the change, runs it whole.
+- A **tier with a `run`** runs whole. One with a `watch` runs only when a glob matches the change.
+
+**Everything runs** when a changed file belongs to no module, when the test file itself changed, or when git cannot tell the change (no
+git, a `--base` that is no commit, a clone without a merge base). The run names the first such file, or the reason. Give shared files that no
+test depends on a module of their own (`module "docs" { paths "docs/**" "*.md" }`), so that they reach nothing else.
+
+The run says what it left out: on each tier's line and the run's last line, as `disclosed` in a pass, and in counts.
+In the result line's `tests`, each tier has `leftOutTests` or `leftOutModels`, a tier that did not run has `notRun` with the reason, and
+beside the sums `reached` holds the `modules`, and `everything` with the reason when everything ran. `summary.json` has the same under
+`reached`. A tier the change does not reach passes. A tier of which only a part ran is judged as a selection is.
+
+It is refused with `fast`, `--select`, `--no-schedule`, `--no-history` and `--resume`, and keeps no notes to go on from.
 
 ### Not yet
 
@@ -988,11 +1013,11 @@ under the original runner.
 | `env "NAME" "<value>"` | tier (repeatable) | set for every process the tier runs (its command, driver, statewalk and the driver statewalk starts); takes the tier's placeholders, `{repo}` among them (`env "TMAN_BIN" "{repo}/build/tman"`); no shell expands it, so `$PWD` stays as written |
 | `build <argv>...` | tier (repeatable) | built before the tier, only when the tier runs (`--tier unit` does not pay for the models tier's driver); a failure fails the tier |
 | `statewalk "gen" <model> "--out" <dir>` | models tier | write the scenarios a later `run` node reads, so they are never stale; one test, `gen <model>` |
-| `watch "<glob>"...` | tier | the paths that reach the tier in `testwalk fast` |
+| `watch "<glob>"...` | tier | the paths that reach the tier in `testwalk fast`, and, unless it has a driver, in `testwalk --reached` |
 | `fast #true` | tier (not a models tier) | `testwalk fast` runs the tier whole when its `watch` reaches the change (always, with no `watch`) |
 
 A driver tier takes no `run`, `select` or `reports` other than `junit`; its arguments take the tier's
-placeholders. The command's options (`--fail-fast`, `--no-schedule`, `--no-history`, `--resume`, `--base`, `--batch-target`, `--slots`, `--events`,
+placeholders. The command's options (`--reached`, `--fail-fast`, `--no-schedule`, `--no-history`, `--resume`, `--base`, `--batch-target`, `--slots`, `--events`,
 `--notify`, `--notify-command`) come before `--select`, which still takes the rest of the line.
 
 stdout carries one `testwalk.event/1` JSON line per failure or flake as it happens, then the result line,

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **`testwalk --reached` runs only what a change reaches**, with builds and services: the tests that are new, failed recently or are
+  related to the change, and the models of the modules it reaches. A changed file in no module runs everything and is named. The
+  output says per tier how many tests and models were left out ([docs/config.md](docs/config.md#testwalk---reached-only-what-a-change-reaches)).
+  A changed test or model file now also counts as a change to its module when a run orders its tests.
 - **testwalk runs on macOS, and on Windows without WSL.** Tiers, drivers and models run there, and a killed run leaves no process
   behind. `postgres` and `keycloak` services still need Linux; the limits are in
   [Install](https://dev.standardbeagle.com/testwalk/start/install/#where-it-runs).
