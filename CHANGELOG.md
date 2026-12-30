@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.7.0 (2026-12-29)
+## Unreleased
 
 - **One node runs a model through every level of the application.** `statewalk "run" "models/order.kdl" "--binders" "models/binders.kdl"`, without `"--binder"`,
   runs the classes, the API and the UI as the model names them. Each scenario is a test with its level in its name, and the result says at which level the product
@@ -8,6 +8,9 @@
   ([docs/config.md](docs/config.md#one-model-at-every-level)).
 - **A page can be walked alone:** `"--page" "my-order"` on such a node, with `"--checkpoint"` to start from saved data. It counts for no level.
 - **A failed scenario shows the smallest path that still fails**, which statewalk 1.10.0 finds by replaying it with fewer steps.
+
+## 0.7.0 (2026-12-29)
+
 - **testwalk runs on macOS, and on Windows without WSL.** Tiers, drivers and models run there, and a killed run leaves no process
   behind. `postgres` and `keycloak` services still need Linux; the limits are in
   [Install](https://dev.standardbeagle.com/testwalk/start/install/#where-it-runs).
