@@ -72,16 +72,19 @@ public sealed class Notifier(ImmutableArray<IEventSink> sinks, TextWriter stderr
 }
 
 /// <summary>A JSON line per event on stdout: <c>{"schema":"testwalk.event/1","event":"fail",...}</c>.</summary>
-public sealed class JsonLineSink(TextWriter stdout) : IEventSink
+public sealed partial class JsonLineSink(TextWriter stdout) : IEventSink
 {
-    private static readonly JsonSerializerOptions Json = new()
+    private static readonly EventJson Json = new(new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
-    };
+    });
 
-    public static string Render(TestEvent e) => JsonSerializer.Serialize(e, Json);
+    [JsonSerializable(typeof(TestEvent))]
+    private sealed partial class EventJson : JsonSerializerContext;
+
+    public static string Render(TestEvent e) => JsonSerializer.Serialize(e, Json.TestEvent);
 
     public async Task SendAsync(TestEvent e, CancellationToken ct)
     {

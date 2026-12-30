@@ -34,7 +34,7 @@ public static class DriverProtocol
     /// <summary>The capabilities a driver may announce; <c>list</c> and <c>run</c> are required.</summary>
     public static readonly ImmutableArray<string> Capabilities = ["list", "run", "graph", "parallel"];
 
-    public static string Line(object message) => JsonSerializer.Serialize(message, message.GetType(), Json);
+    public static string Line(JsonObject message) => message.ToJsonString(Json);
 }
 
 /// <summary>

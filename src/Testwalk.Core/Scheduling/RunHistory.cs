@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 using Testwalk.Engine;
 
 namespace Testwalk.Scheduling;
@@ -15,7 +16,7 @@ public sealed record RunSelection(string Mode, ImmutableArray<string>? Tiers, in
     public const string Run = "run", Fast = "fast", Reached = "reached";
 
     /// <summary>Whether each tier that ran was asked for whole, so that its times and counts compare with another such run's.</summary>
-    [System.Text.Json.Serialization.JsonIgnore]
+    [JsonIgnore]
     public bool WholeTiers => Mode == Run && Selected == 0;
 }
 
@@ -42,27 +43,30 @@ public sealed record RunRecord(
 /// under an exclusive lock, so runs side by side keep each other's; past <see cref="MaxBytes"/> the oldest lines go, down to three
 /// quarters of it. A line that does not read is passed over and counted.
 /// </summary>
-public static class RunHistory
+public static partial class RunHistory
 {
     public const string Schema = "testwalk.run/1";
     public const long MaxBytes = 4L * 1024 * 1024;
 
-    private static readonly JsonSerializerOptions Options = new()
+    private static readonly RecordJson Written = new(new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
-    };
+    });
+
+    [JsonSerializable(typeof(RunRecord))]
+    private sealed partial class RecordJson : JsonSerializerContext;
 
     /// <summary>The file of the repository whose identity is <paramref name="key"/>, beside its test history.</summary>
     public static string FileFor(string directory, string key) => Path.ChangeExtension(TestHistory.FileFor(directory, key), ".runs.jsonl");
 
     /// <summary>The record as the summary holds it: the same object as the line.</summary>
-    public static JsonNode Json(RunRecord record) => JsonSerializer.SerializeToNode(record, Options)!;
+    public static JsonNode Json(RunRecord record) => JsonSerializer.SerializeToNode(record, Written.RunRecord)!;
 
     public static async Task AppendAsync(string path, RunRecord record, CancellationToken ct, long maxBytes = MaxBytes)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        byte[] line = [.. JsonSerializer.SerializeToUtf8Bytes(record, Options), (byte)'\n'];
+        byte[] line = [.. JsonSerializer.SerializeToUtf8Bytes(record, Written.RunRecord), (byte)'\n'];
         await using var held = await TestHistory.LockAsync(path + ".lock", ct);
         long length;
         await using (var file = new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.ReadWrite))
@@ -105,7 +109,7 @@ public static class RunHistory
     {
         try
         {
-            return JsonSerializer.Deserialize<RunRecord>(line, Options) is { Schema: Schema, Run: not null, Host: not null, Selection: not null, Tiers.IsDefault: false } run
+            return JsonSerializer.Deserialize(line, Written.RunRecord) is { Schema: Schema, Run: not null, Host: not null, Selection: not null, Tiers.IsDefault: false } run
                 ? run : null;
         }
         catch (JsonException)

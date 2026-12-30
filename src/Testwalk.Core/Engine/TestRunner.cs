@@ -67,7 +67,7 @@ public sealed record SetupVerdict(string Step, string Detail, TimeSpan Wall, Che
 /// the reports are copied to the caller, everything the ledger names is torn down (on every way
 /// out, a signal's cancel included), and whatever survived is a leak that fails the run.
 /// </summary>
-public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure pressure)
+public sealed partial class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure pressure)
 {
     public const string TierVariable = "TESTWALK_TEST_TIER";
     public const string RoutesVariable = "TESTWALK_TEST_ROUTES";
@@ -75,13 +75,16 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
     // Where a re-measured tier's first measure is kept in the run's directory; a tier's name holds no dot.
     private const string FirstMeasureSuffix = ".first-measure";
 
-    private static readonly JsonSerializerOptions SummaryJson = new()
+    private static readonly SummaryJson Written = new(new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
         WriteIndented = true,
-    };
+    });
+
+    [JsonSerializable(typeof(Summary))]
+    private sealed partial class SummaryJson : JsonSerializerContext;
 
     private Scheduling.TestHistory _history = Scheduling.TestHistory.Empty;
     private readonly List<Scheduling.TestObservation> _seen = [];
@@ -877,7 +880,7 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
                 t.LeftOut is { Models: false } tests ? tests.Count : null, t.LeftOut is { Models: true } models ? models.Count : null))], WarningsOf([.. warnings]), result.Models,
             request.Options.Reach is { } reach ? new ReachedSummary(reach.Modules, reach.Everything, reach.TestsLeftOut(tiers), reach.ModelsLeftOut(tiers), reach.NotRun) : null,
             record is null ? null : Scheduling.RunHistory.Json(record));
-        File.WriteAllText(Path.Combine(caller, TestRun.SummaryFile), JsonSerializer.Serialize(summary, SummaryJson));
+        File.WriteAllText(Path.Combine(caller, TestRun.SummaryFile), JsonSerializer.Serialize(summary, Written.Summary));
     }
 
     private sealed record Summary(string Run, string Result, double WallSeconds, string? Budget,
