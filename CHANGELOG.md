@@ -6,6 +6,12 @@
   related to the change, and the models of the modules it reaches. A changed file in no module runs everything and is named. The
   output says per tier how many tests and models were left out ([docs/config.md](docs/config.md#testwalk---reached-only-what-a-change-reaches)).
   A changed test or model file now also counts as a change to its module when a run orders its tests.
+- **One node runs a model through every level of the application.** `statewalk "run" "models/order.kdl" "--binders" "models/binders.kdl"`, without `"--binder"`,
+  runs the classes, the API and the UI as the model names them. Each scenario is a test with its level in its name, and the result says at which level the product
+  first differs. A level that nothing drives fails the model, as an undriven model does. Needs statewalk 1.10.0; an older one is told so
+  ([docs/config.md](docs/config.md#one-model-at-every-level)).
+- **A page can be walked alone:** `"--page" "my-order"` on such a node, with `"--checkpoint"` to start from saved data. It counts for no level.
+- **A failed scenario shows the smallest path that still fails**, which statewalk 1.10.0 finds by replaying it with fewer steps.
 
 ## 0.7.0 (2026-12-29)
 
