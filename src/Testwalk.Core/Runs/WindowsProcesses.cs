@@ -73,6 +73,8 @@ public sealed class WindowsProcesses : IRunProcesses
         }
     }
 
+    public long? ResidentBytes() => null;
+
     public LedgerProcess? Find(int pid)
     {
         try

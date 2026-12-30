@@ -29,7 +29,7 @@ public static class ReachedMode
         foreach (var tier in plan.Tiers)
         {
             if (tiers.All(t => t.Name != tier.Name))
-                notRun.Add(new(tier.Name, tier.NamedOnly ? "named-only, and not named with --tier" : "not named with --tier", ModelsIn(tier)));
+                notRun.Add(TierNotRun.NotNamed(tier));
             else if (everything is not null || tier.Driver is not null || tier.Watches(change.Local))
                 selected.Add(tier);
             else if (tier.Models.IsEmpty)
@@ -83,8 +83,13 @@ public sealed record LeftOut(int Count, bool Models)
     public override string ToString() => $"{Count} {(Models ? "model" : "test")}{(Count == 1 ? "" : "s")}";
 }
 
-/// <summary>A tier a <c>--reached</c> run did not run, why, and how many models it has.</summary>
-public sealed record TierNotRun(string Tier, string Why, int Models);
+/// <summary>A tier a run did not run, why, and how many models it has.</summary>
+public sealed record TierNotRun(string Tier, string Why, int Models)
+{
+    public static TierNotRun Of(TestTier tier, string why) => new(tier.Name, why, ReachedMode.ModelsIn(tier));
+
+    public static TierNotRun NotNamed(TestTier tier) => Of(tier, tier.NamedOnly ? "named-only, and not named with --tier" : "not named with --tier");
+}
 
 /// <summary>
 /// What a <c>--reached</c> run is kept to: the reached <see cref="Modules"/>, unless something reaches

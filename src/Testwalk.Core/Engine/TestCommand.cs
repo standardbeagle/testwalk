@@ -23,6 +23,8 @@ public static class TestCommand
         "       testwalk fast [--staged] [--all] [--base <ref>] [--tier <name>,...] [options]   (the checks a change reaches)\n" +
         "       testwalk hook install|uninstall   (a git pre-commit hook running `testwalk fast --staged`)\n" +
         "       testwalk history [--tier <name>] [--json]\n" +
+        "       testwalk stats [--json] [--since <ref|date>]   (the runs recorded here, per tier; with a ref, that commit against HEAD)\n" +
+        "       testwalk stats --at <ref>...   (prints the commands that measure an older commit; it starts nothing)\n" +
         "       testwalk kills <folder> [--json]   (which test catches which fault, from reports of runs with and without one)\n" +
         "       testwalk driver dotnet|go|gtest|ctest|vitest|playwright|cargo   (serves the driver protocol on stdin/stdout)\n" +
         "       testwalk reap\n" +
@@ -118,6 +120,9 @@ public static class TestCommand
         }
         if (args.Count > 0 && args[0] == "history")
             return await Scheduling.HistoryCommand.RunAsync([.. args.Skip(1)], workingDirectory, home, stdout, stderr, ct);
+
+        if (args.Count > 0 && args[0] == "stats")
+            return await Scheduling.StatsCommand.RunAsync([.. args.Skip(1)], workingDirectory, home, stdout, stderr, ct);
 
         string[]? tierNames = null;
         var selection = ImmutableArray<string>.Empty;
@@ -278,6 +283,18 @@ public static class TestCommand
             Modules = plan.Modules,
             HistoryPath = flags.History ? Scheduling.TestHistory.FileFor(Scheduling.TestHistory.DirectoryUnder(home), key) : null,
         };
+        // Before the first build: what the run measures is the tree as it is now.
+        if (flags.History || reports is not null)
+        {
+            var (commit, dirty) = await Scheduling.ChangeContext.CheckedOutAsync(workingDirectory, ct);
+            options = options with
+            {
+                Asked = new(new(fast ? Scheduling.RunSelection.Fast : flags.Reached ? Scheduling.RunSelection.Reached : Scheduling.RunSelection.Run,
+                        tierNames is null ? null : [.. tierNames], selection.Length),
+                    commit, commit is null ? null : await BaseAsync(), dirty, reach?.NotRun ?? NotRun(),
+                    flags.History ? Scheduling.RunHistory.FileFor(Scheduling.TestHistory.DirectoryUnder(home), key) : null),
+            };
+        }
         var notifier = Notify.Notifiers.For(flags, plan, environment, workingDirectory, stdout, stderr);
         // A run of a part keeps no notes: they would clear those of a full run that was cut short.
         await using var kept = flags.History && !fast && reach is null && tiers.Any(t => t.Driver is not null)
@@ -298,6 +315,25 @@ public static class TestCommand
         status?.Ended(result, stopped: false);     // the runner told it already, unless it never began
         await stdout.WriteLineAsync(CheckCli.Render(Noun, result));
         return CheckExitCodes.For(result);
+
+        async Task<string?> BaseAsync()
+        {
+            try
+            {
+                return await Scheduling.ChangeContext.BaseCommitAsync(workingDirectory, flags.Base, ct);
+            }
+            catch (CheckUnreadableException)
+            {
+                return null;     // a shallow clone, or a --base that is no commit
+            }
+        }
+
+        ImmutableArray<TierNotRun> NotRun() =>
+        [
+            .. declared.Where(t => tiers.All(ran => ran.Name != t.Name)).Select(t =>
+                !fast || tierNames?.Contains(t.Name) == false ? TierNotRun.NotNamed(t)
+                : TierNotRun.Of(t, all ? "it has no fast check" : "the change reaches no fast check of it")),
+        ];
     }
 
     // The notes of this run's inputs, or null where nothing can be kept, which is a line and never a reason to fail the run.

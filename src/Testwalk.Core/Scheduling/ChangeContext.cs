@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Globalization;
 using Testwalk.Git;
 using Testwalk.Reports;
 
@@ -65,6 +66,39 @@ public static class ChangeContext
         try
         {
             return (await GitRunner.RunAsync(repo, ["rev-parse", "--show-toplevel"], ct)).Trim();
+        }
+        catch (CheckUnreadableException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// The commit that is checked out, and whether the tree differs from it (an untracked file git does not ignore is a difference);
+    /// nulls outside git and before the first commit.
+    /// </summary>
+    public static async Task<(string? Commit, bool? Dirty)> CheckedOutAsync(string repo, CancellationToken ct)
+    {
+        try
+        {
+            var commit = (await GitRunner.RunAsync(repo, ["rev-parse", "--verify", "HEAD"], ct)).Trim();
+            var status = await GitRunner.RunAsync(repo, ["--no-optional-locks", "status", "--porcelain", "--untracked-files=normal"], ct);
+            return (commit, status.Trim().Length > 0);
+        }
+        catch (CheckUnreadableException)
+        {
+            return (null, null);
+        }
+    }
+
+    /// <summary>The commit <paramref name="reference"/> names, and when it was committed; null when it names none.</summary>
+    public static async Task<(string Commit, DateTimeOffset At)?> CommitOfAsync(string repo, string reference, CancellationToken ct)
+    {
+        if (reference.StartsWith('-')) return null;
+        try
+        {
+            var said = await GitRunner.RunAsync(repo, ["show", "-s", "--no-show-signature", "--format=%H %cI", $"{reference}^{{commit}}", "--"], ct);
+            return said.Trim().Split(' ') is [var commit, var at] ? (commit, DateTimeOffset.Parse(at, CultureInfo.InvariantCulture)) : null;
         }
         catch (CheckUnreadableException)
         {

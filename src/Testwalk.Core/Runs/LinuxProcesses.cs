@@ -21,6 +21,9 @@ public sealed class LinuxProcesses : UnixProcesses
         ? $"{HostTools.NotOnPath(Launcher)}. The runner starts each process in its own session with it"
         : null;
 
+    public override long? ResidentBytes() =>
+        ProcFs.Descendants(Environment.ProcessId, bornSince: Environment.ProcessId).Sum(p => p.ResidentPages) * Environment.SystemPageSize;
+
     public override IDisposable? Adopt()
     {
         // An orphan of the run (one that left its session and lost its parent) stays this process's

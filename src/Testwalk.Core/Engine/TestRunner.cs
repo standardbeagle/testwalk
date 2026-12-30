@@ -95,6 +95,10 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
         if (RunProcesses.Host.Missing() is { } missing) return new CheckResult.Missing(missing);
 
         using var orphans = RunProcesses.Host.Adopt();
+        var asked = request.Options.Asked;
+        var began = time.GetUtcNow();
+        await using var memory = asked is null ? null : new PeakMemory();
+        string? statewalk = null;
         var run = Ulid.NewUlid().ToString().ToLowerInvariant();
         var ledger = RunLedger.Open(request.LedgerDirectory, run, request.Repo);
         var runDirectory = Path.Combine(Path.GetTempPath(), $"testwalk-test-{run}");
@@ -119,6 +123,7 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
                 if (await RunBuildsAsync(request, run, processes, builds, ct)
                     && await ProvisionFirstAsync(request, run, ledger, processes, values, setup, ct))
                     await RunTiersAsync(request, run, runDirectory, processes, values, setup, tiers, ct);
+                if (asked is not null) statewalk = await StatewalkVersionAsync(run, processes, tiers, ct);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
@@ -179,7 +184,19 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
         await lines.WriteLineAsync(Line([$"run {run}", $"{tiers.Count} tiers", request.Options.Reach?.Line(tiers), $"wall {TierJudge.Seconds(wall)}",
             request.Plan.Budget is { } budget ? $"budget {budget}" : null, Word(result)]));
         if (!models.IsEmpty) await lines.WriteLineAsync($"models: {Models.ModelVerdict.Counts(models)}");
-        if (request.CallerReports is { } reports) WriteSummary(reports, run, request, builds, setup, tiers, wall, result, warnings);
+        var record = asked is null ? null : Record(asked, run, began, statewalk, request, tiers, wall, result, models, memory?.Bytes);
+        if (record is not null && asked?.File is { } runs)
+        {
+            try
+            {
+                await Scheduling.RunHistory.AppendAsync(runs, record, CancellationToken.None);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                await lines.WriteLineAsync($"testwalk: the run's record was not written to {runs}: {e.Message}");
+            }
+        }
+        if (request.CallerReports is { } reports) WriteSummary(reports, run, request, builds, setup, tiers, wall, result, warnings, record);
         _checks.RunEnded(result, interrupted is not null);
         // A verdict on the change is the run's end; a run that was stopped, or that the host kept from one, is gone on from.
         if (request.Options.Kept is { } kept)
@@ -189,6 +206,38 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
         }
         request.Options.Status?.Ended(result, interrupted is not null);
         return result;
+    }
+
+    /// <summary>Which statewalk the run's models were checked with; null when none was, or it does not say within ten seconds.</summary>
+    private static async Task<string?> StatewalkVersionAsync(string run, LedgeredProcesses processes, List<TierVerdict> tiers, CancellationToken ct)
+    {
+        if (!tiers.Any(t => t.Tier.Models.Any(m => m.Tool == Models.ModelCheck.Statewalk))) return null;
+        using var bound = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        bound.CancelAfter(TimeSpan.FromSeconds(10));
+        try
+        {
+            return await Models.ModelsTier.StatewalkVersionAsync("statewalk version", processes, new Dictionary<string, string> { [RunLedger.RunVariable] = run }, bound.Token);
+        }
+        catch (Exception e) when (e is CheckToolMissingException or CheckUnreadableException || e is OperationCanceledException && !ct.IsCancellationRequested)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>The run's line in <see cref="Scheduling.RunHistory"/>. It counts tests and names none.</summary>
+    private Scheduling.RunRecord Record(Scheduling.RunAsked asked, string run, DateTimeOffset began, string? statewalk, TestRunRequest request,
+        List<TierVerdict> tiers, TimeSpan wall, CheckResult result, ImmutableArray<Models.ModelVerdict> models, long? peak)
+    {
+        return new(Scheduling.RunHistory.Schema, began, run, asked.Commit, asked.Base, asked.Dirty, TestAdapters.Version, statewalk,
+            Environment.MachineName, Environment.ProcessorCount, asked.Selection, Word(result), Math.Round(wall.TotalSeconds, 3),
+            [.. tiers.Select(t => new Scheduling.TierRecord(t.Tier.Name, Word(t.Result), t.Measure.Ran, t.Measure.Ran - t.Measure.Failed, t.Measure.Failed,
+                t.Measure.Skipped, _seen.Where(o => o.Tier == t.Tier.Name && o.Outcome == 'K').Select(o => o.Id).Distinct(StringComparer.Ordinal).Count(),
+                Math.Round(t.Measure.TestTime.TotalSeconds, 3), Math.Round(t.Measure.Wall.TotalSeconds, 3), t.LeftOut?.Count))],
+            [.. asked.NotRun, .. request.Tiers.Where(t => tiers.All(ran => ran.Tier.Name != t.Name)).Select(t => TierNotRun.Of(t, "the run ended before it"))],
+            models.IsEmpty ? null : new(Standing(Models.ModelStanding.Driven), Standing(Models.ModelStanding.Undriven), Standing(Models.ModelStanding.Concept)),
+            peak is { } bytes ? (int)Math.Ceiling(bytes / (1024.0 * 1024)) : null);
+
+        int Standing(Models.ModelStanding standing) => models.Count(m => m.Standing == standing);
     }
 
     private async Task SettleKeptAsync(TestRunRequest request)
@@ -809,7 +858,7 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
     }
 
     private static void WriteSummary(string caller, string run, TestRunRequest request, List<BuildVerdict> builds, List<SetupVerdict> setup,
-        List<TierVerdict> tiers, TimeSpan wall, CheckResult result, List<string> warnings)
+        List<TierVerdict> tiers, TimeSpan wall, CheckResult result, List<string> warnings, Scheduling.RunRecord? record)
     {
         Directory.CreateDirectory(caller);
         var summary = new Summary(run, Word(result), Math.Round(wall.TotalSeconds, 3), request.Plan.Budget?.ToString(),
@@ -826,13 +875,14 @@ public sealed class TestRunner(TimeProvider time, TextWriter lines, ICpuPressure
                     : null,
                 t.QueryCost, WarningsOf([.. t.Disclosed.Select(f => f.Message)]),
                 t.LeftOut is { Models: false } tests ? tests.Count : null, t.LeftOut is { Models: true } models ? models.Count : null))], WarningsOf([.. warnings]), result.Models,
-            request.Options.Reach is { } reach ? new ReachedSummary(reach.Modules, reach.Everything, reach.TestsLeftOut(tiers), reach.ModelsLeftOut(tiers), reach.NotRun) : null);
+            request.Options.Reach is { } reach ? new ReachedSummary(reach.Modules, reach.Everything, reach.TestsLeftOut(tiers), reach.ModelsLeftOut(tiers), reach.NotRun) : null,
+            record is null ? null : Scheduling.RunHistory.Json(record));
         File.WriteAllText(Path.Combine(caller, TestRun.SummaryFile), JsonSerializer.Serialize(summary, SummaryJson));
     }
 
     private sealed record Summary(string Run, string Result, double WallSeconds, string? Budget,
         ImmutableArray<BuildSummary> Builds, double SetupSeconds, string? SetupBudget, ImmutableArray<SetupSummary> Setup,
-        ImmutableArray<TierSummary> Tiers, ImmutableArray<string>? Warnings, JsonObject? Models, ReachedSummary? Reached);
+        ImmutableArray<TierSummary> Tiers, ImmutableArray<string>? Warnings, JsonObject? Models, ReachedSummary? Reached, JsonNode? Record);
 
     /// <summary>What a <c>--reached</c> run was kept to, or why it ran everything, and what it left out.</summary>
     private sealed record ReachedSummary(ImmutableArray<string> Modules, string? Everything, int LeftOutTests, int LeftOutModels, ImmutableArray<TierNotRun> NotRun);

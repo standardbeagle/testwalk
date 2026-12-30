@@ -17,6 +17,9 @@ public interface IRunProcesses
     /// <summary>The host's CPU stall, which a tier's times are judged with; its readings are null where the system measures none.</summary>
     ICpuPressure CpuPressure { get; }
 
+    /// <summary>The resident memory of every process below this one now, summed; null where the system's is not measured.</summary>
+    long? ResidentBytes();
+
     /// <summary>From now on this process is a run's runner: what the run leaves behind stays findable until the result is disposed.</summary>
     IDisposable? Adopt();
 
@@ -56,4 +59,50 @@ public static class RunProcesses
 {
     public static IRunProcesses Host { get; } =
         OperatingSystem.IsWindows() ? new WindowsProcesses() : OperatingSystem.IsMacOS() ? new MacProcesses() : new LinuxProcesses();
+}
+
+/// <summary>
+/// The most memory the run's processes held at once: <see cref="IRunProcesses.ResidentBytes"/>, sampled until this is disposed.
+/// The first samples come quickly, so that a short run has some, and later ones a second apart. A page that two processes
+/// share counts in both, and what a container holds is not seen.
+/// </summary>
+public sealed class PeakMemory : IAsyncDisposable
+{
+    private static readonly TimeSpan Longest = TimeSpan.FromSeconds(1);
+
+    private readonly CancellationTokenSource _stop = new();
+    private readonly Task _sampling;
+    private long _peak;
+
+    public PeakMemory() => _sampling = Task.Run(SampleAsync);
+
+    /// <summary>The peak so far; null when no sample saw a process, or the system's memory is not measured.</summary>
+    public long? Bytes => Interlocked.Read(ref _peak) is > 0 and var peak ? peak : null;
+
+    private async Task SampleAsync()
+    {
+        try
+        {
+            for (var pause = TimeSpan.FromMilliseconds(20); RunProcesses.Host.ResidentBytes() is { } now; pause = pause * 2 < Longest ? pause * 2 : Longest)
+            {
+                if (now > _peak) Interlocked.Exchange(ref _peak, now);
+                await Task.Delay(pause, _stop.Token);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // What was sampled until now could be far below the peak: no figure rather than a wrong one.
+            Interlocked.Exchange(ref _peak, 0);
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await _stop.CancelAsync();
+        await _sampling;
+        _stop.Dispose();
+    }
 }

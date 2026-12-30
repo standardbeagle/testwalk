@@ -49,6 +49,8 @@ public abstract class UnixProcesses : IRunProcesses
 
     public abstract string? Missing();
 
+    public virtual long? ResidentBytes() => null;
+
     public abstract IDisposable? Adopt();
 
     public void Hold(ProcessStartInfo start)

@@ -69,6 +69,7 @@ public sealed class ReachedRunTests
 
     private const string Statewalk = """
         #!/bin/sh
+        if [ "$1" = --version ]; then echo "statewalk 1.10.0 (driver protocol 1)"; exit; fi
         echo "$1 $2" >> ran.log
         if [ "$1" = run ]; then echo '{"kind":"application","scenarios":[{"name":"one","outcome":"pass"}]}'
         else echo '{"ok":true,"kind":"application"}'; fi

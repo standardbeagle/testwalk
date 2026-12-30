@@ -140,7 +140,7 @@ public sealed class TestHistory
     }
 
     // The lock is held only for a read, a merge and a write; a run waiting for another backs off and tries again.
-    private static async Task<FileStream> LockAsync(string path, CancellationToken ct)
+    internal static async Task<FileStream> LockAsync(string path, CancellationToken ct)
     {
         for (var attempt = 0; ; attempt++)
         {
