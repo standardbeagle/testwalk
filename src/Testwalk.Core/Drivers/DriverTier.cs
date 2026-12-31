@@ -107,7 +107,7 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
         var seen = new List<TestObservation>();
         var log = new StringBuilder();
         var batchesRoot = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(reports)) ?? reports, "batches");
-        var listing = BatchPlace.Make(batchesRoot, run, tier.Name, "list");
+        var listing = BatchPlace.Make(batchesRoot, run, tier.Name, "list", processes.Temps);
         DriverClient? lister = null;
         string? infrastructure = null;
         string? gone = null;
@@ -611,7 +611,7 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
     {
         public async Task<(string? Output, string? Void)> RunAsync(WorkItem item, int slot, TimeSpan stall, Func<DriverEvent, Task> onEvent, CancellationToken ct)
         {
-            var place = BatchPlace.Make(root, owner.RunId, owner.TierName, item.Name);
+            var place = BatchPlace.Make(root, owner.RunId, owner.TierName, item.Name, processes.Temps);
             try
             {
                 DriverClient client;

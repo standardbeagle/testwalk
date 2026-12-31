@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **A program under test can open a socket or a named pipe in its batch's `TMPDIR`.** That directory was so deep below testwalk's own that
+  the path of a socket in it passed the system's limit (107 bytes on Linux, 103 on macOS), and .NET programs aborted. It is now
+  `tw-<8 characters>/<n>` right under the `TMPDIR` testwalk was started with, readable by you alone and removed with the run. If that one
+  is itself too long, as the default on macOS is, testwalk says so with both lengths and uses `/tmp`. It is no longer inside `{batch.dir}`,
+  except on Windows ([docs/scheduling.md](docs/scheduling.md#slots)).
 - **Two `statewalk run` nodes of one model on two adapters are two tests**: `run models/chat.kdl (adapter acp) > <scenario>`. Both had one name,
   so a result of one stood for the other. A node with `--adapter` starts a new history under the new name.
 - **testwalk itself takes a tenth of the time it took.** It is a native program on Linux and macOS (arm64): a run of one

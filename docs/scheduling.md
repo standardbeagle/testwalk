@@ -78,7 +78,12 @@ it asks it for room instead of guessing, and never stops or changes anything tma
 **Each batch is isolated.** testwalk makes a directory per batch under the tier's run directory and removes it when
 the batch ends. Its processes get, in their environment:
 
-- `TMPDIR` (and `TMP`, `TEMP`): a temporary directory of the batch's own, so two batches never write the same file;
+- `TMPDIR` (and `TMP`, `TEMP`): a temporary directory of the batch's own, so two batches never write the same file. Its path is short
+  (`/tmp/tw-k3j9x2ab/1`), so that a test can open a socket or a .NET named pipe with a 40 character name in it, and only you can read it.
+  The run's ledger names it, so it goes with the run, also with one that was stopped or killed
+  ([config.md](config.md#the-ledger-teardown-that-survives-a-kill)). It is made in the `TMPDIR` testwalk was started with; when that one is
+  too long for a socket (over 38 bytes on Linux, 34 on macOS, whose default is longer), testwalk says so and uses `/tmp`. On Windows,
+  whose pipes are not files, it is in the batch's directory;
 - `NUGET_SCRATCH`, unless you or the tier set it: NuGet's own default folder in the temporary directory testwalk was started
   with. NuGet keeps the locks of its package folder there, so batches that restore at once must share it;
 - `TESTWALK_BATCH`: the batch's name, unique in the run (`k3j9x2-unit-b4`), for instance names, database names, ports;

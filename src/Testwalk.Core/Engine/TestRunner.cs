@@ -396,6 +396,8 @@ public sealed partial class TestRunner(TimeProvider time, TextWriter lines, ICpu
     {
         WarmServer? server = null;
         var browsers = new HashSet<string>(StringComparer.Ordinal);
+        if (processes.Temps.TooLong is { } tooLong && request.Tiers.Any(t => t.Driver is not null || !t.Models.IsEmpty))
+            await lines.WriteLineAsync($"testwalk: {tooLong}");
         try
         {
             for (var i = 0; i < request.Tiers.Length; i++)

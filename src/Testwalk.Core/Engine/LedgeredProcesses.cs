@@ -36,6 +36,9 @@ public sealed class LedgeredProcesses(RunLedger ledger, string workingDirectory,
     /// <summary>How long a killed process may take to be gone (one that waits for a disk, say) before the cancel is thrown all the same.</summary>
     private static readonly TimeSpan EndWait = TimeSpan.FromSeconds(2);
 
+    /// <summary>Where the batches these processes run in have their temporary directories, in the same ledger.</summary>
+    public Batching.BatchTemp Temps { get; } = new(ledger);
+
     /// <summary>For a test: runs once a cancel has killed the command's tree and before anything is told of the cancel.</summary>
     internal Action? Killed { get; init; }
 
