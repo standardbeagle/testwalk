@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **A quick Go test no longer waits behind its package's slow ones.** A package whose slow tests take 5 s or more together is run in two
+  parts: ahead go its tests of 0.1 s or less, its new tests and its recent failures. That costs one more start of the package's test
+  program. A driver of your own can allow it with `splits` ([docs/scheduling.md](docs/scheduling.md#batches),
+  [docs/driver-protocol.md](docs/driver-protocol.md#list)).
 - **A red run says how soon it told you.** Its record, `summary.json` and the result line have `firstFailureSeconds` and
   `lastFailureSeconds`, per tier and for the run: from the start of testwalk, builds and waiting included, until the first and the last
   failure were told. A flake is no failure, and a green run has none. `testwalk stats` shows their medians and over how many red runs
