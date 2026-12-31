@@ -219,37 +219,35 @@ public sealed class ModelsTier(TestTier tier, Notifier notifier, TextWriter line
                 : "one model"));
         var waited = TimeProvider.System.GetElapsedTime(opening);
         var waitedStall = HostLoad.Stalled(stalled, pressure?.SomeTotal());
-        var allowed = Math.Min(capacity.Plan.Slots, Math.Max(1, groups.Count));
-        if (groups.Count > 1) await lines.WriteLineAsync($"{tier.Name}  {groups.Count} models, {allowed} slots ({capacity.Plan.Why})");
+        if (groups.Count > 1) await lines.WriteLineAsync($"{tier.Name}  {groups.Count} models, {Math.Min(capacity.Plan.Slots, groups.Count)} slots ({capacity.Plan.Why})");
         var root = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(reports)) ?? reports, "batches");
         using var lost = new Batching.LostTime(TimeProvider.System, pressure);
         var room = roomFile ?? Batching.RoomFile.Find(runEnvironment ?? environment);
         using var following = room.Follow();
         if (following.Failed is { } unsaid) await lines.WriteLineAsync($"{tier.Name}  cannot say that it would give room back: {unsaid}");
-        room.Read();
         var results = groups.Select(_ => new GroupRun()).ToArray();
         using var runner = new NodeRunner(processes, tier.Name, environment);
-        var queue = new Batching.BatchQueue(groups.Select(Piece)) { Slots = room.Now.Fit(allowed, Batching.SlotCost.Model) };
+        var queue = new Batching.BatchQueue(groups.Select(Piece));
+        var admission = new Batching.Admission(capacity, room, Batching.SlotCost.Model, queue, most: Math.Max(1, groups.Count));
         var running = new Dictionary<Task, (Task<string?> Ended, Group Group, int Slot, GiveWay Way)>();
         var squeezed = false;
         ProcessOutput? stopped = null;
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        var asked = room.ChangedAsync(stop.Token);
-        if (queue.Slots < allowed) await SayRoomAsync();
+        var asked = admission.RoomChangedAsync(stop.Token);
+        if (admission.Slots < admission.Allowed) await SayRoomAsync();
         try
         {
             while (true)
             {
-                if (queue.Slots < Math.Min(allowed, queue.QueuedCount + queue.RunningCount)) squeezed = true;
-                for (var slot = 0; slot < queue.Slots; slot++)
-                    if (queue.Take(slot) is { } item)
-                    {
-                        var (group, way) = (groups[item.Batch], new GiveWay());
-                        var task = RunGroupAsync(group, results[group.Index], way, lost, runner, processes, variables, reports, environment, root, repo, stop.Token);
-                        running[task] = (task, group, slot, way);
-                    }
+                if (admission.Slots < Math.Min(admission.Allowed, queue.QueuedCount + queue.RunningCount)) squeezed = true;
+                foreach (var (slot, item) in admission.Start())
+                {
+                    var (group, way) = (groups[item.Batch], new GiveWay());
+                    var task = RunGroupAsync(group, results[group.Index], way, lost, runner, processes, variables, reports, environment, root, repo, stop.Token);
+                    running[task] = (task, group, slot, way);
+                }
                 if (queue.Finished) break;
-                if (running.Count == 0 && queue.Slots > 0) throw new InvalidOperationException($"{queue.QueuedCount} models are queued and no slot takes them");
+                if (running.Count == 0 && admission.Slots > 0) throw new InvalidOperationException($"{queue.QueuedCount} models are queued and no slot takes them");
                 if (running.Count == 0)
                 {
                     // No room at all: the time until there is some is not the tier's.
@@ -261,12 +259,12 @@ public sealed class ModelsTier(TestTier tier, Notifier notifier, TextWriter line
                 if (first == asked)
                 {
                     await asked;
-                    asked = room.ChangedAsync(stop.Token);
-                    queue.Slots = room.Now.Fit(allowed, Batching.SlotCost.Model);
+                    asked = admission.RoomChangedAsync(stop.Token);
+                    admission.Refit();
                     await SayRoomAsync();
                     // The last models, when they fit in the room, may stay in the slots they have: nothing else will be taken up.
-                    if (queue.QueuedCount > 0 || running.Count > queue.Slots)
-                        foreach (var r in running.Values.Where(r => r.Slot >= queue.Slots)) await r.Way.AskAsync(room.Now.AtOnce);
+                    if (queue.QueuedCount > 0 || running.Count > admission.Slots)
+                        foreach (var r in running.Values.Where(r => r.Slot >= admission.Slots)) await r.Way.AskAsync(admission.AtOnce);
                     continue;
                 }
                 var (ending, finished, at, gave) = running[first];
@@ -291,11 +289,7 @@ public sealed class ModelsTier(TestTier tier, Notifier notifier, TextWriter line
                     await lines.WriteLineAsync($"{tier.Name}  YIELD {finished.Model} (slot {at + 1}): {goesBack}; "
                         + $"{result.Next} of {finished.Checks.Length} commands had ended, the rest is queued again");
                 }
-                if (groups.Count > 1)
-                {
-                    allowed = Math.Clamp(await capacity.AdjustAsync(queue.QueuedCount, queue.RunningCount, ct), 1, groups.Count);
-                    queue.Slots = room.Now.Fit(allowed, Batching.SlotCost.Model);
-                }
+                await admission.AdjustAsync(ct);
             }
         }
         finally
@@ -331,8 +325,8 @@ public sealed class ModelsTier(TestTier tier, Notifier notifier, TextWriter line
             Waited = waited, WaitedStall = waitedStall, Squeezed = squeezed, Models = verdicts,
         };
 
-        Task SayRoomAsync() => lines.WriteLineAsync($"{tier.Name}  ROOM {queue.Slots} of {allowed} slots now"
-            + (queue.Slots == 0 ? $": waiting for room with {queue.QueuedCount} models to go" : ""));
+        Task SayRoomAsync() => lines.WriteLineAsync($"{tier.Name}  ROOM {admission.Slots} of {admission.Allowed} slots now"
+            + (admission.Slots == 0 ? $": waiting for room with {queue.QueuedCount} models to go" : ""));
     }
 
     /// <summary>

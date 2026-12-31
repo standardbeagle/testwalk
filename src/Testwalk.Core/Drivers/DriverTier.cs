@@ -208,20 +208,19 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
             var room = RoomFile.Find(environment ?? Environment.GetEnvironmentVariable);
             using var following = room.Follow();
             if (following.Failed is { } unsaid) await _lines.WriteLineAsync($"{tier.Name}  cannot say that it would give room back: {unsaid}");
-            room.Read();
-            var allowed = slots.Slots;
-            var queue = new BatchQueue(batches) { Slots = room.Now.Fit(allowed, SlotCost.Driver) };
+            var queue = new BatchQueue(batches);
+            var admission = new Admission(capacity, room, SlotCost.Driver, queue);
             var attempts = new Dictionary<string, int>(StringComparer.Ordinal);
             var final = new HashSet<string>(StringComparer.Ordinal);
             var voided = new List<string>();
             var stall = tier.BatchStall ?? DefaultStall;
             using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
             var running = new Dictionary<Task, (Task<BatchEnd> End, WorkItem Item, int Slot, CancellationTokenSource Yield)>();
-            var asked = room.ChangedAsync(stop.Token);
-            if (queue.Slots < allowed) await SayRoomAsync();
+            var asked = admission.RoomChangedAsync(stop.Token);
+            if (admission.Slots < admission.Allowed) await SayRoomAsync();
 
-            Task SayRoomAsync() => _lines.WriteLineAsync($"{tier.Name}  ROOM {queue.Slots} of {allowed} slots now"
-                + (queue.Slots == 0 ? $": waiting for room with {queue.QueuedCount} pieces to go" : ""));
+            Task SayRoomAsync() => _lines.WriteLineAsync($"{tier.Name}  ROOM {admission.Slots} of {admission.Allowed} slots now"
+                + (admission.Slots == 0 ? $": waiting for room with {queue.QueuedCount} pieces to go" : ""));
 
             // No room at all: no driver stays up, and the time until there is some is not the tier's.
             async Task WaitForRoomAsync(Task change)
@@ -235,28 +234,27 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
             {
                 while (true)
                 {
-                    if (queue.Slots < allowed) _squeezed = true;
-                    for (var slot = 0; slot < queue.Slots; slot++)
-                        if (queue.Take(slot) is { } item)
-                        {
-                            var yield = new CancellationTokenSource();
-                            var task = RunItemAsync(runner, item, slot, byId, results, flakes, stall, yield.Token, stop.Token);
-                            running[task] = (task, item, slot, yield);
-                        }
+                    if (admission.Slots < admission.Allowed) _squeezed = true;
+                    foreach (var (slot, item) in admission.Start())
+                    {
+                        var yield = new CancellationTokenSource();
+                        var task = RunItemAsync(runner, item, slot, byId, results, flakes, stall, yield.Token, stop.Token);
+                        running[task] = (task, item, slot, yield);
+                    }
                     if (queue.Finished) break;
                     // Work that no slot takes though there are slots would end as tests nobody ran and nobody missed.
-                    if (running.Count == 0 && queue.Slots > 0) throw new InvalidOperationException($"{queue.QueuedCount} pieces are queued and no slot takes them");
+                    if (running.Count == 0 && admission.Slots > 0) throw new InvalidOperationException($"{queue.QueuedCount} pieces are queued and no slot takes them");
                     if (running.Count == 0) await WaitForRoomAsync(asked);
                     var ended = await Task.WhenAny([.. running.Keys, asked]);
                     if (ended == asked)
                     {
                         await asked;
                         ct.ThrowIfCancellationRequested();
-                        asked = room.ChangedAsync(stop.Token);
-                        queue.Slots = room.Now.Fit(allowed, SlotCost.Driver);
+                        asked = admission.RoomChangedAsync(stop.Token);
+                        admission.Refit();
                         await SayRoomAsync();
-                        if (room.Now.AtOnce)
-                            foreach (var r in running.Values.Where(r => r.Slot >= queue.Slots)) await r.Yield.CancelAsync();
+                        if (admission.AtOnce)
+                            foreach (var r in running.Values.Where(r => r.Slot >= admission.Slots)) await r.Yield.CancelAsync();
                         continue;
                     }
                     var (ending, work, at, gave) = running[ended];
@@ -287,9 +285,7 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
                             + $"{work.Ids.Count(end.Reported.Contains)} of {work.Ids.Length} tests had reported, {again?.Ids.Length ?? 0} queued again");
                     }
                     else queue.Finish(at);
-                    // Between waves: tman may give the run more room, and the work left may need less.
-                    allowed = await capacity.AdjustAsync(queue.QueuedCount, queue.RunningCount, ct);
-                    queue.Slots = room.Now.Fit(allowed, SlotCost.Driver);
+                    await admission.AdjustAsync(ct);
                     if (end.Yielded is null && !work.Ids.All(end.Reported.Contains) && ServiceGone is not null && await ServiceGone(ct) is { } without)
                         throw new ServiceGoneException(without);
                     // A test asked for and never reported did not pass: the protocol has the driver report it failed.
