@@ -18,7 +18,7 @@ public sealed record Batch(int Index, Bucket Bucket, ImmutableArray<ScheduledTes
 /// cost and a group split across batches pays the tool's start once per piece. Only a group the driver says
 /// <see cref="DriverTest.Splits"/> is cut, once, when its slow tests take long enough to repay that start
 /// (<see cref="WorthAStart"/>): its quick tests and its likeliest failures go ahead, and each part joins the batch
-/// where its own first test falls. A test the history has not timed
+/// where its own first test falls, the slow part of a group that changed with the near tests at the latest. A test the history has not timed
 /// counts as long (the target itself), so it never hides in a batch that is then far longer than planned; but where
 /// many are untimed, as in a first run, together they count as <see cref="BatchesASlot"/> batches a slot, since a
 /// batch for each would be mostly the tool's start.
@@ -72,20 +72,28 @@ public static class BatchPlan
             sum = 0;
         }
         var placed = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var test in order)
+        void Place(string key, Bucket at)
         {
-            var key = KeyOf(test);
-            if (!placed.Add(key)) continue;
+            if (!placed.Add(key)) return;
             var unit = groups[key];
             var unitSeconds = unit.Sum(t => t.Known ? t.Seconds : untimed);
             // The two parts of a cut group, one right after the other in a batch, would be one run of the tool again.
-            var rejoins = current.Count > 0 && test.Test.Group is { } group && current[^1].Test.Group == group;
-            if (current.Count > 0 && (bucket != test.Bucket || rejoins || sum + unitSeconds > seconds)) Flush();
-            if (current.Count == 0) bucket = test.Bucket;
+            var rejoins = current.Count > 0 && unit[0].Test.Group is { } group && current[^1].Test.Group == group;
+            if (current.Count > 0 && (bucket != at || rejoins || sum + unitSeconds > seconds)) Flush();
+            if (current.Count == 0) bucket = at;
             current.AddRange(unit);
             sum += unitSeconds;
             if (sum >= seconds) Flush();
         }
+        // A group with a new test, one in a changed file or a recent failure is itself what changed: its slow tests count as near.
+        var changed = order.Where(t => t.Bucket <= Bucket.RecentFailure && t.Test.Group is { } group && cut.Contains(group)).Select(t => "s:" + t.Test.Group).Distinct().ToArray();
+        void PlaceChanged() => Array.ForEach(changed, key => Place(key, Bucket.Near));
+        foreach (var test in order)
+        {
+            if (test.Bucket > Bucket.Near) PlaceChanged();
+            Place(KeyOf(test), test.Bucket);
+        }
+        PlaceChanged();
         Flush();
         return batches.ToImmutable();
     }

@@ -103,6 +103,21 @@ public sealed class BatchPlanTests
         Assert.Equal([["a.new", "a.quick"], ["b.failed"], ["c.quick", "a.slow", "b.slow"]], Ids(BatchPlan.Cut(order, Twenty, 1)));
     }
 
+    [Theory]
+    [InlineData(Bucket.Related)]
+    [InlineData(Bucket.Rest)]
+    public void The_slow_tests_of_a_group_with_a_new_test_run_with_the_near_ones(Bucket slow)
+    {
+        var order = ImmutableArray.Create(P("a.new", 1, Bucket.Unknown, known: false), P("b.quick", 0.01), P("b.slow", 6),
+            P("c.quick", 0.01, Bucket.Related), P("d.slow", 9, slow), P("a.slow", 8, slow));
+
+        var batches = BatchPlan.Cut(order, Twenty, 1);
+
+        Assert.Equal([["a.new"], ["b.quick"], ["b.slow", "a.slow"]], Ids(batches)[..3]);
+        Assert.Equal(Bucket.Near, batches[2].Bucket);
+        Assert.Equal(order.Length, batches.Sum(b => b.Tests.Length));
+    }
+
     [Fact]
     public void A_first_run_cuts_no_group()
     {

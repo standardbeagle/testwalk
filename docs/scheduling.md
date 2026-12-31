@@ -49,9 +49,10 @@ point:
   milliseconds, so a batch of single tests from many classes would be mostly start-up.
 - **A Go package with slow tests is cut in two**, so its quick tests do not wait behind them, nor behind another package's. Ahead go
   its tests of 0.1 s or less, its new tests, those in a changed file and its recent failures; the others follow where the first of
-  them falls in the order, in a later batch or behind other packages. That costs one more start of the package's test program, so a
-  package is cut only when the tests left behind take 5 s or more together. A package with tests in the last bucket alone stays
-  whole. The driver says which groups may be cut (`splits`), and only the Go driver does. Tests of one package that count on
+  them falls in the order, in a later batch or behind other packages. When one of the tests ahead is new, in a changed file or a recent
+  failure, the package is itself what changed, and its slow tests run with the near ones at the latest. The cut costs one more start of
+  the package's test program, so a package is cut only when the tests left behind take 5 s or more together. A package with tests in
+  the last bucket alone stays whole. The driver says which groups may be cut (`splits`), and only the Go driver does. Tests of one package that count on
   another test of it having run before them can be parted by this, as by `go test -run`.
 - **A unit longer than the target is a batch of its own**; batches are never cut inside one.
 
