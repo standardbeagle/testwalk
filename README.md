@@ -5,6 +5,13 @@
 testwalk runs your app through each action and each pair of actions its lifecycle model allows, and reports each
 one where the app ends in a different state from the one the model predicts.
 
+If you already have a test suite, testwalk runs it with no model to write. It cuts the suite into batches, starting
+with those likeliest to fail. It reports each failure as it happens, with a command to rerun that test alone. Because
+a CI run works in its own checkout, you or your coding assistant can start on the first failure while the rest still
+runs. You can handle later failures in the same round of fixes. In your own checkout, `--fail-fast` stops early so you
+can fix and run again. A full run takes about as long as it would without testwalk. The list of failures is complete
+only when it ends. See [Running your existing suite](#running-your-existing-suite).
+
 An example from the sample app in this repository. Sally, the team owner, invites Jeff. She removes him before he
 accepts, and later restores him. The app now lists Jeff as an active member, though he never signed in: he has
 access he never set up, and no new invitation. The model says a member restored before signing in goes back to
@@ -205,19 +212,107 @@ models apart ([what a model proves](docs/config.md#what-a-model-proves)).
 To start on your own project, `testwalk init models` writes a starter model, an adapter skeleton for your stack
 (.NET, Node, Go, Rust, or Python for C++) and the tier that runs them.
 
-## It runs the rest of your suite too
+## Running your existing suite
 
-The same `testwalk.kdl` runs your existing tests, through test-framework drivers (a different thing from the model
-adapter above). Built-in ones cover .NET, Go, GoogleTest, CTest, Vitest,
-Playwright and Rust. testwalk runs new tests, recent failures and tests your change touches first, prints each
-failure as it happens with the command that reruns that test alone, and retries a failure once to label flakes.
-See [drivers](https://dev.standardbeagle.com/testwalk/concepts/drivers/) and
-[failure-first scheduling](https://dev.standardbeagle.com/testwalk/concepts/failure-first/).
+Install with `dotnet tool install -g Testwalk`. It needs the .NET 10 SDK, git and your test tool. Put this in
+`testwalk.kdl` at the repository root:
 
 ```kdl
 tier "unit" { driver "go" "./..." }
-tier "e2e"  { needs "serve"; driver "playwright" "e2e" }
 ```
+
+For another stack, swap the driver; [drivers](https://dev.standardbeagle.com/testwalk/concepts/drivers/) lists each
+one's arguments:
+
+```kdl
+tier "unit" { driver "dotnet" "MyApp.slnx" }
+```
+
+Built-in drivers (`dotnet`, `go`, `gtest`, `ctest`, `vitest`, `playwright`, `cargo`) list and run your test tool's
+tests. A driver is a different thing from the model adapter above. A tier with a plain `run` command keeps its own
+order.
+
+Run `testwalk`. On the first run, every test counts as new. testwalk keeps results on this machine to order later
+runs. `testwalk history` lists tests, likeliest to fail first. `testwalk --no-schedule` runs the tests in the plain
+order the driver lists them in, and still reports each failure as it happens.
+
+A batch is about 20 seconds of tests, longer in a long suite. A Go package or .NET test class stays whole. They run in
+six groups:
+
+1. New tests and tests in changed files.
+2. Recent failures.
+3. Tests near the change, in the same directory.
+4. Tests reached via imports or dependencies.
+5. Known flakes.
+6. The rest.
+
+Within groups 1 to 5, the tests with the highest chance of failing per second of run time go first. In group 6 the
+longest go first. The order only affects how soon you hear about a failure; it does not shorten the full run.
+
+Each failure prints a command to rerun that test alone. A failed test retries once; passing labels it a flake without
+failing the run. The run does not stop at the first failure. The list is complete only when the run ends.
+
+### In CI
+
+Local or hosted CI runs in its own checkout, so you can keep editing yours while it runs. Failures appear in the live
+log. `testwalk --notify-command '<shell command>'` runs your command once per failure with the event as JSON on its
+standard input. GitHub's red mark comes at the end.
+
+Hosted CI must cache `~/.local/state/testwalk/history` and fetch full git history (`fetch-depth: 0`), else the order
+knows less. See the [CI recipe](https://dev.standardbeagle.com/testwalk/recipes/ci/).
+
+### In your own checkout
+
+Do not edit files while a run is going there.
+
+1. While fixing, `testwalk --fail-fast` starts no new batch after the first non-flake failure. Fix and run again.
+2. When that passes, `testwalk --reached` runs only new, recently failed, nearby or reached tests. It needs modules in
+   `testwalk.kdl`, or everything runs:
+
+   ```kdl
+   module "calc"   { paths "calc/**" }
+   module "report" { paths "report/**"; uses "calc" }
+   ```
+
+3. Before the merge, run a full `testwalk`.
+
+### What we measured
+
+We ran seven commits that had broken the CI of [agnt](https://github.com/standardbeagle/agnt), our public Go project
+of about 5,400 to 6,700 tests. Each ran once per order to the end on four cores, with testwalk 0.8.0 and one earlier
+green run in history.
+
+Six had a failure that also failed on retry, with testwalk reporting the first one 2% to 63% of the way through the
+run. The middle value was 145 s, while the middle full run took 774 s. These runs do not show that testwalk's order
+beats the plain order: each was sooner on three of the six, with one run per case. The table gives seconds to the
+first failure:
+
+| commit | testwalk's order | plain order (`--no-schedule`) | testwalk's whole run |
+|---|---:|---:|---:|
+| `05dcbeabb` | 12 | 573 | 763 |
+| `cee47807c` | 27 | 21 | 779 |
+| `919ce3683` | 143 | 212 | 898 |
+| `308ad3776` | 146 | 19 | 443 |
+| `594d268e3` | 172 | 60 | 941 |
+| `cdb77fa04` | 487 | 537 | 769 |
+
+Plain-order runs took 445 to 922 s. The seventh commit, `d723ce9e7`, was genuinely broken and testwalk missed it. Its
+test failed nine times out of nine when run on its own with `go test`, though the failure depends on timing. Under
+testwalk it failed at 265 s, passed on retry, and was labelled a flake, leaving the run green; with `--no-schedule` it
+passed. Check the flakes a run reports. In `cdb77fa04`, `--no-schedule` hit an unrelated flake at 90 s; 537 is the
+first real failure.
+
+On `919ce3683`, both failures came at 143 s and the run ended more than 12 minutes later. In this `stderr` excerpt we
+added the leading seconds, shortened the path and omitted the messages:
+
+```text
+143 s  FAIL unit TestStopAll_NamesWhatStillRuns (0.00 s) — repro: go test -count=1 -run '^TestStopAll_NamesWhatStillRuns$' .../internal/daemon
+143 s  FAIL unit TestSessionEnd_KeepsTheRecordsOfWhatStillRuns (0.11 s) — repro: go test -count=1 -run '^TestSessionEnd_KeepsTheRecordsOfWhatStillRuns$' .../internal/daemon
+898 s  unit  6676 tests  2 failed  845.99 s  8/s  wall 896.57 s  fail
+```
+
+See [failure-first scheduling](https://dev.standardbeagle.com/testwalk/concepts/failure-first/) and
+[scheduling](docs/scheduling.md).
 
 ## A stopped run goes on
 
