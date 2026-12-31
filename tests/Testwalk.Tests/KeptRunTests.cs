@@ -46,9 +46,9 @@ public sealed class KeptRunTests
     private static readonly string[] All = ["bad", "t0", "t1", "t2", "t3", "t4"];
 
     // `twice`: a test that is reported two times, and waits like t0 between them.
-    private static RunnerGround Ground(string twice = "")
+    private static RunnerGround Ground(string twice = "", string build = "")
     {
-        var ground = RunnerGround.Create("tier \"unit\" {\n  driver-command \"python3\" \"driver.py\"\n  flake-retries 0\n}\n");
+        var ground = RunnerGround.Create(build + "tier \"unit\" {\n  driver-command \"python3\" \"driver.py\"\n  flake-retries 0\n}\n");
         ground.Write("driver.py", Driver.Replace("TWICE", $"\"{twice}\""));
         ground.Write(".gitignore", "out/\n");
         ground.CommitAll("kept-runs");
@@ -148,6 +148,21 @@ public sealed class KeptRunTests
         Assert.Equal(proved.Length, tests.GetProperty("tiers").GetProperty("unit").GetProperty("kept").GetInt32());
         var summary = JsonDocument.Parse(File.ReadAllText(Path.Combine(ground.Caller, TestRun.SummaryFile))).RootElement;
         Assert.Equal(proved.Length, summary.GetProperty("tiers")[0].GetProperty("kept").GetInt32());
+    }
+
+    [Fact]
+    public async Task A_resumed_run_counts_its_failure_times_from_its_own_start()
+    {
+        using var ground = Ground(build: "build \"sh\" \"-c\" \"echo 103 > out/clock\"\n");
+        Assert.NotEmpty(await StopHalfWay(ground));
+        ground.Write("out/clock", "100");
+
+        var output = await ground.Run(new FileClock(Path.Combine(ground.Repo, "out/clock")), "--slots", "2", "--resume");
+
+        Assert.Equal("fail", output.Result);
+        var tests = output.Json.GetProperty("tests");
+        Assert.True(tests.GetProperty("kept").GetInt32() > 0, output.ToString());
+        Assert.Equal((3, 3), (tests.GetProperty("firstFailureSeconds").GetDouble(), tests.GetProperty("lastFailureSeconds").GetDouble()));
     }
 
     [Fact]

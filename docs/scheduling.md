@@ -203,10 +203,16 @@ included. It is the record of runs over time, for comparing a suite before and a
 | `host`, `cores` | the machine's name, and the cores the run could use (an affinity mask, a container's CPU limit and `DOTNET_PROCESSOR_COUNT` count) |
 | `selection` | `mode` (`run`, `fast` or `reached`), the `tiers` that `--tier` named, and how many items `--select` had (`selected`) |
 | `result`, `wallSeconds` | the run's result, and its tiers' wall clocks together |
-| `tiers` | per tier `result`, `tests` (those that ran), `passed`, `failed`, `skipped`, `flaky`, `seconds` (its tests' times together), `wallSeconds`, and `leftOut` by `--reached` |
+| `tiers` | per tier `result`, `tests` (those that ran), `passed`, `failed`, `skipped`, `flaky`, `seconds` (its tests' times together), `wallSeconds`, `leftOut` by `--reached`, and its own `firstFailureSeconds` and `lastFailureSeconds` |
+| `firstFailureSeconds`, `lastFailureSeconds` | the seconds from the start of testwalk until the run's first and last failure were told |
 | `notRun` | each tier that did not run, and `why` |
 | `models` | how many were `driven`, `undriven` and `concept` |
 | `peakMemoryMb` | the most resident memory the processes the run started held at once, sampled up to once a second |
+
+The failure times count from when testwalk was started, so builds and waiting for a slot are in them; a resumed run counts from its own
+start. A test counts when it is first told as failed, and not at all when its retry passes. A tier with no driver tells its tests when it
+ends. A red result that no failing test explains (a build, a budget) counts when it is told. A green run or tier has `null`, and
+so does a record from before these fields.
 
 What is not known is `null`. Memory is measured on Linux only, a page shared by two processes counts twice, and what a container
 holds is not in it. The line names no test: `--select` is a count because its items are often failing tests. Nothing is sent
@@ -217,7 +223,8 @@ written is said on stderr and fails nothing. `--no-history` writes none. `summar
 `--no-history` too, so a CI job can [bring it home](config.md#the-record-of-a-run-on-another-machine).
 
 `testwalk stats [--json] [--since <ref|date>]` reads the file. For each tier, on each machine and number of cores, it gives how many
-runs there were, how many failed or could not be judged, the median times of those that passed, and the flakes. Runs of a part
+runs there were, how many failed or could not be judged, the median times of those that passed, and the flakes. For each tier and for the whole run it also gives the median time to the first and to the last
+failure, and over how many red runs: those that failed and recorded it (`failures` in `--json`, under `tiers` and `wholeRuns`). Runs of a part
 (`fast`, `--reached`, `--select`) are not counted. A date is in UTC (`2026-12-30`). With a ref it takes the runs since that commit was
 made, and compares the commit's own runs with those of `HEAD`; there only runs on an unchanged tree count.
 

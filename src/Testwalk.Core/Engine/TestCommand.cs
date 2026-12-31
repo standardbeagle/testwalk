@@ -37,6 +37,7 @@ public static class TestCommand
         TimeProvider time, ICpuPressure pressure, TextWriter stdout, TextWriter stderr, CancellationToken ct,
         Func<string, Notify.ProgramStatus>? tellTerminal = null)
     {
+        var start = time.GetTimestamp();
         if (args.Count > 0 && args[0] == "driver")
         {
             if (args.Count != 2 || Drivers.Builtin.DriverHost.Find(args[1]) is not { } builtin)
@@ -311,6 +312,7 @@ public static class TestCommand
             new TestRunRequest(plan, tiers, selection, workingDirectory, ledgers, reports, held, services, BrowsersPath: BrowserStore.StoreUnder(home))
             {
                 Options = options,
+                Started = start,
                 Notifier = notifier,
                 Tman = Batching.TmanCli.Find(environment, workingDirectory),
                 Environment = environment,

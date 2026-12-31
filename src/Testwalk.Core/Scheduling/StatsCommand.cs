@@ -11,10 +11,10 @@ namespace Testwalk.Scheduling;
 
 /// <summary>
 /// A tier's runs on one machine with one number of cores, as times are only comparable there: how many, how many of them failed
-/// or could not be judged, the medians of those that passed (null when none did), the tests of the newest, and the flakes of all.
+/// or could not be judged, the medians of those that passed (null when none did), the tests of the newest, the flakes of all, and how soon the failed ones told it.
 /// </summary>
 public sealed record TierCourse(string Tier, string Host, int Cores, int Runs, int Failed, int NotJudged, double? MedianWallSeconds,
-    double? MedianSeconds, int Tests, int Flakes)
+    double? MedianSeconds, int Tests, int Flakes, FailureMedians Failures)
 {
     /// <summary>The courses of <paramref name="runs"/>, given oldest first.</summary>
     public static ImmutableArray<TierCourse> Of(IEnumerable<RunRecord> runs) =>
@@ -24,17 +24,41 @@ public sealed record TierCourse(string Tier, string Host, int Cores, int Runs, i
             var passed = g.Where(x => x.Tier.Result == "ok").ToArray();
             var failed = g.Count(x => x.Tier.Result == "fail");
             return new TierCourse(g.Key.Name, g.Key.Host, g.Key.Cores, g.Count(), failed, g.Count() - passed.Length - failed,
-                Median(passed.Select(x => x.Tier.WallSeconds)), Median(passed.Select(x => x.Tier.Seconds)), g.Last().Tier.Tests, g.Sum(x => x.Tier.Flaky));
+                Median(passed.Select(x => x.Tier.WallSeconds)), Median(passed.Select(x => x.Tier.Seconds)), g.Last().Tier.Tests, g.Sum(x => x.Tier.Flaky),
+                FailureMedians.Of(g.Select(x => (x.Tier.Result, x.Tier.FirstFailureSeconds, x.Tier.LastFailureSeconds))));
         }),
     ];
 
-    private static double? Median(IEnumerable<double> values)
+    internal static double? Median(IEnumerable<double> values)
     {
         double[] sorted = [.. values.Order()];
         if (sorted.Length == 0) return null;
         var middle = sorted.Length / 2;
         return Math.Round(sorted.Length % 2 == 1 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2, 3);
     }
+}
+
+/// <summary>
+/// The median seconds from testwalk's start until the first and the last failure were told, over <see cref="RedRuns"/>: the failed runs
+/// whose record has those times (an older testwalk's has none).
+/// </summary>
+public sealed record FailureMedians(int RedRuns, double? MedianFirstSeconds, double? MedianLastSeconds)
+{
+    public static FailureMedians Of(IEnumerable<(string Result, double? First, double? Last)> runs)
+    {
+        var red = runs.Where(r => r is { Result: "fail", First: not null, Last: not null }).ToArray();
+        return new(red.Length, TierCourse.Median(red.Select(r => r.First!.Value)), TierCourse.Median(red.Select(r => r.Last!.Value)));
+    }
+}
+
+/// <summary>The runs, all their tiers together, on one machine with one number of cores, and how soon the failed ones told it.</summary>
+public sealed record RunCourse(string Host, int Cores, int Runs, FailureMedians Failures)
+{
+    public static ImmutableArray<RunCourse> Of(IEnumerable<RunRecord> runs) =>
+    [
+        .. runs.GroupBy(r => (r.Host, r.Cores)).Select(g => new RunCourse(g.Key.Host, g.Key.Cores, g.Count(),
+            FailureMedians.Of(g.Select(r => (r.Result, r.FirstFailureSeconds, r.LastFailureSeconds))))),
+    ];
 }
 
 /// <summary>
@@ -54,7 +78,7 @@ public static partial class StatsCommand
     private sealed record Sides(Side Before, Side After);
 
     private sealed record Answer(string Schema, string File, DateTimeOffset? Since, int Runs, int PartRuns, int UnreadLines,
-        ImmutableArray<TierCourse> Tiers, Sides? Compare);
+        ImmutableArray<RunCourse> WholeRuns, ImmutableArray<TierCourse> Tiers, Sides? Compare);
 
     private static readonly AnswerJson Written = new(new()
     {
@@ -93,12 +117,13 @@ public static partial class StatsCommand
         ImmutableArray<RunRecord> runs = [.. whole.Where(InTime)];
         var parts = all.Count(InTime) - runs.Length;
         var tiers = TierCourse.Of(runs);
+        var together = RunCourse.Of(runs);
         (Side Before, Side After)? compared = commit is not null && (await ChangeContext.CommitOfAsync(repo, "HEAD", ct))?.Commit is { } head && head != commit
             ? (SideOf(whole, commit), SideOf(whole, head)) : null;
 
         if (json)
         {
-            await stdout.WriteLineAsync(JsonSerializer.Serialize(new Answer("testwalk.stats/1", file, from, runs.Length, parts, unread, tiers,
+            await stdout.WriteLineAsync(JsonSerializer.Serialize(new Answer("testwalk.stats/1", file, from, runs.Length, parts, unread, together, tiers,
                 compared is { } c ? new(c.Before, c.After) : null), Written.Answer));
             return CheckExitCodes.Pass;
         }
@@ -112,9 +137,23 @@ public static partial class StatsCommand
                 .. tiers.Select(t => (string[])[t.Tier, t.Host, $"{t.Cores}", $"{t.Runs}", $"{t.Failed}", $"{t.NotJudged}", Seconds(t.MedianWallSeconds),
                     Seconds(t.MedianSeconds), $"{t.Tests}", $"{t.Flakes}"])]);
         }
+        ImmutableArray<string[]> red =
+        [
+            .. together.Where(r => r.Failures.RedRuns > 0).Select(r => RedRow("(run)", r.Host, r.Cores, r.Failures)),
+            .. tiers.Where(t => t.Failures.RedRuns > 0).Select(t => RedRow(t.Tier, t.Host, t.Cores, t.Failures)),
+        ];
+        if (!red.IsEmpty)
+        {
+            await stdout.WriteLineAsync();
+            await stdout.WriteLineAsync("From testwalk's start until a red run told its first and its last failure, medians of the red runs that recorded it.");
+            await TableAsync(stdout, [["tier", "host", "cores", "red runs", "median first failure", "median last failure"], .. red]);
+        }
         if (compared is { } sides) await CompareAsync(stdout, sides.Before, sides.After);
         return CheckExitCodes.Pass;
     }
+
+    private static string[] RedRow(string name, string host, int cores, FailureMedians failures) =>
+        [name, host, $"{cores}", $"{failures.RedRuns}", Seconds(failures.MedianFirstSeconds), Seconds(failures.MedianLastSeconds)];
 
     private static Side SideOf(ImmutableArray<RunRecord> runs, string commit)
     {

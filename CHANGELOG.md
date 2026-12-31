@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **A red run says how soon it told you.** Its record, `summary.json` and the result line have `firstFailureSeconds` and
+  `lastFailureSeconds`, per tier and for the run: from the start of testwalk, builds and waiting included, until the first and the last
+  failure were told. A flake is no failure, and a green run has none. `testwalk stats` shows their medians and over how many red runs
+  ([docs/scheduling.md](docs/scheduling.md#the-runs)).
 - **A program under test can open a socket or a named pipe in its batch's `TMPDIR`.** That directory was so deep below testwalk's own that
   the path of a socket in it passed the system's limit (107 bytes on Linux, 103 on macOS), and .NET programs aborted. It is now
   `tw-<8 characters>/<n>` right under the `TMPDIR` testwalk was started with, readable by you alone and removed with the run. If that one

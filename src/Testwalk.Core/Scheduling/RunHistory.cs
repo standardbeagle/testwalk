@@ -26,8 +26,9 @@ public sealed record RunSelection(string Mode, ImmutableArray<string>? Tiers, in
 /// </summary>
 public sealed record RunAsked(RunSelection Selection, string? Commit, string? Base, bool? Dirty, ImmutableArray<TierNotRun> NotRun, string? File);
 
-/// <summary>One tier of a run: its result, its counts, its tests' summed seconds and its wall clock, and what <c>--reached</c> left out of it.</summary>
-public sealed record TierRecord(string Name, string Result, int Tests, int Passed, int Failed, int Skipped, int Flaky, double Seconds, double WallSeconds, int? LeftOut);
+/// <summary>One tier of a run: its result, its counts, its tests' summed seconds and its wall clock, what <c>--reached</c> left out of it, and the seconds from testwalk's start until its first and last failure were told.</summary>
+public sealed record TierRecord(string Name, string Result, int Tests, int Passed, int Failed, int Skipped, int Flaky, double Seconds, double WallSeconds, int? LeftOut,
+    double? FirstFailureSeconds, double? LastFailureSeconds);
 
 /// <summary>How many of the run's models were driven, undriven and concepts (<see cref="Models.ModelStanding"/>).</summary>
 public sealed record ModelCounts(int Driven, int Undriven, int Concept);
@@ -36,7 +37,8 @@ public sealed record ModelCounts(int Driven, int Undriven, int Concept);
 public sealed record RunRecord(
     string Schema, DateTimeOffset Time, string Run, string? Commit, string? Base, bool? Dirty, string Testwalk, string? Statewalk,
     string Host, int Cores, RunSelection Selection, string Result, double WallSeconds, ImmutableArray<TierRecord> Tiers,
-    ImmutableArray<TierNotRun> NotRun, ModelCounts? Models, int? PeakMemoryMb);
+    ImmutableArray<TierNotRun> NotRun, ModelCounts? Models, int? PeakMemoryMb,
+    double? FirstFailureSeconds, double? LastFailureSeconds);
 
 /// <summary>
 /// The repository's runs over time: one JSON line per run in a file beside its <see cref="TestHistory"/>. A run appends its line

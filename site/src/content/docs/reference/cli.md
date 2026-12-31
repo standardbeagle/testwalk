@@ -96,14 +96,17 @@ result give how many tests or models were left out, and name the tiers that did 
 Not in a release yet: it comes after testwalk 0.8.0.
 
 Every run adds one line to a file beside the history: its time, commit, versions, machine, selection and result, and each tier's counts
-and times. No test is named in it, and it stays on your machine. ([All fields](/testwalk/reference/scheduling/#the-runs))
+and times, with the seconds from the start until the first and the last failure were told. No test is named in it, and it stays on your machine. ([All fields](/testwalk/reference/scheduling/#the-runs))
 
 ```sh
-testwalk stats                       # each tier: runs, failures, median times, flakes
+testwalk stats                       # each tier: runs, failures, median times, flakes, and how soon a red run told you
 testwalk stats --since 2026-12-01    # the runs since a date (UTC)
 testwalk stats --since v1.4.0        # the runs since a commit, and that commit against HEAD
 testwalk stats --at v1.4.0           # the commands that measure that commit; run them yourself
 ```
+
+The time to a failure counts from when testwalk was started, builds and waiting included. It is the median over the red runs, and the
+table says how many those are. A flake that passed on its retry is no failure.
 
 Machines and numbers of cores are kept apart, as times are only comparable on the same ones. A comparison counts only runs on an
 unchanged tree. `--json` prints the same for tools. To bring in a CI job's runs, see

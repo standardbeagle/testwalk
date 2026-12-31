@@ -404,9 +404,17 @@ public sealed class LivePressure(Func<TimeSpan> total) : ICpuPressure
     public TimeSpan? SomeTotal() => total();
 }
 
+/// <summary>A clock that stands at the whole seconds written in a file, so that what a run starts (a build, a notify command) moves it on.</summary>
+public sealed class FileClock(string file) : TimeProvider
+{
+    public override long TimestampFrequency => 1;
+
+    public override long GetTimestamp() => long.Parse(File.ReadAllText(file), CultureInfo.InvariantCulture);
+}
+
 /// <summary>
-/// A clock each call to which moves it on by the next of its advances, then by nothing: a tier's
-/// wall is the advance at its second call, so [0, 10 s, 0, 1 s] measures a tier at 10 s, then at 1 s.
+/// A clock each call to which moves it on by the next of its advances, then by nothing; the call that marks the run's start takes none.
+/// A tier's wall is the advance at its second call, so [0, 10 s, 0, 1 s] measures a tier at 10 s, then at 1 s.
 /// </summary>
 public sealed class ScriptedClock(params TimeSpan[] advances) : TimeProvider
 {
@@ -417,7 +425,7 @@ public sealed class ScriptedClock(params TimeSpan[] advances) : TimeProvider
 
     public override long GetTimestamp()
     {
-        var call = Interlocked.Increment(ref _calls) - 1;
-        return Interlocked.Add(ref _ticks, call < advances.Length ? advances[call].Ticks : 0);
+        var call = Interlocked.Increment(ref _calls) - 2;
+        return Interlocked.Add(ref _ticks, call >= 0 && call < advances.Length ? advances[call].Ticks : 0);
     }
 }

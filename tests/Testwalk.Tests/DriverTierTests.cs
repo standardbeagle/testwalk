@@ -231,4 +231,120 @@ public sealed class DriverTierTests
         var e = JsonDocument.Parse(ground.Read("notified.jsonl").Trim()).RootElement;
         Assert.Equal("bad", e.GetProperty("test").GetString());
     }
+
+    // The clock starts at 100 s; the build takes 7 s, and telling a failure or a flake 5 s, after it was noted.
+    private static async Task<RunnerOutput> Timed(RunnerGround ground, params string[] args)
+    {
+        ground.Write("clock", "100");
+        return await ground.Run(new FileClock(Path.Combine(ground.Repo, "clock")), ["--notify-command", "n=$(cat clock); echo $((n + 5)) > clock", .. args]);
+    }
+
+    private static RunnerGround TimedGround(string tests, string tierBody = "", string build = "echo 107 > clock")
+    {
+        var ground = Ground(tests);
+        ground.Write(TestPlan.FileName, $"build \"sh\" \"-c\" \"{build}\"\n{RunnerGround.Tier("first")}tier \"unit\" {{\n  driver-command \"python3\" \"driver.py\"\n{tierBody}}}\n");
+        ground.Cases("first", "opens passed 1");
+        return ground;
+    }
+
+    // The same figures in the result line, the summary and the record, for the run and for tier `unit`; none for the green tier before it.
+    private static void AssertTold(RunnerGround ground, RunnerOutput output, double? first, double? last)
+    {
+        var tests = output.Json.GetProperty("tests");
+        var summary = JsonDocument.Parse(File.ReadAllText(Path.Combine(ground.Caller, TestRun.SummaryFile))).RootElement;
+        var record = summary.GetProperty("record");
+        foreach (var run in new[] { tests, summary, record }) Assert.Equal((first, last), Told(run));
+        foreach (var tier in new[] { tests.GetProperty("tiers").GetProperty("unit"), summary.GetProperty("tiers")[1], record.GetProperty("tiers")[1] })
+            Assert.Equal((first, last), Told(tier));
+        foreach (var tier in new[] { tests.GetProperty("tiers").GetProperty("first"), summary.GetProperty("tiers")[0], record.GetProperty("tiers")[0] })
+            Assert.Equal((null, null), Told(tier));
+    }
+
+    private static (double?, double?) Told(JsonElement holder)
+    {
+        return (Seconds("firstFailureSeconds"), Seconds("lastFailureSeconds"));
+
+        double? Seconds(string name) => holder.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Number ? value.GetDouble() : null;
+    }
+
+    [Fact]
+    public async Task A_red_run_says_when_its_first_and_last_failure_were_told_from_the_start_with_its_build()
+    {
+        using var ground = TimedGround("""{"tests":[{"id":"a","outcome":"fail"},{"id":"good","outcome":"pass"},{"id":"b","outcome":"fail"},{"id":"c","outcome":"fail"}]}""");
+
+        var output = await Timed(ground);
+
+        Assert.Equal("fail", output.Result);
+        // Each was told once, the first time it failed: not again by its retry.
+        AssertTold(ground, output, 7, 17);
+    }
+
+    [Fact]
+    public async Task A_flake_is_no_failure_told()
+    {
+        using var ground = TimedGround("""{"tests":[{"id":"wobbly","outcome":"flaky"},{"id":"good","outcome":"pass"}]}""");
+
+        var output = await Timed(ground);
+
+        Assert.Equal("pass", output.Result);
+        Assert.Equal(["fail", "flake"], output.Events.Select(e => e.GetProperty("event").GetString()));
+        AssertTold(ground, output, null, null);
+    }
+
+    [Fact]
+    public async Task A_flake_beside_a_failure_does_not_count_as_the_first()
+    {
+        using var ground = TimedGround("""{"tests":[{"id":"airy","outcome":"flaky"},{"id":"bad","outcome":"fail"}]}""");
+
+        var output = await Timed(ground);
+
+        Assert.Equal("fail", output.Result);
+        // The retry runs before the next batch, so the failure and the flake of `airy` are both told before `bad` fails.
+        Assert.Equal(["fail airy", "flake airy", "fail bad"], output.Events.Select(e => $"{e.GetProperty("event").GetString()} {e.GetProperty("test").GetString()}"));
+        AssertTold(ground, output, 17, 17);
+    }
+
+    [Fact]
+    public async Task A_green_run_has_no_failure_times()
+    {
+        using var ground = TimedGround("""{"tests":[{"id":"good","outcome":"pass"}]}""");
+
+        var output = await Timed(ground);
+
+        Assert.True(output.Exit == 0, output.ToString());
+        AssertTold(ground, output, null, null);
+    }
+
+    [Fact]
+    public async Task With_fail_fast_the_first_failure_told_is_the_last()
+    {
+        using var ground = TimedGround("""{"tests":[{"id":"a","outcome":"fail"},{"id":"b","outcome":"fail"}]}""", "  flake-retries 0\n");
+
+        var output = await Timed(ground, "--fail-fast");
+
+        Assert.Equal("fail", output.Result);
+        AssertTold(ground, output, 7, 7);
+    }
+
+    [Fact]
+    public async Task A_build_that_fails_is_told_when_it_ends()
+    {
+        using var ground = TimedGround("""{"tests":[]}""", build: "echo 109 > clock; exit 1");
+
+        var output = await Timed(ground);
+
+        Assert.Equal("fail", output.Result);
+        Assert.Equal((9, 9), Told(output.Json.GetProperty("tests")));
+    }
+
+    [Fact]
+    public async Task A_tier_red_with_no_failing_test_is_told_with_its_verdict()
+    {
+        using var ground = TimedGround("""{"tests":[{"id":"good","outcome":"pass"}]}""", "  build \"sh\" \"-c\" \"echo 111 > clock; exit 1\"\n");
+
+        var output = await Timed(ground);
+
+        Assert.Equal("fail", output.Result);
+        AssertTold(ground, output, 11, 11);
+    }
 }
