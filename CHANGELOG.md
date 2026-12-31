@@ -22,6 +22,10 @@
   No test is named in it and it stays on the machine; `--no-history` writes none. `testwalk stats --since <ref|date>` shows each tier's
   runs, failures, median times and flakes, and a commit against `HEAD`. `testwalk stats --at <ref>` prints the commands that measure an
   older commit. `summary.json` has the line as `record` ([docs/scheduling.md](docs/scheduling.md#the-runs)).
+- **A run that is told to stop never ends in an abort and a core dump.** tman removes a run's temporary directory as soon as the script around
+  testwalk is dead; testwalk was still ending its driver, read a file in there, and crashed. Whatever goes wrong once a stop was asked for now
+  counts as the stop: the run ends its processes, says what it left and exits 2, or 143 before its first build. It no longer waits 15 s
+  for a Keycloak that does not answer: a stopped teardown has 5 s, and the ledger keeps the rest for `testwalk reap`.
 
 ## 0.8.0 (2026-12-30)
 

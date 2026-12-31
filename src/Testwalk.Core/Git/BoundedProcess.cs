@@ -84,10 +84,7 @@ public static class BoundedProcess
             {
                 process.StandardInput.Close();
             }
-            using var kill = ct.Register(() =>
-            {
-                if (!process.HasExited) process.Kill(entireProcessTree: true);
-            });
+            using var kill = ct.Register(() => End(process));
             try
             {
                 var stdout = ReadBoundedAsync(process.StandardOutput.BaseStream, maxOutputBytes, process, argv, ct);
@@ -105,9 +102,22 @@ public static class BoundedProcess
             {
                 // A read's own cancel can end this method before the kill callback above has run, and leaving
                 // disposes that registration: a process still running here would outlive its cancel.
-                if (!process.HasExited) process.Kill(entireProcessTree: true);
+                End(process);
                 throw;
             }
+        }
+    }
+
+    // Runs where a cancel is told, on a signal's or a timer's thread, where a throw would abort the process.
+    private static void End(Process process)
+    {
+        try
+        {
+            if (!process.HasExited) process.Kill(entireProcessTree: true);
+        }
+        catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception or AggregateException)
+        {
+            // It ended meanwhile, or something below it may not be killed: a run's teardown finds and names that one.
         }
     }
 

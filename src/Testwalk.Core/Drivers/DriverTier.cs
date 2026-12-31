@@ -226,7 +226,7 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
             // No room at all: no driver stays up, and the time until there is some is not the tier's.
             async Task WaitForRoomAsync(Task change)
             {
-                if (runner is SharedDriver idle) await idle.EndAsync(atOnce: false);
+                if (runner is SharedDriver idle) await idle.EndAsync(atOnce: false, ct);
                 var (idleFor, idleStall) = await lost.IdleAsync(change);
                 _waited += idleFor;
                 _waitedStall += idleStall;
@@ -355,7 +355,7 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
                     try { await Task.WhenAll(running.Keys); }
                     catch (Exception) { }
                 }
-                if (runner is SharedDriver ended) await ended.EndAsync(atOnce: ct.IsCancellationRequested);
+                if (runner is SharedDriver ended) await ended.EndAsync(atOnce: ct.IsCancellationRequested, ct);
             }
             notRun = queue.NotRunByStop;
             if (gone is not null)
@@ -682,23 +682,25 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
             finally
             {
                 // Voided, or stopped in the middle of a run request: its next answer would not be to the next question.
-                if (!whole) await EndAsync(atOnce: true);
+                if (!whole) await EndAsync(atOnce: true, ct);
             }
         }
 
-        /// <summary>Ends the driver: asked to go and given 10 s, or, when the run is stopped or it answers no more, at once.</summary>
-        public async Task EndAsync(bool atOnce)
+        /// <summary>Ends the driver: asked to go and given 10 s, or, when the run is stopped (<paramref name="stop"/>, meanwhile too) or it answers no more, at once. It has ended also when this throws.</summary>
+        public async Task EndAsync(bool atOnce, CancellationToken stop)
         {
-            if (_client is null) return;
-            if (!atOnce)
-            {
-                await _client.ByeAsync(CancellationToken.None);
-                try { await _client.CloseAsync(TimeSpan.FromSeconds(10), CancellationToken.None); }
-                catch (Exception e) when (e is IOException or InvalidOperationException) { }
-            }
-            owner.Keep(_client);
-            await _client.DisposeAsync();
+            if (_client is not { } client) return;
             _client = null;
+            await using (client)
+            {
+                if (!atOnce)
+                {
+                    await client.ByeAsync(stop);
+                    try { await client.CloseAsync(TimeSpan.FromSeconds(10), stop); }
+                    catch (Exception e) when (e is IOException or InvalidOperationException) { }
+                }
+                owner.Keep(client);
+            }
         }
     }
 

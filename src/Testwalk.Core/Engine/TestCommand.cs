@@ -116,7 +116,7 @@ public static class TestCommand
         {
             if (args.Count != 1) return await UsageAsync(stderr, "reap takes no arguments");
             await using var ended = Notify.CheckReporter.For(environment, workingDirectory, stderr);
-            return await ReapAsync(ledgers, services, time, stderr, ended, sweepRealms: true) ? CheckExitCodes.Pass : CheckExitCodes.Unreadable;
+            return await ReapAsync(ledgers, services, time, stderr, ended, sweepRealms: true, ct) ? CheckExitCodes.Pass : CheckExitCodes.Unreadable;
         }
         if (args.Count > 0 && args[0] == "history")
             return await Scheduling.HistoryCommand.RunAsync([.. args.Skip(1)], workingDirectory, home, stdout, stderr, ct);
@@ -267,7 +267,7 @@ public static class TestCommand
         // Stale realms are swept only by a run that uses Keycloak, whose Keycloak is up by now: a project that uses none
         // never asks the host's (which may be stopped, and then answers nothing).
         var checks = Notify.CheckReporter.For(environment, workingDirectory, stderr);
-        await ReapAsync(ledgers, services, time, stderr, checks, sweepRealms: plan.Keycloak is not null);
+        await ReapAsync(ledgers, services, time, stderr, checks, sweepRealms: plan.Keycloak is not null, ct);
         var reports = Runs.EarlierNames.Read(environment, TestRun.ReportsVariable);
         // The admin passwords are the host's, not the run's, but no output of the run may carry them either.
         ImmutableArray<RunSecret> held = [.. services.Select(s => new RunSecret($"{s.Name} admin password", s.AdminPassword))];
@@ -371,12 +371,15 @@ public static class TestCommand
         }
     }
 
-    /// <summary>Reaps every dead run's ledger, a line each; false when a ledger could not be read or something survived.</summary>
+    /// <summary>
+    /// Reaps every dead run's ledger, a line each; false when a ledger could not be read or something survived. A stop does not wait for a
+    /// service that is asked to drop something: a ledger is deleted only once nothing it names is left, so the next reap finds the rest.
+    /// </summary>
     private static async Task<bool> ReapAsync(string ledgers, ImmutableArray<HostService> services, TimeProvider time, TextWriter stderr,
-        Notify.CheckReporter checks, bool sweepRealms)
+        Notify.CheckReporter checks, bool sweepRealms, CancellationToken ct)
     {
         var clean = true;
-        foreach (var reaped in (await LedgerReaper.ReapDeadAsync(ledgers, services)).AddRange(await LedgerReaper.ReapDeadAsync(EarlierLedgers(ledgers), services)))
+        foreach (var reaped in (await LedgerReaper.ReapDeadAsync(ledgers, services).WaitAsync(ct)).AddRange(await LedgerReaper.ReapDeadAsync(EarlierLedgers(ledgers), services).WaitAsync(ct)))
         {
             var open = reaped.Checks.Length;
             foreach (var check in reaped.Checks)
@@ -401,7 +404,7 @@ public static class TestCommand
                 await stderr.WriteLineAsync($"testwalk: reaped run {reaped.Run}, whose runner is gone");
         }
         if (!sweepRealms) return clean;
-        foreach (var realm in await RunRealmSweep.SweepAsync(ledgers, services, time.GetUtcNow(), CancellationToken.None, earlierLedgers: EarlierLedgers(ledgers)))
+        foreach (var realm in await RunRealmSweep.SweepAsync(ledgers, services, time.GetUtcNow(), ct, earlierLedgers: EarlierLedgers(ledgers)))
         {
             if (realm.Failure is { } why && realm.Realm == "*")
             {
