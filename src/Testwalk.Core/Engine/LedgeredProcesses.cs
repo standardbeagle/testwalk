@@ -67,6 +67,10 @@ public sealed class LedgeredProcesses(RunLedger ledger, string workingDirectory,
                 if (recorded is not null) below = RunProcesses.Host.KillTree(recorded);
                 Killed?.Invoke();
             }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException or System.ComponentModel.Win32Exception)
+            {
+                // Told on a signal's or a timer's thread, where a throw would abort the process. The teardown kills what is left.
+            }
             finally
             {
                 kill.Cancel();

@@ -11,8 +11,21 @@ if (OperatingSystem.IsWindows()) Console.OutputEncoding = new System.Text.UTF8En
 
 using var stop = new CancellationTokenSource();
 // SIGINT and SIGTERM cancel the run, whose teardown then runs; the process exits with the run's own code.
-using var sigint = System.Runtime.InteropServices.PosixSignalRegistration.Create(System.Runtime.InteropServices.PosixSignal.SIGINT, c => { c.Cancel = true; stop.Cancel(); });
-using var sigterm = System.Runtime.InteropServices.PosixSignalRegistration.Create(System.Runtime.InteropServices.PosixSignal.SIGTERM, c => { c.Cancel = true; stop.Cancel(); });
+void Stop(System.Runtime.InteropServices.PosixSignalContext signal)
+{
+    signal.Cancel = true;
+    try
+    {
+        stop.Cancel();
+    }
+    catch (AggregateException e)
+    {
+        // What was to be told of the cancel threw, here on the signal's own thread, where it would abort the process. All were told.
+        Console.Error.WriteLine($"testwalk: stopping: {e.InnerException?.Message}");
+    }
+}
+using var sigint = System.Runtime.InteropServices.PosixSignalRegistration.Create(System.Runtime.InteropServices.PosixSignal.SIGINT, Stop);
+using var sigterm = System.Runtime.InteropServices.PosixSignalRegistration.Create(System.Runtime.InteropServices.PosixSignal.SIGTERM, Stop);
 
 Testwalk.Notify.ProgramStatus? status = null;
 try
@@ -21,12 +34,14 @@ try
         Testwalk.Runs.RunProcesses.Host.CpuPressure, Console.Out, Console.Error, stop.Token,
         message => status = Testwalk.Notify.ProgramStatus.Begin(message));
 }
-catch (OperationCanceledException) when (stop.IsCancellationRequested)
+catch (Exception e) when (stop.IsCancellationRequested)
 {
     // A test run reports its own stop. The other commands (`services up` waiting on a container) end here: an exception out of
-    // Main is an abort with a core dump, and a stop somebody asked for is not a crash.
+    // Main is an abort with a core dump, and a stop somebody asked for is not a crash. What stops testwalk also takes away what it
+    // works with (its children, its temporary directory), so whatever is thrown from then on is the stop's.
     status?.Stopped();
-    await Console.Error.WriteLineAsync("testwalk: stopped (SIGINT or SIGTERM) before it finished");
+    await Console.Error.WriteLineAsync("testwalk: stopped (SIGINT or SIGTERM) before it finished"
+        + (e is OperationCanceledException ? "" : $" ({e.GetType().Name}: {e.Message})"));
     return Testwalk.Reports.CheckCli.StoppedExit;
 }
 catch

@@ -75,6 +75,11 @@ public sealed partial class TestRunner(TimeProvider time, TextWriter lines, ICpu
     // Where a re-measured tier's first measure is kept in the run's directory; a tier's name holds no dot.
     private const string FirstMeasureSuffix = ".first-measure";
 
+    /// <summary>How long a teardown may still take once the run is told to stop: whoever stops it kills it soon (tman after 10 s), and its ledger keeps the rest.</summary>
+    private static readonly TimeSpan StoppedTeardown = TimeSpan.FromSeconds(5);
+
+    private static CheckResult.Unreadable StoppedRun => new("the run was stopped (SIGINT or SIGTERM) before it finished; what it started is torn down");
+
     private static readonly SummaryJson Written = new(new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
@@ -132,9 +137,11 @@ public sealed partial class TestRunner(TimeProvider time, TextWriter lines, ICpu
                     && await ProvisionFirstAsync(request, run, ledger, processes, values, setup, ct))
                     await RunTiersAsync(request, run, runDirectory, processes, values, setup, tiers, ct);
             }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            // Whatever is thrown from the stop on is the stop's: who stops a run also ends its children and removes its temporary directory.
+            catch (Exception e) when (ct.IsCancellationRequested)
             {
-                interrupted = new CheckResult.Unreadable("the run was stopped (SIGINT or SIGTERM) before it finished; what it started is torn down");
+                interrupted = StoppedRun;
+                if (e is not OperationCanceledException) await lines.WriteLineAsync($"testwalk: while stopping: {e.GetType().Name}: {e.Message}");
                 // Before the teardown, which whoever stopped the run may not wait for.
                 await SettleKeptAsync(request);
             }
@@ -146,9 +153,17 @@ public sealed partial class TestRunner(TimeProvider time, TextWriter lines, ICpu
         }
         finally
         {
+            using var late = new CancellationTokenSource();
+            await using var stopped = ct.Register(() => late.CancelAfter(StoppedTeardown));
             try
             {
-                survivors = await LedgerTeardown.TearDownAsync(ledger.Record, request.HostServices.IsDefault ? [] : request.HostServices);
+                survivors = await LedgerTeardown.TearDownAsync(ledger.Record, request.HostServices.IsDefault ? [] : request.HostServices).WaitAsync(late.Token);
+            }
+            catch (OperationCanceledException) when (late.IsCancellationRequested)
+            {
+                // The processes went first; what is left waits for a service. That it is still there is the stop's doing, not the change's.
+                interrupted ??= StoppedRun;
+                survivors = [.. ledger.Record.Resources.Select(Awaited).OfType<string>().Select(what => new LedgerSurvivor(what))];
             }
             catch (Exception e)
             {
@@ -205,7 +220,17 @@ public sealed partial class TestRunner(TimeProvider time, TextWriter lines, ICpu
                 await lines.WriteLineAsync($"testwalk: the run's record was not written to {runs}: {e.Message}");
             }
         }
-        if (request.CallerReports is { } reports) WriteSummary(reports, run, request, builds, setup, tiers, wall, result, warnings, record);
+        if (request.CallerReports is { } reports)
+        {
+            try
+            {
+                WriteSummary(reports, run, request, builds, setup, tiers, wall, result, warnings, record);
+            }
+            catch (Exception e) when (ct.IsCancellationRequested && e is IOException or UnauthorizedAccessException)
+            {
+                await lines.WriteLineAsync($"testwalk: the summary was not written to {reports}: {e.Message}");
+            }
+        }
         _checks.RunEnded(result, interrupted is not null);
         // A verdict on the change is the run's end; a run that was stopped, or that the host kept from one, is gone on from.
         if (request.Options.Kept is { } kept)
@@ -217,6 +242,16 @@ public sealed partial class TestRunner(TimeProvider time, TextWriter lines, ICpu
         return result;
     }
 
+    /// <summary>What a teardown that was cut short may not have dropped, as a finding names it; null for what needs no service.</summary>
+    private static string? Awaited(LedgerResource resource) => resource switch
+    {
+        LedgerDatabase d => $"database {d.Name} on {HostService.Host}:{d.Port}",
+        LedgerRole r => $"role {r.Name} on {HostService.Host}:{r.Port}",
+        LedgerRealm r => $"realm {r.Name} on {HostService.Host}:{r.Port}",
+        LedgerDirectory d => Directory.Exists(d.Path) ? $"directory {d.Path}" : null,
+        _ => null,
+    };
+
     /// <summary>Which statewalk the run's models are checked with; null when it does not say within ten seconds, or the run is stopped first.</summary>
     private static async Task<string?> StatewalkVersionAsync(string run, LedgeredProcesses processes, CancellationToken ct)
     {
@@ -226,7 +261,7 @@ public sealed partial class TestRunner(TimeProvider time, TextWriter lines, ICpu
         {
             return await Models.ModelsTier.StatewalkVersionAsync("statewalk version", processes, new Dictionary<string, string> { [RunLedger.RunVariable] = run }, bound.Token);
         }
-        catch (Exception e) when (e is CheckToolMissingException or CheckUnreadableException or OperationCanceledException)
+        catch (Exception e) when (ct.IsCancellationRequested || e is CheckToolMissingException or CheckUnreadableException or OperationCanceledException)
         {
             return null;
         }
@@ -559,7 +594,8 @@ public sealed partial class TestRunner(TimeProvider time, TextWriter lines, ICpu
         {
             return Unmeasured(tier, selection, time.GetElapsedTime(started), new CheckResult.Missing($"tier '{tier.Name}': {e.Message}"));
         }
-        catch (CheckUnreadableException e)
+        // A driver that died of the stop is no fault of its own.
+        catch (CheckUnreadableException e) when (!ct.IsCancellationRequested)
         {
             return Unmeasured(tier, selection, time.GetElapsedTime(started), new CheckResult.Unreadable($"tier '{tier.Name}': {e.Message}"));
         }

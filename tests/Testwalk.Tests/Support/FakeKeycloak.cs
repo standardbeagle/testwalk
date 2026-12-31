@@ -28,6 +28,11 @@ public sealed class FakeKeycloak : IDisposable
     /// <summary>Set, every request from now on waits for an answer that never comes.</summary>
     public volatile bool Silent;
 
+    private readonly TaskCompletionSource _leftWaiting = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    /// <summary>Completes once a request has come while it was <see cref="Silent"/>: its caller waits for the answer now.</summary>
+    public Task LeftWaiting => _leftWaiting.Task;
+
     /// <summary>The realms it holds, <c>master</c> aside.</summary>
     public IEnumerable<string> Realms => _realms.Keys.Where(r => r != "master");
 
@@ -46,7 +51,11 @@ public sealed class FakeKeycloak : IDisposable
             {
                 return;
             }
-            if (Silent) continue;
+            if (Silent)
+            {
+                _leftWaiting.TrySetResult();
+                continue;
+            }
             var (status, body) = await AnswerAsync(context.Request);
             context.Response.StatusCode = (int)status;
             if (body is not null)

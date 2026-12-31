@@ -383,7 +383,8 @@ reparented to the runner, not to init: the run's own teardown looks only below t
 processes started since its first (Linux assigns pids upward in turn, so that is a window of pids,
 not a read of the host), and reads the environment only of those. It reaps a killed orphan
 reparented to it, which .NET would leave a zombie, and counts a zombie as gone. On exit and on
-SIGINT or SIGTERM it tears them down in reverse and deletes the ledger. Every `testwalk`
+SIGINT or SIGTERM it tears them down in reverse and deletes the ledger. A run that is stopped gives its services 5 s for that; what they had not
+dropped by then is named in its result and stays in the ledger. Every `testwalk`
 start, and `testwalk reap`, reaps each ledger whose runner is not alive (no such pid, or one
 with another start time): it kills each recorded process group whose leader's pid still names
 that leader (pid and start time), and every process the host started since that runner that
