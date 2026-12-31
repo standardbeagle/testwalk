@@ -45,6 +45,9 @@ public sealed class Notifier(ImmutableArray<IEventSink> sinks, TextWriter stderr
 
     public ImmutableArray<IEventSink> Sinks => sinks;
 
+    /// <summary>The same notifier with <paramref name="first"/> told before every other sink.</summary>
+    public Notifier With(IEventSink first) => new([first, .. sinks], stderr);
+
     public async Task PublishAsync(TestEvent e, CancellationToken ct)
     {
         await _one.WaitAsync(ct);
@@ -69,6 +72,46 @@ public sealed class Notifier(ImmutableArray<IEventSink> sinks, TextWriter stderr
             _one.Release();
         }
     }
+}
+
+/// <summary>
+/// When a run's failures were told, in seconds since <paramref name="started"/>, a timestamp of <paramref name="time"/>. A test counts from
+/// the first time it was told, and not at all once it is told as a flake; a red verdict that no test explains counts from its own telling.
+/// </summary>
+public sealed class FailureTimes(TimeProvider time, long started) : IEventSink
+{
+    // A verdict has no test, and the run's own no tier either.
+    private readonly Dictionary<(string? Tier, string? Test), double> _told = [];
+    private readonly Lock _gate = new();
+
+    public Task SendAsync(TestEvent e, CancellationToken ct)
+    {
+        lock (_gate)
+        {
+            if (e.Event == "flake") _told.Remove((e.Tier, e.Test));
+            else _told.TryAdd((e.Tier, e.Test), Now());
+        }
+        return Task.CompletedTask;
+    }
+
+    /// <summary>The red verdict of <paramref name="tier"/>, or of the run (null), is told now; it counts when no failure of it was told before.</summary>
+    public void Red(string? tier)
+    {
+        lock (_gate)
+            if (!_told.Keys.Any(k => tier is null || k.Tier == tier)) _told.Add((tier, null), Now());
+    }
+
+    /// <summary>The first and the last failure told of <paramref name="tier"/>, or of the whole run (null); nulls when there was none.</summary>
+    public (double? First, double? Last) Of(string? tier)
+    {
+        lock (_gate)
+        {
+            double[] at = [.. _told.Where(t => tier is null || t.Key.Tier == tier).Select(t => t.Value)];
+            return at.Length == 0 ? (null, null) : (at.Min(), at.Max());
+        }
+    }
+
+    private double Now() => Math.Round(time.GetElapsedTime(started).TotalSeconds, 3);
 }
 
 /// <summary>A JSON line per event on stdout: <c>{"schema":"testwalk.event/1","event":"fail",...}</c>.</summary>

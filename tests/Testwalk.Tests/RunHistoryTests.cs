@@ -20,9 +20,9 @@ public sealed class RunHistoryTests : IDisposable
     public void Dispose() => _directory.Delete(recursive: true);
 
     internal static RunRecord Record(int number, string? commit = null, double wall = 1, string result = "ok", bool? dirty = false, string host = "box",
-        string mode = RunSelection.Run, int selected = 0) =>
+        string mode = RunSelection.Run, int selected = 0, double? first = null, double? last = null) =>
         new(RunHistory.Schema, Start.AddHours(number), $"run-{number:0000}", commit, null, dirty, "0.9.0", null, host, 8, new(mode, null, selected),
-            result, wall, [new("unit", result, 10, result == "ok" ? 10 : 9, result == "ok" ? 0 : 1, 0, 0, wall / 2, wall, null)], [], null, null);
+            result, wall, [new("unit", result, 10, result == "ok" ? 10 : 9, result == "ok" ? 0 : 1, 0, 0, wall / 2, wall, null, first, last)], [], null, null, first, last);
 
     [Fact]
     public async Task Runs_that_end_at_once_each_keep_their_line()
@@ -80,7 +80,40 @@ public sealed class RunHistoryTests : IDisposable
     {
         var courses = TierCourse.Of([Record(1, wall: 1), Record(2, wall: 9, result: "fail"), Record(3, wall: 3), Record(4, result: "unreadable"), Record(5, wall: 7, host: "other")]);
 
-        Assert.Equal([new("unit", "box", 8, 4, 1, 1, 2, 1, 10, 0), new("unit", "other", 8, 1, 0, 0, 7, 3.5, 10, 0)], courses.AsEnumerable());
+        var none = new FailureMedians(0, null, null);
+        Assert.Equal([new("unit", "box", 8, 4, 1, 1, 2, 1, 10, 0, none), new("unit", "other", 8, 1, 0, 0, 7, 3.5, 10, 0, none)], courses.AsEnumerable());
+    }
+
+    [Fact]
+    public void Failure_medians_are_of_the_red_runs_that_recorded_them()
+    {
+        ImmutableArray<RunRecord> runs =
+        [
+            Record(1), Record(2, result: "fail"), Record(3, result: "fail", first: 4, last: 10), Record(4, result: "fail", first: 6, last: 30),
+            Record(5, result: "unreadable", first: 1, last: 1), Record(6, result: "fail", first: 9, last: 9, host: "other"),
+        ];
+
+        Assert.Equal([new(2, 5, 20), new(1, 9, 9)], TierCourse.Of(runs).Select(t => t.Failures));
+        Assert.Equal([new("box", 8, 5, new(2, 5, 20)), new("other", 8, 1, new(1, 9, 9))], RunCourse.Of(runs).AsEnumerable());
+    }
+
+    [Fact]
+    public async Task A_line_written_before_the_failure_times_still_reads()
+    {
+        var ct = CancellationToken.None;
+        Directory.CreateDirectory(Path.GetDirectoryName(File)!);
+        await System.IO.File.WriteAllTextAsync(File, """
+            {"schema":"testwalk.run/1","time":"2026-12-01T00:00:00+00:00","run":"old","commit":null,"base":null,"dirty":null,"testwalk":"0.8.0","statewalk":null,"host":"box","cores":8,"selection":{"mode":"run","tiers":null,"selected":0},"result":"fail","wallSeconds":3,"tiers":[{"name":"unit","result":"fail","tests":2,"passed":1,"failed":1,"skipped":0,"flaky":0,"seconds":1,"wallSeconds":3,"leftOut":null}],"notRun":[],"models":null,"peakMemoryMb":null}
+
+            """, ct);
+        await RunHistory.AppendAsync(File, Record(1, result: "fail", first: 4, last: 10), ct);
+
+        var (runs, unread) = await RunHistory.ReadAsync(File, ct);
+
+        Assert.Equal((2, 0), (runs.Length, unread));
+        Assert.Equal(((double?)null, (double?)null), (runs[0].FirstFailureSeconds, runs[0].Tiers[0].LastFailureSeconds));
+        var course = Assert.Single(TierCourse.Of(runs));
+        Assert.Equal((2, new FailureMedians(1, 4, 10)), (course.Failed, course.Failures));
     }
 }
 
@@ -133,7 +166,7 @@ public sealed class RunRecordTests
         Assert.Equal((TestAdapters.Version, (string?)null), (Text(line, "testwalk"), Text(line, "statewalk")));
         Assert.Equal((Environment.MachineName, Environment.ProcessorCount), (Text(line, "host"), line.GetProperty("cores").GetInt32()));
         Assert.Equal("""{"mode":"run","tiers":null,"selected":0}""", line.GetProperty("selection").GetRawText());
-        Assert.Equal("""{"name":"unit","result":"ok","tests":2,"passed":2,"failed":0,"skipped":1,"flaky":0,"seconds":0.75,"wallSeconds":0,"leftOut":null}""",
+        Assert.Equal("""{"name":"unit","result":"ok","tests":2,"passed":2,"failed":0,"skipped":1,"flaky":0,"seconds":0.75,"wallSeconds":0,"leftOut":null,"firstFailureSeconds":null,"lastFailureSeconds":null}""",
             line.GetProperty("tiers")[0].GetRawText());
         Assert.Equal("""[{"tier":"slow","why":"named-only, and not named with --tier","models":0}]""", line.GetProperty("notRun").GetRawText());
         var peak = line.GetProperty("peakMemoryMb");
@@ -207,7 +240,7 @@ public sealed class RunRecordTests
         foreach (var record in new[]
         {
             RunHistoryTests.Record(1, old, wall: 10), RunHistoryTests.Record(2, old, wall: 12), RunHistoryTests.Record(3, old, wall: 99, dirty: true),
-            RunHistoryTests.Record(48, head, wall: 5.5), RunHistoryTests.Record(49, head, wall: 1, result: "fail"),
+            RunHistoryTests.Record(48, head, wall: 5.5), RunHistoryTests.Record(49, head, wall: 1, result: "fail", first: 0.25, last: 0.75),
             RunHistoryTests.Record(50, head, wall: 1, mode: RunSelection.Fast), RunHistoryTests.Record(51, head, wall: 1, selected: 1),
         }) await RunHistory.AppendAsync(file, record, ct);
 
@@ -215,6 +248,9 @@ public sealed class RunRecordTests
         Assert.Equal((5, 2), (all.GetProperty("runs").GetInt32(), all.GetProperty("partRuns").GetInt32()));
         Assert.Equal((11.0, 1), (all.GetProperty("tiers")[0].GetProperty("medianWallSeconds").GetDouble(), all.GetProperty("tiers")[0].GetProperty("failed").GetInt32()));
         Assert.Equal(JsonValueKind.Null, all.GetProperty("compare").ValueKind);
+        const string medians = """{"redRuns":1,"medianFirstSeconds":0.25,"medianLastSeconds":0.75}""";
+        Assert.Equal(medians, all.GetProperty("tiers")[0].GetProperty("failures").GetRawText());
+        Assert.Equal(medians, Assert.Single(all.GetProperty("wholeRuns").EnumerateArray()).GetProperty("failures").GetRawText());
 
         Assert.Equal(2, (await ground.Run("stats", "--json", "--since", "2026-12-02")).Json.GetProperty("runs").GetInt32());
 
@@ -226,6 +262,8 @@ public sealed class RunRecordTests
         Assert.True(text.Exit == 0, text.ToString());
         Assert.Contains("11.00 s -> 5.50 s", text.Stdout);
         Assert.Contains("-50%", text.Stdout);
+        Assert.Matches(@"\(run\) +box +8 +1 +0\.25 s +0\.75 s\n", text.Stdout.ReplaceLineEndings("\n"));
+        Assert.Matches(@"unit +box +8 +1 +0\.25 s +0\.75 s\n", text.Stdout.ReplaceLineEndings("\n"));
         Assert.Contains($"1 runs of {old[..12]} had a changed tree", text.Stdout);
 
         Assert.Equal(CheckExitCodes.Usage, (await ground.Run("stats", "--since", "no-such-ref")).Exit);

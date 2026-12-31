@@ -28,6 +28,9 @@ public sealed record TestRunRequest(
     /// <summary>Scheduling, fail-fast, the change and the history (<see cref="RunOptions"/>); the defaults run as worktrack's runner did.</summary>
     public RunOptions Options { get; init; } = RunOptions.Default;
 
+    /// <summary>When testwalk was started, a timestamp of the runner's clock; null counts from the runner's own start.</summary>
+    public long? Started { get; init; }
+
     /// <summary>Where each failure is told the moment it is known (<see cref="Notify.Notifier"/>).</summary>
     public Notify.Notifier Notifier { get; init; } = Notify.Notifier.None;
 
@@ -96,6 +99,7 @@ public sealed partial class TestRunner(TimeProvider time, TextWriter lines, ICpu
     private readonly List<Scheduling.TestObservation> _seen = [];
     private string _runId = "";
     private RunChecks _checks = null!;
+    private Notify.FailureTimes _told = null!;
     // The run's record names the statewalk its models were checked with; null in a run without any.
     private Task<string?> _statewalk = Task.FromResult<string?>(null);
     private bool _asksStatewalk;
@@ -105,6 +109,8 @@ public sealed partial class TestRunner(TimeProvider time, TextWriter lines, ICpu
         // On every way out, a throw's included: a check left open would show as running for good.
         await using var reporter = request.Checks;
         if (RunProcesses.Host.Missing() is { } missing) return new CheckResult.Missing(missing);
+        _told = new(time, request.Started ?? time.GetTimestamp());
+        request = request with { Notifier = request.Notifier.With(_told) };
 
         using var orphans = RunProcesses.Host.Adopt();
         var asked = request.Options.Asked;
@@ -136,6 +142,8 @@ public sealed partial class TestRunner(TimeProvider time, TextWriter lines, ICpu
                 if (await RunBuildsAsync(request, run, processes, builds, ct)
                     && await ProvisionFirstAsync(request, run, ledger, processes, values, setup, ct))
                     await RunTiersAsync(request, run, runDirectory, processes, values, setup, tiers, ct);
+                // Its line has just said so, and the teardown is still to come.
+                if (builds.Select(b => b.Result).Concat(setup.Select(s => s.Result)).Any(r => r is CheckResult.Fail)) _told.Red(null);
             }
             // Whatever is thrown from the stop on is the stop's: who stops a run also ends its children and removes its temporary directory.
             catch (Exception e) when (ct.IsCancellationRequested)
@@ -190,7 +198,6 @@ public sealed partial class TestRunner(TimeProvider time, TextWriter lines, ICpu
             result = new CheckResult.Fail([.. FindingsOf(result), .. leaked]);
         result = scan.Redact(result);
         var models = Models.ModelVerdict.Merge(tiers.SelectMany(t => t.Models));
-        result = result with { Tests = Counts(tiers, request.Options.Reach), Models = Models.ModelVerdict.Json(models) };
         // A run that could not be judged stays so: what survived it (a realm on a service that has gone) is said, and is no failure of the change.
         if (!survivors.IsEmpty && result is CheckResult.Unreadable unjudged and not CheckResult.ReportUnreadable)
             result = unjudged with
@@ -203,6 +210,8 @@ public sealed partial class TestRunner(TimeProvider time, TextWriter lines, ICpu
                 .. survivors.Select(s => new Finding("leak", $"{scan.Redact(s.What)} is still there after the run's teardown",
                     $"testwalk reap, once it has ended; its ledger {run}.json is kept until then")),
             ]);
+        if (result is CheckResult.Fail) _told.Red(null);
+        result = result with { Tests = Counts(tiers, request.Options.Reach, FailuresTold(null, result)), Models = Models.ModelVerdict.Json(models) };
         var wall = TimeSpan.FromTicks(tiers.Sum(t => t.Measure.Wall.Ticks));
         foreach (var left in request.Options.Reach?.NotRun ?? []) await lines.WriteLineAsync(Line([left.Tier, "not run", left.Why]));
         await lines.WriteLineAsync(Line([$"run {run}", $"{tiers.Count} tiers", request.Options.Reach?.Line(tiers), $"wall {TierJudge.Seconds(wall)}",
@@ -242,6 +251,10 @@ public sealed partial class TestRunner(TimeProvider time, TextWriter lines, ICpu
         return result;
     }
 
+    /// <summary>When the first and the last failure of <paramref name="tier"/> (null: of the run) were told; nulls for a green <paramref name="result"/>.</summary>
+    private (double? First, double? Last) FailuresTold(string? tier, CheckResult result) =>
+        result is CheckResult.Pass or CheckResult.Vacuous ? (null, null) : _told.Of(tier);
+
     /// <summary>What a teardown that was cut short may not have dropped, as a finding names it; null for what needs no service.</summary>
     private static string? Awaited(LedgerResource resource) => resource switch
     {
@@ -271,14 +284,16 @@ public sealed partial class TestRunner(TimeProvider time, TextWriter lines, ICpu
     private Scheduling.RunRecord Record(Scheduling.RunAsked asked, string run, DateTimeOffset began, string? statewalk, TestRunRequest request,
         List<TierVerdict> tiers, TimeSpan wall, CheckResult result, ImmutableArray<Models.ModelVerdict> models, long? peak)
     {
+        var (first, last) = FailuresTold(null, result);
         return new(Scheduling.RunHistory.Schema, began, run, asked.Commit, asked.Base, asked.Dirty, TestAdapters.Version, statewalk,
             Environment.MachineName, Environment.ProcessorCount, asked.Selection, Word(result), Math.Round(wall.TotalSeconds, 3),
             [.. tiers.Select(t => new Scheduling.TierRecord(t.Tier.Name, Word(t.Result), t.Measure.Ran, t.Measure.Ran - t.Measure.Failed, t.Measure.Failed,
                 t.Measure.Skipped, _seen.Where(o => o.Tier == t.Tier.Name && o.Outcome == 'K').Select(o => o.Id).Distinct(StringComparer.Ordinal).Count(),
-                Math.Round(t.Measure.TestTime.TotalSeconds, 3), Math.Round(t.Measure.Wall.TotalSeconds, 3), t.LeftOut?.Count))],
+                Math.Round(t.Measure.TestTime.TotalSeconds, 3), Math.Round(t.Measure.Wall.TotalSeconds, 3), t.LeftOut?.Count,
+                FailuresTold(t.Tier.Name, t.Result).First, FailuresTold(t.Tier.Name, t.Result).Last))],
             [.. asked.NotRun, .. request.Tiers.Where(t => tiers.All(ran => ran.Tier.Name != t.Name)).Select(t => TierNotRun.Of(t, "the run ended before it"))],
             models.IsEmpty ? null : new(Standing(Models.ModelStanding.Driven), Standing(Models.ModelStanding.Undriven), Standing(Models.ModelStanding.Concept)),
-            peak is { } bytes ? (int)Math.Ceiling(bytes / (1024.0 * 1024)) : null);
+            peak is { } bytes ? (int)Math.Ceiling(bytes / (1024.0 * 1024)) : null, first, last);
 
         int Standing(Models.ModelStanding standing) => models.Count(m => m.Standing == standing);
     }
@@ -297,21 +312,25 @@ public sealed partial class TestRunner(TimeProvider time, TextWriter lines, ICpu
         }
     }
 
-    /// <summary>The result line's counts: every tier's tests, and the sum; <c>kept</c> of the passed were taken over from a run that was cut short. A <c>--reached</c> run's say what it left out.</summary>
-    private static JsonObject Counts(IReadOnlyList<TierVerdict> tiers, Reach? reach)
+    /// <summary>The result line's counts: every tier's tests, and the sum; <c>kept</c> of the passed were taken over from a run that was cut short. Beside them, when the first and the last failure were told. A <c>--reached</c> run's say what it left out.</summary>
+    private JsonObject Counts(IReadOnlyList<TierVerdict> tiers, Reach? reach, (double? First, double? Last) told)
     {
-        static JsonObject Of(int passed, int failed, int skipped, int kept) =>
-            new() { ["passed"] = passed, ["failed"] = failed, ["skipped"] = skipped, ["kept"] = kept };
+        static JsonObject Of(int passed, int failed, int skipped, int kept, (double? First, double? Last) told) => new()
+        {
+            ["passed"] = passed, ["failed"] = failed, ["skipped"] = skipped, ["kept"] = kept,
+            ["firstFailureSeconds"] = told.First, ["lastFailureSeconds"] = told.Last,
+        };
         var perTier = new JsonObject();
-        foreach (var t in tiers) perTier[t.Tier.Name] = Of(t.Measure.Ran - t.Measure.Failed, t.Measure.Failed, t.Measure.Skipped, t.Kept);
-        var all = Of(tiers.Sum(t => t.Measure.Ran - t.Measure.Failed), tiers.Sum(t => t.Measure.Failed), tiers.Sum(t => t.Measure.Skipped), tiers.Sum(t => t.Kept));
+        foreach (var t in tiers) perTier[t.Tier.Name] = Of(t.Measure.Ran - t.Measure.Failed, t.Measure.Failed, t.Measure.Skipped, t.Kept,
+            FailuresTold(t.Tier.Name, t.Result));
+        var all = Of(tiers.Sum(t => t.Measure.Ran - t.Measure.Failed), tiers.Sum(t => t.Measure.Failed), tiers.Sum(t => t.Measure.Skipped), tiers.Sum(t => t.Kept), told);
         if (reach is not null)
         {
             foreach (var t in tiers)
                 if (t.LeftOut is { } left) perTier[t.Tier.Name]![left.Models ? "leftOutModels" : "leftOutTests"] = left.Count;
             foreach (var t in reach.NotRun)
             {
-                var none = Of(0, 0, 0, 0);
+                var none = Of(0, 0, 0, 0, (null, null));
                 if (t.Models > 0) none["leftOutModels"] = t.Models;
                 none["notRun"] = t.Why;
                 perTier[t.Tier] = none;
@@ -434,6 +453,7 @@ public sealed partial class TestRunner(TimeProvider time, TextWriter lines, ICpu
                 tiers.Add(verdict);
                 _checks.TierEnded(verdict);
                 await lines.WriteLineAsync(TierLine(verdict));
+                if (verdict.Result is CheckResult.Fail) _told.Red(tier.Name);
                 foreach (var warning in verdict.Warnings) await lines.WriteLineAsync(Line([tier.Name, "warning", warning]));
                 foreach (var line in QueryCostLines(verdict)) await lines.WriteLineAsync(line);
                 // Asked of the reap, not of Exited: a server that died during this tier was reaped by the time the
@@ -906,18 +926,20 @@ public sealed partial class TestRunner(TimeProvider time, TextWriter lines, ICpu
         scan.FilesIn(Path.Combine(repo, ".tman"), "*.log", file => $".tman/{file}");
     }
 
-    private static void WriteSummary(string caller, string run, TestRunRequest request, List<BuildVerdict> builds, List<SetupVerdict> setup,
+    private void WriteSummary(string caller, string run, TestRunRequest request, List<BuildVerdict> builds, List<SetupVerdict> setup,
         List<TierVerdict> tiers, TimeSpan wall, CheckResult result, List<string> warnings, Scheduling.RunRecord? record)
     {
         Directory.CreateDirectory(caller);
-        var summary = new Summary(run, Word(result), Math.Round(wall.TotalSeconds, 3), request.Plan.Budget?.ToString(),
+        var told = FailuresTold(null, result);
+        var summary = new Summary(run, Word(result), Math.Round(wall.TotalSeconds, 3), told.First, told.Last, request.Plan.Budget?.ToString(),
             [.. builds.Select(b => new BuildSummary(Command(b.Build), Math.Round(b.Wall.TotalSeconds, 3), b.ExitCode, Word(b.Result)))],
             Math.Round(setup.Sum(s => s.Wall.TotalSeconds), 3), request.Plan.SetupBudget?.ToString(),
             [.. setup.Select(s => new SetupSummary(s.Step, s.Detail, Math.Round(s.Wall.TotalSeconds, 3), Word(s.Result)))],
             [.. tiers.Select(t => new TierSummary(t.Tier.Name, Word(t.Result), t.Selection.ToString().ToLowerInvariant(),
                 t.Measure.Ran, t.Measure.Failed, t.Measure.Skipped, t.Kept, Math.Round(t.Measure.TestTime.TotalSeconds, 3),
                 t.Measure.Rate is { } r && double.IsFinite(r) ? Math.Round(r, 1) : null, t.Tier.Floor,
-                Math.Round(t.Measure.Wall.TotalSeconds, 3), t.Tier.Budget?.ToString(), LoadSummary.Of(t.Load), WarningsOf(t.Warnings),
+                Math.Round(t.Measure.Wall.TotalSeconds, 3), FailuresTold(t.Tier.Name, t.Result).First, FailuresTold(t.Tier.Name, t.Result).Last,
+                t.Tier.Budget?.ToString(), LoadSummary.Of(t.Load), WarningsOf(t.Warnings),
                 t.FirstMeasure is { } first
                     ? new FirstMeasureSummary(Math.Round(first.Measure.TestTime.TotalSeconds, 3), Math.Round(first.Measure.Wall.TotalSeconds, 3),
                         [.. ((CheckResult.Fail)first.Result).Findings.Select(f => f.Message)], LoadSummary.Of(first.Load), WarningsOf(first.Warnings))
@@ -929,7 +951,7 @@ public sealed partial class TestRunner(TimeProvider time, TextWriter lines, ICpu
         File.WriteAllText(Path.Combine(caller, TestRun.SummaryFile), JsonSerializer.Serialize(summary, Written.Summary));
     }
 
-    private sealed record Summary(string Run, string Result, double WallSeconds, string? Budget,
+    private sealed record Summary(string Run, string Result, double WallSeconds, double? FirstFailureSeconds, double? LastFailureSeconds, string? Budget,
         ImmutableArray<BuildSummary> Builds, double SetupSeconds, string? SetupBudget, ImmutableArray<SetupSummary> Setup,
         ImmutableArray<TierSummary> Tiers, ImmutableArray<string>? Warnings, JsonObject? Models, ReachedSummary? Reached, JsonNode? Record);
 
@@ -943,7 +965,8 @@ public sealed partial class TestRunner(TimeProvider time, TextWriter lines, ICpu
     private sealed record SetupSummary(string Step, string Detail, double WallSeconds, string Result);
 
     private sealed record TierSummary(string Name, string Result, string Selection, int Tests, int Failed, int Skipped, int Kept,
-        double TestSeconds, double? Rate, long? Floor, double WallSeconds, string? Budget, LoadSummary Load, ImmutableArray<string>? Warnings,
+        double TestSeconds, double? Rate, long? Floor, double WallSeconds, double? FirstFailureSeconds, double? LastFailureSeconds,
+        string? Budget, LoadSummary Load, ImmutableArray<string>? Warnings,
         FirstMeasureSummary? FirstMeasure, QueryCostReport? QueryCost, ImmutableArray<string>? NotJudged, int? LeftOutTests, int? LeftOutModels);
 
     /// <summary>The measure a re-measure replaced: its times, the timing findings it failed on, its load and its warnings.</summary>
