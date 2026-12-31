@@ -12,7 +12,7 @@ namespace Testwalk.Drivers;
 /// nothing else on stdout (its own diagnostics go to stderr, which testwalk keeps as the tier's output).
 /// <list type="bullet">
 /// <item><c>hello {protocol, root, args}</c> → <c>hello {driver, version, protocol, capabilities}</c></item>
-/// <item><c>list</c> → <c>list {tests: [{id, name, file, suite, group, repeats, inputs}]}</c></item>
+/// <item><c>list</c> → <c>list {tests: [{id, name, file, suite, group, splits, repeats, inputs}]}</c></item>
 /// <item><c>run {ids, reports}</c> → any number of <c>event {test, outcome, seconds, message, output, repro}</c>, then <c>done {exitCode, output, void}</c></item>
 /// <item><c>graph {changed}</c> → <c>graph {related}</c>: the tests the changed files reach</item>
 /// <item><c>bye</c> → no reply; the driver exits</item>
@@ -44,8 +44,9 @@ public static class DriverProtocol
 /// than once (a test built for two frameworks), so only the end of its run says that it passed.
 /// <c>Inputs</c>: a digest of what the test's result depends on that testwalk cannot see (generated scenarios, a built driver);
 /// <c>--resume</c> runs a proved test again when it differs. Without it the run's own inputs decide alone.
+/// <c>Splits</c>: the group may be cut in two, its quick tests ahead of its slow ones, for one more start of the tool.
 /// </summary>
-public sealed record DriverTest(string Id, string? Name = null, string? File = null, string? Suite = null, string? Group = null, bool Repeats = false, string? Inputs = null)
+public sealed record DriverTest(string Id, string? Name = null, string? File = null, string? Suite = null, string? Group = null, bool Repeats = false, string? Inputs = null, bool Splits = false)
 {
     public string Display => Name ?? Id;
 }
@@ -105,7 +106,7 @@ public static class DriverReplies
             ? [.. tests.OfType<JsonObject>().Select(t => new DriverTest(
                 t["id"]?.GetValue<string>() ?? throw new DriverFaultException("a listed test with no id"),
                 t["name"]?.GetValue<string>(), t["file"]?.GetValue<string>(), t["suite"]?.GetValue<string>(), t["group"]?.GetValue<string>(),
-                t["repeats"]?.GetValue<bool>() ?? false, t["inputs"]?.GetValue<string>()))]
+                t["repeats"]?.GetValue<bool>() ?? false, t["inputs"]?.GetValue<string>(), t["splits"]?.GetValue<bool>() ?? false))]
             : throw new DriverFaultException("a list reply with no tests array");
 
     public static string Clip(string text) => text.Length <= 300 ? text : text[..300] + "…";

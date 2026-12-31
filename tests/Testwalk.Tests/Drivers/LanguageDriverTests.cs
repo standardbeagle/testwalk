@@ -60,6 +60,41 @@ public sealed class LanguageDriverTests
         Assert.Contains(run.Lines, l => l.Contains("driver go") && l.Contains("near 4, related 1"));
     }
 
+    [Fact]
+    public async Task Go_runs_a_packages_quick_tests_before_its_slow_ones()
+    {
+        using var sample = new SampleGround("go");
+        sample.Write("testwalk.kdl", "tier \"unit\" {\n  driver \"go\" \"./...\"\n}\n");
+        // Its file comes before calc_test.go, so go alone runs it first.
+        sample.Write("calc/a_slow_test.go", """
+            package calc
+
+            import (
+            	"os"
+            	"testing"
+            	"time"
+            )
+
+            func TestSlow(t *testing.T) {
+            	time.Sleep(5200 * time.Millisecond)
+            	if os.Getenv("SAMPLE_FAIL") != "" {
+            		t.Fatal("asked to fail")
+            	}
+            }
+            """);
+        sample.Git("init", "-q");
+        sample.Git("add", "-A");
+        sample.Git("commit", "-qm", "sample");
+        await sample.RunAsync([]);
+        File.AppendAllText(Path.Combine(sample.Repo, "calc", "calc.go"), "\n// changed\n");
+
+        var run = await sample.RunAsync([], new() { ["SAMPLE_FAIL"] = "TestSub" });
+
+        Assert.True(run.Exit == 1, run.ToString());
+        Assert.Equal(["example.com/sample/calc.TestSub", "example.com/sample/calc.TestSlow"], run.Of("fail").Select(e => e.GetProperty("test").GetString()));
+        Assert.Contains(run.Lines, l => l.Contains("6 tests listed, 6 to run"));
+    }
+
     // The run's HOME is the sample's, so rustup and cargo are told where the real toolchain lives.
     private static Dictionary<string, string> RustEnv(Dictionary<string, string>? env = null)
     {
