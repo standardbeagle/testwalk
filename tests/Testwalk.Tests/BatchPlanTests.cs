@@ -11,8 +11,8 @@ public sealed class BatchPlanTests
 {
     private static readonly TimeSpan Twenty = TimeSpan.FromSeconds(20);
 
-    private static ScheduledTest T(string id, double seconds, Bucket bucket = Bucket.Rest, string? group = null, bool known = true) =>
-        new(new DriverTest(id, Group: group), bucket, 0.1, seconds) { Known = known };
+    private static ScheduledTest T(string id, double seconds, Bucket bucket = Bucket.Rest, string? group = null, bool known = true, bool splits = false) =>
+        new(new DriverTest(id, Group: group, Splits: splits), bucket, 0.1, seconds) { Known = known };
 
     private static string[][] Ids(ImmutableArray<Batch> batches) => [.. batches.Select(b => b.Ids.ToArray())];
 
@@ -48,6 +48,67 @@ public sealed class BatchPlanTests
         var batches = BatchPlan.Cut(order, Twenty, 1);
 
         Assert.Equal([["C.likely", "C.other", "D.one"], ["E.one"]], Ids(batches));
+    }
+
+    // A test of a group that may be cut, as the Go driver's packages may.
+    private static ScheduledTest P(string id, double seconds, Bucket bucket = Bucket.Near, bool known = true) =>
+        T(id, seconds, bucket, id[..id.IndexOf('.')], known, splits: true);
+
+    [Fact]
+    public void A_group_that_splits_runs_its_quick_tests_ahead_of_every_slow_one()
+    {
+        var order = ImmutableArray.Create(P("a.quick", 0.01), P("b.quick", 0.01), P("b.edge", 0.1), P("a.slow", 6), P("b.slow", 30));
+
+        Assert.Equal([["a.quick", "b.quick", "b.edge", "a.slow"], ["b.slow"]], Ids(BatchPlan.Cut(order, Twenty, 1)));
+    }
+
+    [Fact]
+    public void The_two_parts_of_a_group_never_follow_each_other_in_one_batch()
+    {
+        var order = ImmutableArray.Create(P("a.quick", 0.01), P("a.slow", 6), P("b.quick", 0.01));
+
+        Assert.Equal([["a.quick"], ["a.slow", "b.quick"]], Ids(BatchPlan.Cut(order, Twenty, 1)));
+    }
+
+    [Fact]
+    public void A_group_stays_whole_when_its_driver_does_not_say_it_splits()
+    {
+        var order = ImmutableArray.Create(T("C.quick", 0.01, Bucket.Near, "C"), T("D.quick", 0.01, Bucket.Near, "D"), T("C.slow", 30, Bucket.Near, "C"));
+
+        Assert.Equal([["C.quick", "C.slow"], ["D.quick"]], Ids(BatchPlan.Cut(order, Twenty, 1)));
+    }
+
+    [Fact]
+    public void A_group_whose_slow_tests_do_not_repay_a_start_stays_whole()
+    {
+        var order = ImmutableArray.Create(P("a.quick", 0.01), P("b.quick", 0.01), P("a.slow", BatchPlan.WorthAStart - 1));
+
+        Assert.Equal([["a.quick", "a.slow", "b.quick"]], Ids(BatchPlan.Cut(order, Twenty, 1)));
+    }
+
+    [Fact]
+    public void A_group_with_no_likely_failure_stays_whole()
+    {
+        var order = ImmutableArray.Create(P("a.slow", 30, Bucket.Rest), P("b.slow", 25, Bucket.Rest), P("a.quick", 0.01, Bucket.Rest));
+
+        Assert.Equal([["a.slow", "a.quick"], ["b.slow"]], Ids(BatchPlan.Cut(order, Twenty, 1)));
+    }
+
+    [Fact]
+    public void A_new_or_failing_slow_test_does_not_pull_its_groups_slow_tests_to_the_front()
+    {
+        var order = ImmutableArray.Create(P("a.new", 1, Bucket.Unknown, known: false), P("b.failed", 2, Bucket.RecentFailure),
+            P("a.quick", 0.01), P("c.quick", 0.01), P("a.slow", 6), P("b.slow", 7));
+
+        Assert.Equal([["a.new", "a.quick"], ["b.failed"], ["c.quick", "a.slow", "b.slow"]], Ids(BatchPlan.Cut(order, Twenty, 1)));
+    }
+
+    [Fact]
+    public void A_first_run_cuts_no_group()
+    {
+        var order = ImmutableArray.Create(P("a.one", 1, Bucket.Unknown, known: false), P("b.one", 1, Bucket.Unknown, known: false), P("a.two", 1, Bucket.Unknown, known: false));
+
+        Assert.Equal([["a.one", "a.two"], ["b.one"]], Ids(BatchPlan.Cut(order, Twenty, 1)));
     }
 
     [Fact]
@@ -93,7 +154,7 @@ public sealed class BatchPlanTests
     [Fact]
     public void The_cut_keeps_the_order_and_every_test_once()
     {
-        var order = Enumerable.Range(0, 500).Select(i => T($"t{i}", i % 7 * 0.9, i < 40 ? Bucket.Unknown : Bucket.Rest, i % 3 == 0 ? $"g{i % 11}" : null))
+        var order = Enumerable.Range(0, 500).Select(i => T($"t{i}", i % 7 * 0.9, i < 40 ? Bucket.Unknown : Bucket.Rest, i % 3 == 0 ? $"g{i % 11}" : null, splits: i % 2 == 0))
             .ToImmutableArray();
 
         var batches = BatchPlan.Cut(order, Twenty, 1);

@@ -49,7 +49,7 @@ public sealed partial class GoDriver : IBuiltinDriver
             if (Str(e, "Action") != "output" || Str(e, "Package") is not { } pkg || Str(e, "Output")?.Trim() is not { } name) continue;
             if (!TestName().IsMatch(name)) continue;
             // A race can fail a test after its pass was printed, so with the detector a pass is one when the package has ended.
-            tests.Add(new DriverTest($"{pkg}.{name}", name, FileOf(pkg, name), pkg, pkg, Repeats: _flags.Contains("-race")));
+            tests.Add(new DriverTest($"{pkg}.{name}", name, FileOf(pkg, name), pkg, pkg, Splits: true, Repeats: _flags.Contains("-race")));
         }
         return tests.ToImmutable();
     }
@@ -57,9 +57,8 @@ public sealed partial class GoDriver : IBuiltinDriver
     public async Task<(int ExitCode, string? Output)> RunAsync(ImmutableArray<string> ids, string reports, Func<DriverEvent, Task> emit, CancellationToken ct)
     {
         var worst = 0;
-        foreach (var group in ids.Select(Split).GroupBy(p => p.Package))
+        foreach (var (package, names) in InTurn(ids))
         {
-            var names = group.Select(p => p.Name).ToArray();
             var output = new Dictionary<string, StringBuilder>();
             var reported = new HashSet<string>();
             var failed = new HashSet<string>(StringComparer.Ordinal);
@@ -68,7 +67,7 @@ public sealed partial class GoDriver : IBuiltinDriver
             var told = new HashSet<(string Race, string? Test)>();
             var raced = false;
             var pattern = $"^({string.Join('|', names.Select(Regex.Escape))})$";
-            var result = await ToolProcess.RunAsync(["go", "test", "-json", "-count=1", "-run", pattern, .. _flags, group.Key], _root, async line =>
+            var result = await ToolProcess.RunAsync(["go", "test", "-json", "-count=1", "-run", pattern, .. _flags, package], _root, async line =>
             {
                 if (!line.StartsWith('{')) return;
                 using var doc = JsonDocument.Parse(line);
@@ -94,22 +93,22 @@ public sealed partial class GoDriver : IBuiltinDriver
                 if (o != DriverOutcome.Fail) text = null;
                 else
                 {
-                    failed.Add($"{group.Key}.{test}");
+                    failed.Add($"{package}.{test}");
                     RaceReport[] races = raced ? RaceReports.Read(printed.ToString()).Where(r => r.Functions.Select(TestIn).Contains(test) && told.Add((r.Name, test))).ToArray() : [];
                     raceFailed = races.Length > 0;
                     message = races.Length > 0 ? RaceEvents.Message(races) : FirstFailureLine(text);
                     foreach (var race in races.Where(r => text?.Contains(r.Report, StringComparison.Ordinal) != true)) text += race.Report + "\n";
                 }
-                await emit(new DriverEvent($"{group.Key}.{test}", o, e.TryGetProperty("Elapsed", out var el) ? el.GetDouble() : null, message, text, Again(test), raceFailed));
+                await emit(new DriverEvent($"{package}.{test}", o, e.TryGetProperty("Elapsed", out var el) ? el.GetDouble() : null, message, text, Again(test), raceFailed));
             }, ct);
             worst = Math.Max(worst, result.ExitCode);
-            ImmutableArray<string> Again(string? test) => ["go", "test", "-count=1", "-run", test is null ? pattern : $"^{test}$", .. _flags, group.Key];
+            ImmutableArray<string> Again(string? test) => ["go", "test", "-count=1", "-run", test is null ? pattern : $"^{test}$", .. _flags, package];
             await RaceEvents.TellAsync(RaceReports.Read(printed.ToString()).Where(r => !r.Functions.Any(f => told.Contains((r.Name, TestIn(f))))),
-                r => r.Functions.Select(TestIn).Where(names.Contains).Select(t => $"{group.Key}.{t}").FirstOrDefault(t => !failed.Contains(t)),
-                failed, group.Key, id => Again(id?[(group.Key.Length + 1)..]), emit);
+                r => r.Functions.Select(TestIn).Where(names.Contains).Select(t => $"{package}.{t}").FirstOrDefault(t => !failed.Contains(t)),
+                failed, package, id => Again(id?[(package.Length + 1)..]), emit);
             // A package that did not build reports no test: each asked of it failed, with the build's words.
-            foreach (var name in names.Where(n => !reported.Contains(n) && !failed.Contains($"{group.Key}.{n}")))
-                await emit(new DriverEvent($"{group.Key}.{name}", DriverOutcome.Fail, null,
+            foreach (var name in names.Where(n => !reported.Contains(n) && !failed.Contains($"{package}.{n}")))
+                await emit(new DriverEvent($"{package}.{name}", DriverOutcome.Fail, null,
                     $"go test reported no result for {name} (exit {result.ExitCode}); the package may not build", ToolProcess.Tail(result.Printed), Again(name)));
         }
         return (worst, null);
@@ -151,6 +150,17 @@ public sealed partial class GoDriver : IBuiltinDriver
         var output = await ToolProcess.OutputAsync(["go", "list", "-e", "-f", format, .. _patterns], _root, ct);
         return [.. ToolProcess.Lines(output).Select(l => l.Split('\t')).Where(p => p.Length == 4).Select(p => new GoPackage(p[0], p[1],
             [.. p[2].Split(',', StringSplitOptions.RemoveEmptyEntries)], [.. p[3].Split(',', StringSplitOptions.RemoveEmptyEntries)]))];
+    }
+
+    /// <summary>The packages to run, one after the other, as they follow in <paramref name="ids"/>: one that is cut in two comes twice, its slow tests later.</summary>
+    private static IEnumerable<(string Package, string[] Names)> InTurn(ImmutableArray<string> ids)
+    {
+        var tests = ids.Select(Split).ToArray();
+        for (int from = 0, to; from < tests.Length; from = to)
+        {
+            for (to = from + 1; to < tests.Length && tests[to].Package == tests[from].Package;) to++;
+            yield return (tests[from].Package, [.. tests[from..to].Select(t => t.Name)]);
+        }
     }
 
     private static (string Package, string Name) Split(string id)
