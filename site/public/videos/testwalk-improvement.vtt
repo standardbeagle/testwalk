@@ -1,0 +1,317 @@
+WEBVTT
+
+00:00:00.001 --> 00:00:01.945
+This is BeagleTerm, a terminal window
+
+00:00:01.945 --> 00:00:03.941
+for working with AI coding assistants.
+
+00:00:03.941 --> 00:00:05.570
+Here, a scripted stand-in plays
+
+00:00:05.570 --> 00:00:07.514
+the assistant. It says it's got tests
+
+00:00:07.514 --> 00:00:09.300
+running in the background, and you
+
+00:00:09.300 --> 00:00:11.244
+can see that in the list on the left.
+
+00:00:11.799 --> 00:00:14.067
+Now I quit the assistant. It's gone.
+
+00:00:14.367 --> 00:00:15.544
+And the list still says it's
+
+00:00:15.544 --> 00:00:16.636
+working in the background.
+
+00:00:17.191 --> 00:00:18.431
+And you look at that list
+
+00:00:18.431 --> 00:00:19.374
+to know who's busy.
+
+00:00:19.374 --> 00:00:21.011
+This row would say so for as long
+
+00:00:21.011 --> 00:00:22.350
+as the terminal stays open.
+
+00:00:23.266 --> 00:00:24.155
+Here's the thing.
+
+00:00:24.155 --> 00:00:25.358
+With that fault sitting
+
+00:00:25.358 --> 00:00:26.614
+right there in the code,
+
+00:00:26.914 --> 00:00:30.434
+all 436 tests around this feature pass.
+
+00:00:30.434 --> 00:00:31.969
+Every single one.
+
+00:00:32.514 --> 00:00:34.100
+It's just that none of them catches
+
+00:00:34.100 --> 00:00:35.505
+what happens when the assistant
+
+00:00:35.505 --> 00:00:36.955
+quits with a task still running.
+
+00:00:36.955 --> 00:00:38.451
+And that's an easy order to miss.
+
+00:00:39.199 --> 00:00:40.964
+So instead of thinking up orders,
+
+00:00:40.964 --> 00:00:42.622
+you write down what can happen.
+
+00:00:42.622 --> 00:00:44.708
+It's a short text file, called a model.
+
+00:00:44.708 --> 00:00:46.580
+It lists the states this can be in,
+
+00:00:46.580 --> 00:00:48.666
+and what moves it from one to the next.
+
+00:00:49.201 --> 00:00:51.067
+And this rule is the interesting bit.
+
+00:00:51.067 --> 00:00:52.328
+When the assistant quits,
+
+00:00:52.328 --> 00:00:53.942
+the terminal should stop showing
+
+00:00:53.942 --> 00:00:55.556
+it as working in the background.
+
+00:00:56.332 --> 00:00:57.875
+Then a tool called statewalk
+
+00:00:57.875 --> 00:00:59.087
+turns that into paths.
+
+00:00:59.087 --> 00:01:01.071
+There's one for each move, each pair
+
+00:01:01.071 --> 00:01:03.054
+of moves that can follow each other,
+
+00:01:03.054 --> 00:01:05.093
+and each move that should be refused.
+
+00:01:05.093 --> 00:01:06.746
+And it walks every one of them
+
+00:01:06.746 --> 00:01:08.399
+against BeagleTerm's own code.
+
+00:01:08.536 --> 00:01:13.475
+That's 1,998 paths in 54 seconds.
+
+00:01:13.775 --> 00:01:15.381
+And seven of them go wrong.
+
+00:01:15.909 --> 00:01:18.101
+Here's the shortest one. A background
+
+00:01:18.101 --> 00:01:19.700
+task starts. The turn ends,
+
+00:01:19.700 --> 00:01:21.359
+with the task still running.
+
+00:01:21.359 --> 00:01:23.076
+And then the assistant quits.
+
+00:01:23.076 --> 00:01:24.261
+That's all it takes.
+
+00:01:24.795 --> 00:01:26.409
+The model says nothing should be
+
+00:01:26.409 --> 00:01:28.276
+running any more, and BeagleTerm says
+
+00:01:28.276 --> 00:01:30.142
+it's still working in the background.
+
+00:01:30.142 --> 00:01:32.059
+So you've got the exact steps, and you
+
+00:01:32.059 --> 00:01:33.774
+don't have to go looking for them.
+
+00:01:34.532 --> 00:01:35.777
+The fix is small.
+
+00:01:35.777 --> 00:01:37.534
+When the assistant goes,
+
+00:01:37.534 --> 00:01:39.072
+its background status
+
+00:01:39.072 --> 00:01:40.756
+goes with it. So we run
+
+00:01:40.756 --> 00:01:42.733
+the same 1,998 paths again,
+
+00:01:43.033 --> 00:01:44.744
+and every one of them passes.
+
+00:01:45.499 --> 00:01:47.582
+And back in BeagleTerm, I quit again,
+
+00:01:47.882 --> 00:01:49.930
+and the row clears. Nice.
+
+00:01:50.832 --> 00:01:52.856
+Now here's one that's all about timing.
+
+00:01:52.856 --> 00:01:54.154
+A chat tries to reconnect
+
+00:01:54.154 --> 00:01:56.178
+to an assistant that's already running,
+
+00:01:56.178 --> 00:01:57.371
+and nothing comes back.
+
+00:01:57.371 --> 00:01:58.358
+So you press Retry,
+
+00:01:58.358 --> 00:01:59.707
+and a second try goes out.
+
+00:02:00.255 --> 00:02:01.504
+And then the first try's
+
+00:02:01.504 --> 00:02:02.701
+refusal turns up, late.
+
+00:02:02.701 --> 00:02:04.367
+The chat takes it for the answer
+
+00:02:04.367 --> 00:02:06.188
+to the second one, and it gives up,
+
+00:02:06.188 --> 00:02:07.229
+while your assistant
+
+00:02:07.229 --> 00:02:08.270
+is still on its way.
+
+00:02:08.814 --> 00:02:11.414
+The 88 tests around that chat passed.
+
+00:02:11.414 --> 00:02:13.241
+Its model walked 154 paths
+
+00:02:13.241 --> 00:02:15.560
+in about a second, and 16 of them
+
+00:02:15.560 --> 00:02:17.387
+went wrong. After the fix,
+
+00:02:17.687 --> 00:02:18.655
+none of them do.
+
+00:02:19.431 --> 00:02:20.909
+You can test the model too.
+
+00:02:20.909 --> 00:02:22.167
+Take one protection out
+
+00:02:22.167 --> 00:02:23.919
+of it, and the check has to find
+
+00:02:23.919 --> 00:02:25.341
+the trouble. Here it does,
+
+00:02:25.341 --> 00:02:26.819
+and it shows you the steps.
+
+00:02:27.380 --> 00:02:29.342
+BeagleTerm has 613 of those,
+
+00:02:29.342 --> 00:02:30.252
+with at least
+
+00:02:30.252 --> 00:02:32.284
+one for every model it's got.
+
+00:02:33.031 --> 00:02:35.183
+And today, one full run walks
+
+00:02:35.483 --> 00:02:37.989
+20,379 paths through BeagleTerm.
+
+00:02:37.989 --> 00:02:41.042
+That takes a little over seven minutes,
+
+00:02:41.042 --> 00:02:43.313
+on a standard GitHub machine.
+
+00:02:43.861 --> 00:02:45.534
+On the 15th of December,
+
+00:02:45.534 --> 00:02:48.113
+there wasn't a single model in there.
+
+00:02:48.113 --> 00:02:50.482
+Twelve days later, there were 324.
+
+00:02:50.482 --> 00:02:51.737
+That went quickly.
+
+00:02:52.498 --> 00:02:54.875
+But it started with just two of them,
+
+00:02:54.875 --> 00:02:56.931
+114 and 150 lines long, and some
+
+00:02:56.931 --> 00:02:59.244
+code to connect them to the product.
+
+00:02:59.244 --> 00:03:01.042
+And one of them found a real
+
+00:03:01.042 --> 00:03:02.777
+fault on the very same day.
+
+00:03:03.327 --> 00:03:04.434
+So pick one feature,
+
+00:03:04.434 --> 00:03:06.204
+and write one short model, right
+
+00:03:06.204 --> 00:03:08.141
+next to the tests you already have.
+
+00:03:08.141 --> 00:03:10.355
+testwalk runs them all with one command.
+
+00:03:10.355 --> 00:03:11.849
+And there's a small example
+
+00:03:11.849 --> 00:03:13.509
+in the repository that you can
+
+00:03:13.509 --> 00:03:15.058
+try first. It takes seconds.
+
+00:03:15.897 --> 00:03:16.828
+Keep your tests.
+
+00:03:16.828 --> 00:03:18.282
+Walk what's between them.
+

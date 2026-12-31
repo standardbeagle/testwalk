@@ -3,7 +3,7 @@
 What testwalk and statewalk change about testing, on a real product: BeagleTerm. For a developer who knows neither tool.
 The longer tutorial film is in `../film`; this one shows a fault, what the tests there said, and what a model found.
 
-Nothing here is published by a build. The film itself is not in the repository.
+Nothing here is published by a build. The finished film is on the front page: `site/public/videos/testwalk-improvement.*`.
 
 | File | What it is |
 |---|---|
