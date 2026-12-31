@@ -65,7 +65,12 @@ public sealed record ModelCheck(string Command, ImmutableArray<string> Args, int
     public static readonly Version LevelsSince = new(1, 10, 0);
 
     /// <summary>The page a <c>statewalk run</c> node walks alone; null when it runs the model's scenarios.</summary>
-    public string? Page => IsRun && Args.IndexOf(PageOption) is var at and >= 0 && at + 1 < Args.Length ? Args[at + 1] : null;
+    public string? Page => RunOption(PageOption);
+
+    /// <summary>The product a <c>statewalk run</c> node holds the model to (<c>--adapter</c>), where one driver serves several; null when it names none.</summary>
+    public string? Adapter => RunOption("--adapter");
+
+    private string? RunOption(string option) => IsRun && Args.IndexOf(option) is var at and >= 0 && at + 1 < Args.Length ? Args[at + 1] : null;
 
     /// <summary>Whether a <c>statewalk run</c> node runs every level its model names: it has a binders file and names no binder.</summary>
     public bool EveryLevel => IsRun && Page is null && Args.Contains("--binders") && !Args.Contains("--binder");
@@ -82,7 +87,7 @@ public sealed record ModelCheck(string Command, ImmutableArray<string> Args, int
     /// <summary>The node's test id. statewalk's keep their first spelling (<c>check order.kdl</c>) so history carries over.</summary>
     public string Id => Tool switch
     {
-        Statewalk => Page is { } page ? $"{Command} {Model} (page {page})" : $"{Command} {Model}",
+        Statewalk => $"{Command} {Model}{(Page is { } page ? $" (page {page})" : "")}{(Adapter is { } adapter ? $" (adapter {adapter})" : "")}",
         Tlc => Args.IndexOf("--config") is var c and >= 0 && c + 1 < Args.Length ? $"tlc {Model} ({Path.GetFileName(Args[c + 1])})" : $"tlc {Model}",
         _ => $"{Tool} {Command} {Model}",
     };
@@ -621,7 +626,7 @@ public sealed class ModelsTier(TestTier tier, Notifier notifier, TextWriter line
         }
         var verb = check.Tool == ModelCheck.Tlc ? "tlc" : $"{check.Tool} {check.Command}";
         var notRun = found.Count(c => c.Outcome == 'N');
-        result.Lines.AppendLine($"{tier.Name}  {verb} {check.Model}: {found.Count(c => c.Outcome == 'P')} passed, "
+        result.Lines.AppendLine($"{tier.Name}  {verb} {check.Model}{(check.Adapter is { } on ? $" ({on})" : "")}: {found.Count(c => c.Outcome == 'P')} passed, "
             + $"{found.Count(c => c.Outcome == 'F')} failed, {found.Count(c => c.Outcome == 'S')} not checked"
             + (notRun > 0 ? $", {notRun} not run" : "")
             + (found.Count == 1 && found[0].Outcome == 'P' && found[0].Message is { } note ? $" ({note})" : ""));
