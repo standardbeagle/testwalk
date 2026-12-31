@@ -1,4 +1,5 @@
 using System.Runtime.Versioning;
+using System.Text.RegularExpressions;
 using Testwalk.Reports;
 using Testwalk.Runs;
 using Testwalk.Engine;
@@ -43,7 +44,7 @@ public sealed class ServicesCommandTests(PostgresServiceFixture services) : ICla
             "{{.HostConfig.RestartPolicy.Name}} {{.HostConfig.NanoCpus}} {{.HostConfig.Memory}} {{(index (index .HostConfig.PortBindings \"5432/tcp\") 0).HostIp}} {{(index (index .HostConfig.PortBindings \"5432/tcp\") 0).HostPort}}",
             pg.Container], null, CancellationToken.None)).Trim();
 
-        Assert.Equal($"no 2000000000 2147483648 127.0.0.1 {pg.Port}", shape);
+        Assert.Equal($"no {ServiceCpu.LimitFor(await Docker.CoresAsync(CancellationToken.None))}000000000 2147483648 127.0.0.1 {pg.Port}", shape);
         var env = await Docker.RunAsync(["container", "inspect", "-f", "{{json .Config.Cmd}}", pg.Container], null, CancellationToken.None);
         Assert.DoesNotContain(pg.AdminPassword, env);
     }
@@ -86,6 +87,45 @@ public sealed class ServicesCommandTests(PostgresServiceFixture services) : ICla
         Assert.True(again.Exit == 0, again.ToString());
         Assert.Equal("2147483648", (await Docker.RunAsync(["container", "inspect", "-f", "{{.HostConfig.Memory}}", services.Postgres.Container], null, CancellationToken.None)).Trim());
         Assert.Equal(started, await Docker.RunAsync(["container", "inspect", "-f", "{{.State.StartedAt}}", services.Postgres.Container], null, CancellationToken.None));
+    }
+
+    // `up` and the start of a run both give a kept container the machine's limit, and neither lowers one an operator raised.
+    [Theory]
+    [InlineData("up")]
+    [InlineData("a run")]
+    public async Task A_kept_container_s_cpu_limit_is_raised_in_place_and_never_lowered_without_the_setting(string by)
+    {
+        var container = services.Postgres.Container;
+        var cores = await Docker.CoresAsync(CancellationToken.None);
+        var started = (await Docker.InspectAsync(container, CancellationToken.None))!.Value.StartedAt;
+
+        Assert.Equal(ServiceCpu.LimitFor(cores), await After(from: 1, setting: null));
+        Assert.Equal(cores, await After(from: cores, setting: null));
+        Assert.Equal(1, await After(from: cores, setting: 1));
+        Assert.Equal(started, (await Docker.InspectAsync(container, CancellationToken.None))!.Value.StartedAt);
+
+        async Task<decimal> After(int from, int? setting)
+        {
+            await Docker.RunAsync(["update", "--cpus", $"{from}", container], null, CancellationToken.None);
+            var service = services.Postgres with { Cpus = setting };
+            if (by == "a run")
+            {
+                using var lease = Lease();
+                await ServicesCommand.StartStoppedAsync(Docker, lease, [service], CancellationToken.None);
+                return await Docker.CpuLimitAsync(container, CancellationToken.None);
+            }
+            HostServicesFile.Write(services.File, [service]);
+            try
+            {
+                var up = await services.RunServices("up");
+                Assert.True(up.Exit == 0, up.ToString());
+                return await Docker.CpuLimitAsync(container, CancellationToken.None);
+            }
+            finally
+            {
+                HostServicesFile.Write(services.File, [services.Postgres]);
+            }
+        }
     }
 
     [Fact]
@@ -243,12 +283,14 @@ public sealed class ServicesCommandTests(PostgresServiceFixture services) : ICla
     }
 
     [Fact]
-    public async Task Status_names_each_service_s_container_port_and_health_only()
+    public async Task Status_names_each_service_s_container_port_health_and_cpu_limit_only()
     {
         var status = await services.RunServices("status");
 
         Assert.True(status.Exit == 0, status.ToString());
-        Assert.Equal($"{services.Postgres.Container}  postgres 18  127.0.0.1:{services.Postgres.Port}  healthy", status.Stdout.Trim());
+        var limit = ServiceCpu.Said(await Docker.CpuLimitAsync(services.Postgres.Container, CancellationToken.None));
+        Assert.Matches($"^{Regex.Escape($"{services.Postgres.Container}  postgres 18  127.0.0.1:{services.Postgres.Port}  healthy  {limit}, throttled in ")}[0-9.]+% of its time slices since it started$",
+            status.Stdout.Trim());
         Assert.DoesNotContain(services.Postgres.AdminPassword, status.Stdout + status.Stderr);
     }
 

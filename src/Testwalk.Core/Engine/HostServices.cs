@@ -18,6 +18,9 @@ public sealed record HostService(HostServiceKind Kind, string Major, string Cont
     /// <summary>Every host service binds loopback only.</summary>
     public const string Host = "127.0.0.1";
 
+    /// <summary>The CPU limit the host's owner wrote into the file; null follows the machine (<see cref="ServiceCpu"/>).</summary>
+    public int? Cpus { get; init; }
+
     /// <summary>How the file and the messages name it: <c>postgres 18</c>.</summary>
     public string Name => $"{HostServicesFile.NameOf(Kind)} {Major}";
 }
@@ -36,6 +39,7 @@ public sealed class HostServicesFileException(string message) : Exception(messag
 ///   admin-password "..."
 /// }
 /// </code>
+/// The owner may add <c>cpus 4</c>, the service's CPU limit, which <c>up</c> keeps.
 /// It holds admin passwords, so its directory is 0700 and the file 0600, it is written to a
 /// temporary name and renamed (a reader never sees half of it), and nothing prints it.
 /// </summary>
@@ -47,7 +51,11 @@ public static class HostServicesFile
         ["keycloak"] = HostServiceKind.Keycloak,
     };
 
-    private static readonly string[] Fields = ["container", "port", "admin-user", "admin-password"];
+    private const string CpusField = "cpus";
+
+    private static readonly string[] Required = ["container", "port", "admin-user", "admin-password"];
+
+    private static readonly string[] Fields = [.. Required, CpusField];
 
     /// <summary>The file under <paramref name="home"/>.</summary>
     /// <para>testwalk's own, <c>~/.config/testwalk/test-services.kdl</c>, unless only the one under its earlier name is
@@ -90,12 +98,16 @@ public static class HostServicesFile
                 if (!Fields.Contains(child.Name) || child.Args is not [var value] || child.Children.Count != 0 || !values.TryAdd(child.Name, value))
                     throw new HostServicesFileException($"{path} line {child.Line}: '{child.Name}' is not one of {string.Join(", ", Fields)} given once with one value");
             }
-            if (Fields.FirstOrDefault(f => !values.ContainsKey(f)) is { } absent)
+            if (Required.FirstOrDefault(f => !values.ContainsKey(f)) is { } absent)
                 throw new HostServicesFileException($"{path} line {node.Line}: {node.Name} {major} has no {absent}");
             if (values["port"] is not long port || port is < 1 or > 65535 || values["container"] is not string container
                 || values["admin-user"] is not string user || values["admin-password"] is not string password)
                 throw new HostServicesFileException($"{path} line {node.Line}: {node.Name} {major} needs a port number and string container, admin-user and admin-password");
-            var service = new HostService(kind, major, container, (int)port, user, password);
+            int? cpus = null;
+            if (values.TryGetValue(CpusField, out var limit))
+                cpus = limit is long and >= 1 and <= int.MaxValue ? (int)(long)limit
+                    : throw new HostServicesFileException($"{path} line {node.Line}: {node.Name} {major} needs a whole number of at least 1 as {CpusField}");
+            var service = new HostService(kind, major, container, (int)port, user, password) { Cpus = cpus };
             if (services.Any(s => s.Kind == kind && s.Major == major))
                 throw new HostServicesFileException($"{path} line {node.Line}: {service.Name} is named twice");
             services.Add(service);
@@ -119,6 +131,7 @@ public static class HostServicesFile
             text.Append(CultureInfo.InvariantCulture, $"  port {s.Port}\n");
             text.Append(CultureInfo.InvariantCulture, $"  admin-user {Quote(s.AdminUser)}\n");
             text.Append(CultureInfo.InvariantCulture, $"  admin-password {Quote(s.AdminPassword)}\n");
+            if (s.Cpus is { } cpus) text.Append(CultureInfo.InvariantCulture, $"  {CpusField} {cpus}\n");
             text.Append("}\n");
         }
         var temporary = path + ".tmp";

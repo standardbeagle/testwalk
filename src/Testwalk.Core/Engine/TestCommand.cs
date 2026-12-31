@@ -247,6 +247,7 @@ public static class TestCommand
         var docker = needed.Length > 0 ? DockerCli.Find(environment("PATH")) : null;
         // Held until this method is left, whichever way: the last run that lets go has the services it shares stopped.
         using var lease = docker is null ? null : new ServiceLease(docker, ServiceLease.DirectoryUnder(home), needed.Select(s => s.Container));
+        ServiceThrottling? throttling = null;
         if (docker is not null && lease is not null)
         {
             try
@@ -255,6 +256,7 @@ public static class TestCommand
                 foreach (var container in started) await stderr.WriteLineAsync($"testwalk: started {container}, which was stopped; it is healthy");
                 foreach (var container in absent)
                     await stderr.WriteLineAsync($"testwalk: {servicesFile} names {container}, which docker does not have; `{ServicesCommand.UpCommand}` makes it");
+                throttling = await ServiceThrottling.StartAsync(docker, servicesFile, needed.Select(s => s.Container).Except(absent));
             }
             catch (Exception e) when (e is DockerException or IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
             {
@@ -317,6 +319,7 @@ public static class TestCommand
                 Tman = Batching.TmanCli.Find(environment, workingDirectory),
                 Environment = environment,
                 Checks = checks,
+                Throttling = throttling,
                 Duty = new Models.ModelDuty(declared, known, workingDirectory),
             }, ct);
         status?.Ended(result, stopped: false);     // the runner told it already, unless it never began

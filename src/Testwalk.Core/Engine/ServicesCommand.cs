@@ -20,19 +20,17 @@ public sealed record HostServiceImage(
     HostServiceKind Kind, string Major, string Image, int ContainerPort, string AdminUser,
     ImmutableArray<string> HealthCheck, ImmutableArray<string> Command)
 {
-    // Caps: two CPUs, 2 GB. No swap beyond the cap (swap equal to memory): a shared host ran out of memory with test
-    // containers holding swap.
-    private static readonly ImmutableArray<string> PostgresCaps = ["--cpus", "2", "--memory", "2g", "--memory-swap", "2g"];
-
+    /// <summary>
+    /// The container's memory caps, as <c>docker run</c> and <c>docker update</c> both take them; its CPU limit follows the machine
+    /// (<see cref="ServiceCpu"/>). No swap beyond the cap (swap equal to memory): a shared host ran out of memory with test
+    /// containers holding swap.
+    /// </summary>
     // Keycloak's JVM once sized its heap at 70% of the container's memory, and the rest (metaspace, threads, the H2
     // store) came to more than 2 GB under a host's concurrent test runs: one was OOM-killed 19 times in a
     // day. With the fixed heap below (KeycloakJvm) its use is bounded by the heap, the metaspace cap and the
     // native rest, which fits 2 GB; an idle one holds ~600 MB. 4 GB per host was more than a
     // shared host could spare.
-    private static readonly ImmutableArray<string> KeycloakCaps = ["--cpus", "2", "--memory", "2g", "--memory-swap", "2g"];
-
-    /// <summary>The container's resource caps, as <c>docker run</c> and <c>docker update</c> both take them.</summary>
-    public ImmutableArray<string> Caps => Kind == HostServiceKind.Postgres ? PostgresCaps : KeycloakCaps;
+    public static readonly ImmutableArray<string> MemoryCaps = ["--memory", "2g", "--memory-swap", "2g"];
 
     // A JVM sized as a share of its container grows its heap toward that share before it collects much, and its native
     // memory comes on top: at 2 GB and again at 4 GB a Keycloak reached the cap within a minute of a lifecycle
@@ -134,8 +132,8 @@ public sealed record HostServiceImage(
 /// container and never removes one that has run, waits for docker's health check, and proves the admin
 /// credentials by a status code. A container it makes has no restart policy, and one it keeps loses
 /// its policy: the host's services stop when nothing uses them (<see cref="ServiceLease"/>, or an idle stopper outside testwalk) and start
-/// on demand (<see cref="StartStoppedAsync"/>, which <c>testwalk</c> runs before its builds). <c>status</c> prints each recorded service's container, port and
-/// health. Neither prints a password. The host's services belong to no run and carry no
+/// on demand (<see cref="StartStoppedAsync"/>, which <c>testwalk</c> runs before its builds). <c>status</c> prints each recorded service's container, port,
+/// health, CPU limit and how often it was throttled at it. Neither prints a password. The host's services belong to no run and carry no
 /// <see cref="TmanRunLabel"/>; throwaway ones under <see cref="PrefixVariable"/> carry the making run's.
 /// </summary>
 public static partial class ServicesCommand
@@ -185,7 +183,7 @@ public static partial class ServicesCommand
 
     /// <summary>
     /// Starts each of <paramref name="services"/>' containers that exists and is stopped, <paramref name="lease"/> noting this run's use of it, then waits
-    /// until every existing one is healthy. It never makes, removes or recreates a container, so the
+    /// until every existing one is healthy. One that exists also takes its CPU limit (<see cref="ServiceCpu"/>), in place. It never makes, removes or recreates a container, so the
     /// port and admin password the services file keeps stay the container's. Returns the containers it
     /// started and those that do not exist (whose service <c>services up</c> makes); a start or a health
     /// check that fails throws <see cref="DockerException"/> quoting the container's log.
@@ -199,8 +197,9 @@ public static partial class ServicesCommand
         var started = new List<string>();
         var absent = new List<string>();
         var present = new List<string>();
-        foreach (var container in services.Select(s => s.Container).Distinct())
+        foreach (var service in services.DistinctBy(s => s.Container))
         {
+            var container = service.Container;
             switch (await lease.StartAsync(container, ct))
             {
                 case null:
@@ -211,6 +210,9 @@ public static partial class ServicesCommand
                     break;
             }
             present.Add(container);
+            // Before the health check: a start is what a service needs its CPUs for most.
+            if (await ServiceCpu.UpdateOptionsAsync(docker, service, ct) is { IsEmpty: false } cpus)
+                await docker.RunAsync(["update", .. cpus, container], null, ct);
         }
         await Task.WhenAll(present.Select(c => docker.WaitHealthyAsync(c, ct)));
         return ([.. started], [.. absent]);
@@ -364,19 +366,22 @@ public static partial class ServicesCommand
                 {
                     // A kept container takes this build's caps and restart policy in place: docker update changes
                     // them on a running container without a restart, so a change reaches every host at its next `up`.
-                    await docker.RunAsync(["update", "--restart", RestartPolicy, .. image.Caps, service.Container], null, ct);
+                    await docker.RunAsync(["update", "--restart", RestartPolicy, .. HostServiceImage.MemoryCaps,
+                        .. await ServiceCpu.UpdateOptionsAsync(docker, service, ct), service.Container], null, ct);
                     await ServiceLease.KeepAsync(docker, leases, service.Container, ct);
                     await stdout.WriteLineAsync($"{service.Container}: kept");
                 }
                 else
                 {
+                    var cpus = await ServiceCpu.LimitOfAsync(docker, service, ct);
                     var tls = image.Kind == HostServiceKind.Keycloak ? KeycloakTls.Files(DateTimeOffset.UtcNow) : default((string Tar, DateTimeOffset Until)?);
                     string[] keycloakLabels = tls is { Until: var until }
                         ? ["--label", $"{HostServiceImage.EarlierConfigLabel}={HostServiceImage.EarlierKeycloakDigest}", "--label",
                             string.Create(CultureInfo.InvariantCulture, $"{HostServiceImage.CertificateLabel}={until:yyyy-MM-ddTHH:mm:ssZ}")]
                         : [];
                     await docker.RunAsync([
-                        "create", "--name", service.Container, "--restart", RestartPolicy, .. owner, .. image.Caps, .. image.CreateOptions,
+                        "create", "--name", service.Container, "--restart", RestartPolicy, .. owner, "--cpus", cpus.ToString(CultureInfo.InvariantCulture),
+                        .. HostServiceImage.MemoryCaps, .. image.CreateOptions,
                         "--label", $"{HostServiceImage.ConfigLabel}={image.ConfigDigest}", .. keycloakLabels,
                         "-p", $"{HostService.Host}:{service.Port}:{image.ContainerPort}", "--env-file", "/dev/stdin",
                         .. image.HealthCheck, image.Image, .. image.Command,
@@ -425,19 +430,28 @@ public static partial class ServicesCommand
         var healthy = true;
         foreach (var service in recorded)
         {
-            string health;
+            string health, cpu = "";
             try
             {
-                health = await docker.InspectAsync(service.Container, ct) is { } state
-                    ? state.State == "running" ? state.Health : state.State
-                    : "no container";
+                if (await docker.InspectAsync(service.Container, ct) is { } state)
+                {
+                    health = state.State == "running" ? state.Health : state.State;
+                    var limit = await docker.CpuLimitAsync(service.Container, ct);
+                    cpu = "  " + ServiceCpu.Said(limit);
+                    if (state.State == "running" && limit > 0)
+                        cpu += (await docker.CpuSlicesAsync(service.Container, ct))?.ShareSince(default) is { } share
+                            ? $", throttled in {ServiceCpu.Percent(share)} of its time slices since it started"
+                            : ", throttling not measured";
+                }
+                else
+                    health = "no container";
             }
             catch (DockerException e)
             {
                 return await FailAsync(stderr, CheckExitCodes.Unreadable, e.Message);
             }
             healthy &= health == "healthy";
-            await stdout.WriteLineAsync($"{service.Container}  {service.Name}  {HostService.Host}:{service.Port}  {health}");
+            await stdout.WriteLineAsync($"{service.Container}  {service.Name}  {HostService.Host}:{service.Port}  {health}{cpu}");
         }
         if (healthy) return CheckExitCodes.Pass;
         await stderr.WriteLineAsync($"testwalk: a service is not healthy; `{UpCommand}` starts what is stopped");

@@ -43,6 +43,9 @@ public sealed record TestRunRequest(
     /// <summary>Where the run is shown as checks (<see cref="Notify.CheckReporter"/>): BeagleTerm's Checks panel, or nowhere.</summary>
     public Notify.CheckReporter Checks { get; init; } = Notify.CheckReporter.None;
 
+    /// <summary>What the CPU limits of the host services the run uses hold back while it runs; null in a run that uses none.</summary>
+    public ServiceThrottling? Throttling { get; init; }
+
     /// <summary>What each model owes the run; null judges by the plan's own tiers, with no <c>known-undriven</c> list.</summary>
     public Models.ModelDuty? Duty { get; init; }
 }
@@ -131,6 +134,7 @@ public sealed partial class TestRunner(TimeProvider time, TextWriter lines, ICpu
         _checks = new RunChecks(reporter, ledger, scan, values.Repo, request.Selection, request.Options.Reach);
         CheckResult? interrupted = null;
         string? statewalk = null;
+        ImmutableArray<string> throttled = [];
         ImmutableArray<LedgerSurvivor> survivors;
         try
         {
@@ -155,6 +159,7 @@ public sealed partial class TestRunner(TimeProvider time, TextWriter lines, ICpu
             }
             // On a stop as well: nothing of the run starts a process once its teardown has begun.
             statewalk = await _statewalk;
+            if (interrupted is null && request.Throttling is { } throttling) throttled = await throttling.WarningsAsync();
             if (interrupted is null && request.CallerReports is { } caller) CopyReports(tiers, runDirectory, caller);
             // Before the teardown deletes the run's directory, which holds the tiers' reports.
             if (interrupted is null) ScanFiles(scan, request.Repo, tiers, runDirectory);
@@ -192,7 +197,8 @@ public sealed partial class TestRunner(TimeProvider time, TextWriter lines, ICpu
                 await lines.WriteLineAsync($"testwalk: the test history at {path} was not written: {e.Message}");
             }
         }
-        var warnings = new List<string>();
+        var warnings = new List<string>(throttled);
+        foreach (var warning in throttled) await lines.WriteLineAsync($"testwalk: {warning}");
         var result = interrupted ?? Verdict(request, builds, setup, tiers, warnings);
         if (interrupted is null && scan.Findings() is { IsEmpty: false } leaked && result is not CheckResult.Stopped)
             result = new CheckResult.Fail([.. FindingsOf(result), .. leaked]);

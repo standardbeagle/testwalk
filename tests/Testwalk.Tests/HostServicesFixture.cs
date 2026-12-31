@@ -12,8 +12,8 @@ namespace Testwalk.Tests;
 /// <c>worktrack2-testpg</c>: a run's database, roles and realm are its own and its teardown drops
 /// them, so nothing a test makes is shared with another. A host without them fails each such test
 /// naming the command that brings them up. One that is stopped is started, as <c>testwalk</c> starts it, and
-/// stopped again after the last test process or run that used it (<see cref="ServiceLease"/>); nothing here makes, removes or
-/// changes a container.
+/// stopped again after the last test process or run that used it (<see cref="ServiceLease"/>); nothing here makes or removes
+/// a container, and one it finds takes its CPU limit as in any run (<see cref="ServiceCpu"/>).
 /// <para>The first use also reaps what a killed test process left on them: the runs in the
 /// ledgers of every ground whose owner is gone (<see cref="RunnerGround.ReapDeadGroundsAsync"/>).</para>
 /// </summary>
@@ -136,7 +136,7 @@ public abstract partial class HostServicesFixture : IAsyncLifetime
     /// <summary>Runs <c>worktrack test services <paramref name="args"/></c> against this fixture's HOME and prefix.</summary>
     public async Task<RunnerOutput> RunServices(params string[] args)
     {
-        // A new Keycloak's first start and first admin login run on its two capped CPUs; beside a whole suite on a busy
+        // A new Keycloak's first start and first admin login run on its few capped CPUs; beside a whole suite on a busy
         // runner they took past 300 s (healthy, then the first token request still unanswered at
         // 300 s), so the fixture waits long enough for a loaded host, and a hung one still ends.
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(600));
