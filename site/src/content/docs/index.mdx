@@ -1,10 +1,10 @@
 ---
 title: Model-based testing for app lifecycles
-description: testwalk runs your app through each action and each pair of actions its lifecycle model allows, and reports each mismatch with the steps that reproduce it. It also runs the rest of your test suite.
+description: "testwalk is a test runner: it runs your tests and paths from a short state model in one command, showing the exact steps when your app disagrees."
 template: splash
 hero:
   title: testwalk
-  tagline: testwalk runs your app through each action and each pair of actions its lifecycle model allows, and reports each one where the app ends in a different state from the one the model predicts.
+  tagline: testwalk is a test runner that runs your tests alongside paths from a short state model, showing the exact steps when your app disagrees.
   image:
     file: ../../assets/icon.svg
   actions:
@@ -24,9 +24,13 @@ import DemoVideo from '../../components/DemoVideo.astro';
 import Lifecycle from '../../components/Lifecycle.astro';
 import { Card, CardGrid } from '@astrojs/starlight/components';
 
-<DemoVideo scene="testwalk-demo" title="testwalk finds a restore bug seven green unit tests miss" description="Sally and Jeff in the sample's page, the model, the adapter, five passes through the diagram, the whole run, the fix, and a race in tman" />
+<DemoVideo scene="testwalk-improvement" title="Keep your tests. Walk what's between them." description="Walking model paths against BeagleTerm finds two real faults the tests passed over, and checks both fixes." />
 
-## The bug in the video
+<span id="the-bug-in-the-video"></span>
+
+## The bug in the sample app
+
+This is a small sample you can run yourself, and [the tutorial](/testwalk/start/tutorial/) goes through it step by step with a 6:48 film.
 
 Sally, the team owner, invites Jeff. She removes him before he accepts, and later restores him. The sample app
 now lists Jeff as an active member, though he never signed in. Its seven unit tests pass, because the restore test
@@ -80,7 +84,7 @@ That one wrong rule fails 42 of the 246 generated scenarios: every one that rest
 - **[agnt](https://github.com/standardbeagle/agnt/pull/13)**, a Go dev proxy: proxies lost on a daemon restart and
   mocks owned by the wrong session, found by generated scenarios, and a status field found while writing the adapter.
 - **[tman](https://github.com/standardbeagle/tman/pull/50)**, a process runner: a race in which a killed run ended
-  with exit 130 instead of 75, now covered by race models driven through test-only pause points. The video shows it, and
+  with exit 130 instead of 75, now covered by race models driven through test-only pause points. The film in [the tutorial](/testwalk/start/tutorial/) shows it, and
   [Finding races with pause points](/testwalk/models/races/) shows how.
 - **[BeagleTerm](https://github.com/standardbeagle/beagle-term/pull/411)** (open pull request): seven fleet-manager
   races found by code review. Each fix has a model, and the five driven through pause points fail on the unfixed code and pass with the fix.
