@@ -41,6 +41,20 @@ public sealed class ModelsPlanTests
     }
 
     [Fact]
+    public void Two_runs_of_one_model_on_two_adapters_are_two_tests()
+    {
+        var models = TestPlanFile.Read("""
+            tier "models" {
+              statewalk "run" "chat.kdl" "features" "--driver" "node driver.mjs" "--adapter" "claude"
+              statewalk "run" "chat.kdl" "features" "--driver" "node driver.mjs" "--adapter" "acp"
+            }
+            """).Tiers.Single().Models;
+
+        Assert.Equal(["run chat.kdl (adapter claude)", "run chat.kdl (adapter acp)"], models.Select(m => m.Id));
+        Assert.Equal([models[1]], ModelsTier.Picked(models, ["run chat.kdl (adapter acp) > open: Shut -> Open"]));
+    }
+
+    [Fact]
     public void A_run_node_drives_every_level_one_binder_or_one_page()
     {
         var models = TestPlanFile.Read("""

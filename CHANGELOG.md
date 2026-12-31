@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Two `statewalk run` nodes of one model on two adapters are two tests**: `run models/chat.kdl (adapter acp) > <scenario>`. Both had one name,
+  so a result of one stood for the other. A node with `--adapter` starts a new history under the new name.
 - **testwalk itself takes a tenth of the time it took.** It is a native program on Linux and macOS (arm64): a run of one
   result takes 0.03 s and not 0.37 s. `dotnet tool install` picks the package; Windows, Alpine and other systems get the portable one. How close
   each part is to its limit is in [docs/design/performance.md](docs/design/performance.md).
