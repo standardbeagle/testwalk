@@ -62,8 +62,10 @@ announce it; it then runs every batch in turn in the one process that listed the
 `--select` matches it (an item equal to the id or the name, or contained in the id). `file` is the test's
 source, relative to the repository root, when the driver knows it: a test in a changed file is run first.
 `group` is optional: the unit the driver's tool runs together at no extra cost (a .NET test class, a Go package).
-testwalk never splits a group across batches (see [scheduling.md](scheduling.md#batches)); a test with no
+testwalk keeps a group in one batch (see [scheduling.md](scheduling.md#batches)); a test with no
 `group` is a unit of its own. A driver that sends no `group` works as before, with every test its own unit.
+`"splits":true` is optional: the group may be cut in two, its quick tests ahead of its slow ones, because that costs only one more start
+of the tool. The group is cut only when each of its tests says so. The Go driver sends it for every test.
 `"repeats":true` is optional: the tool may report this test more than once in one run, for example once for each
 framework it is built for. It then passes only when every report does.
 `inputs` is optional: a digest of what the test's result depends on that testwalk cannot see. `--resume`
@@ -103,7 +105,7 @@ JavaScript drivers put their reporter there).
 
 testwalk sends one `run` per batch: the failure-first order cut into batches of about the tier's `batch-target`
 (20 s unless it says otherwise) from the history's seconds per test, a bucket boundary ending a batch, a group
-never split ([scheduling.md](scheduling.md#batches)). Then one `run` per failed test, alone, for each flake retry:
+kept together unless it `splits` ([scheduling.md](scheduling.md#batches)). Then one `run` per failed test, alone, for each flake retry:
 to a `parallel` driver in another slot's process when there is one.
 
 A batch whose driver exits mid-request, faults, answers `error`, says `void`, or sends no event for the tier's
