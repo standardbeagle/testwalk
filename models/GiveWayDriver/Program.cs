@@ -28,6 +28,7 @@ sealed class GiveWayDriver : IDriverHandler
     private int _round;
     private string _room = "Enough";
     private CancellationTokenSource? _stop;
+    private RunLedger? _ledger;
     private Task<ModelsTierRun>? _tier;
     private TextWriter _lines = TextWriter.Null;
 
@@ -47,7 +48,7 @@ sealed class GiveWayDriver : IDriverHandler
         if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(tool, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         await File.WriteAllTextAsync(Path.Combine(Repo, "log"), "", ct);
         var plan = TestPlanFile.Read($"tier \"models\" {{\n  kw \"{Plain}\" \"a.kw\"\n  kw \"{Container}\" \"a.kw\"\n}}\n");
-        var processes = new LedgeredProcesses(RunLedger.Open(Path.Combine(_root, "ledger"), $"round-{_round}", Repo), Repo,
+        var processes = new LedgeredProcesses(_ledger = RunLedger.Open(Path.Combine(_root, "ledger"), $"round-{_round}", Repo), Repo,
             new CredentialScan(new RunValues([])), reports);
         var written = new StringWriter();
         // Its own lock is the one the synchronized writer takes.
@@ -182,6 +183,8 @@ sealed class GiveWayDriver : IDriverHandler
         try { await _tier!; }
         catch (Exception) { }
         _stop.Dispose();
+        // The tier's batches had their temporary directories beside the round's own.
+        await LedgerTeardown.TearDownAsync(_ledger!.Record, []);
         (_stop, _tier) = (null, null);
     }
 

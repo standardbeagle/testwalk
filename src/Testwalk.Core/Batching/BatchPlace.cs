@@ -3,10 +3,10 @@ using System.Text;
 namespace Testwalk.Batching;
 
 /// <summary>
-/// Where one batch's processes live: a directory of its own under the tier's, with a temporary directory inside that
-/// every process of the batch gets as <c>TMPDIR</c> (and <c>TMP</c>, <c>TEMP</c>), and a name for the batch
+/// Where one batch's processes live: a directory of its own under the tier's, a temporary directory with a short path
+/// (<see cref="BatchTemp"/>) that every process of the batch gets as <c>TMPDIR</c> (and <c>TMP</c>, <c>TEMP</c>), and a name for the batch
 /// (<c>TESTWALK_BATCH</c>, the <c>{batch}</c> placeholder) a project can give its instances, ports or databases, so two
-/// batches running at once never share a file or a name. testwalk makes it before the batch and removes it after.
+/// batches running at once never share a file or a name. testwalk makes them before the batch and removes them after.
 /// </summary>
 public sealed class BatchPlace
 {
@@ -19,11 +19,11 @@ public sealed class BatchPlace
     /// <summary>The placeholders a batch fills, which a tier's arguments and env values may hold.</summary>
     public static readonly string[] Placeholders = ["batch", "batch.dir"];
 
-    private BatchPlace(string name, string directory)
+    private BatchPlace(string name, string directory, string? temp)
     {
         Name = name;
         Directory = directory;
-        Temp = Path.Combine(directory, "tmp");
+        Temp = temp ?? Path.Combine(directory, "tmp");
         Reports = Path.Combine(directory, "reports");
     }
 
@@ -37,12 +37,12 @@ public sealed class BatchPlace
     /// <summary>A reports directory of the batch's own, for a driver that writes files there.</summary>
     public string Reports { get; }
 
-    /// <summary>Makes <paramref name="work"/>'s place under <paramref name="root"/> (the tier's batches directory) for run <paramref name="run"/>.</summary>
-    public static BatchPlace Make(string root, string run, string tier, string work)
+    /// <summary>Makes <paramref name="work"/>'s place under <paramref name="root"/> (the tier's batches directory) for run <paramref name="run"/>, its temporary directory from <paramref name="temps"/>.</summary>
+    public static BatchPlace Make(string root, string run, string tier, string work, BatchTemp temps)
     {
         var name = Clean($"{(run.Length > 6 ? run[^6..] : run)}-{tier}-{work}");
-        var place = new BatchPlace(name, Path.Combine(root, Clean(work)));
-        System.IO.Directory.CreateDirectory(place.Temp);
+        var place = new BatchPlace(name, Path.Combine(root, Clean(work)), temps.Next());
+        BatchTemp.Make(place.Temp);
         System.IO.Directory.CreateDirectory(place.Reports);
         return place;
     }
@@ -79,7 +79,7 @@ public sealed class BatchPlace
     {
         try
         {
-            System.IO.Directory.CreateDirectory(Temp);
+            BatchTemp.Make(Temp);
             return [.. System.IO.Directory.EnumerateFileSystemEntries(Temp)];
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
@@ -110,17 +110,23 @@ public sealed class BatchPlace
         }
     }
 
-    /// <summary>Removes the batch's directory; the reason when it could not (a file a process still holds, or one it may not remove).</summary>
+    /// <summary>Removes the batch's directories; the reason when it could not (a file a process still holds, or one it may not remove).</summary>
     public string? Remove()
+    {
+        string?[] left = [Remove(Temp), Remove(Directory)];
+        return left.Any(l => l is not null) ? string.Join("; ", left.OfType<string>()) : null;
+    }
+
+    private static string? Remove(string directory)
     {
         try
         {
-            if (System.IO.Directory.Exists(Directory)) System.IO.Directory.Delete(Directory, recursive: true);
+            if (System.IO.Directory.Exists(directory)) System.IO.Directory.Delete(directory, recursive: true);
             return null;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            return $"could not remove {Directory}: {e.Message}";
+            return $"could not remove {directory}: {e.Message}";
         }
     }
 

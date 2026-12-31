@@ -386,7 +386,7 @@ public sealed class ModelsTier(TestTier tier, Notifier notifier, TextWriter line
         string reports, Func<string, string?> environment, string root, string repo, CancellationToken ct)
     {
         await Task.Yield();
-        var place = result.Place ??= Batching.BatchPlace.Make(root, run, tier.Name, $"m{group.Index}");
+        var place = result.Place ??= Batching.BatchPlace.Make(root, run, tier.Name, $"m{group.Index}", processes.Temps);
         string? yielded = null;
         var variables = place.Variables(tierVariables);
         try
