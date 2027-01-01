@@ -560,6 +560,22 @@ the run naming the place and the secret's name; the run's answer names a quoted 
 characters of `A-Za-z0-9-._~` (none that JSON or XML escapes); a provisioner that makes another is
 refused. A report's subdirectories (a Playwright trace) are not read.
 
+**What a failed tier leaves.** A tier that ends other than `ok` or `vacuous` keeps its files in the checkout, in
+`.testwalk/failed/<tier>/`, and its line ends with that path, so a stack or a screenshot needs no second run. They are all the
+files of the tier's directory: `reports/`, `routes.jsonl`, and anything else written there. A driver that runs batches side by side
+has a reports directory per batch; those of a batch with a failure are in `reports/<batch>/` (`b3`, or `r7` for a retry). The next
+failed run of that tier replaces the folder. A passing run writes nothing and leaves an older failure's folder there, and so does a
+failure that wrote no file, so go by the path on the line. `.testwalk/` ignores itself in git.
+
+Some files are left out, and the line counts them by reason:
+- a file that holds one of the run's secrets, which each file is searched for first, in subdirectories and inside zip files too;
+- while the run holds a secret, a file that cannot be searched: another compressed format, an archive in a zip, or a Playwright HTML report (its data is a
+  zip in base64; the `json` or `junit` reporter and the traces are searched);
+- what does not fit in 100 MB a tier, a fixed limit. The reports and route records are taken first, then the rest from the smallest on.
+
+Symbolic links are not followed. A run stopped by a signal keeps nothing of the tier it was in.
+A tool that writes elsewhere, as Playwright does to `test-results`, has its files where it put them.
+
 `bundle "<dir>" "<max>"` names a directory relative to the repository's root (an absolute path or a
 `..` is refused) and is measured once the tier has exited 0, since a tier that failed is judged by
 its failures: every `.js` and `.css` file under it, links not followed, each gzipped at level 6 into
