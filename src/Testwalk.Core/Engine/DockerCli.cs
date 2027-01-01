@@ -59,6 +59,10 @@ public sealed class DockerCli(string docker)
         decimal.Parse((await RunAsync(["container", "inspect", "-f", "{{.HostConfig.NanoCpus}}", container], null, ct)).Trim(), CultureInfo.InvariantCulture)
             / 1_000_000_000;
 
+    /// <summary>How many bytes of memory <paramref name="container"/> may use; 0 when it has no limit.</summary>
+    public async Task<long> MemoryLimitAsync(string container, CancellationToken ct) =>
+        long.Parse((await RunAsync(["container", "inspect", "-f", "{{.HostConfig.Memory}}", container], null, ct)).Trim(), CultureInfo.InvariantCulture);
+
     /// <summary>The time slices of <paramref name="container"/> since it started, which runs; null when its cgroup does not say (cgroup v1).</summary>
     public async Task<CpuSlices?> CpuSlicesAsync(string container, CancellationToken ct)
     {

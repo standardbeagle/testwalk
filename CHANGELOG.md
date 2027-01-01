@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **`testwalk services up` no longer lowers a shared container's memory limit.** A limit above 2 GB that you or a project set with
+  `docker update` stays, and `up` names it ([docs/config.md](docs/config.md#host-test-services)).
 - **`testwalk fast` no longer passes unchecked when git cannot tell what changed.** With a `--base` that is no commit, outside git, before the
   first commit, or without a merge base with the remote, it now runs every fast check and says why
   ([docs/config.md](docs/config.md#testwalk-fast-the-checks-a-change-reaches)).

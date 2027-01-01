@@ -259,7 +259,7 @@ a docker health check (Postgres's `pg_isready`; Keycloak's `GET /realms/master` 
 `start-dev` builds itself then, 37 to 64 s on a dev machine. Inside the start period Postgres's check
 runs every 100 ms (`--health-start-interval`), so a start is seen healthy within a tenth of a
 second of Postgres accepting rather than up to a whole interval later. A stopped container is started, a running
-one kept, and a kept one takes its CPU limit and this build's memory caps and restart policy in place (`docker update`). `up` returns once every service is healthy and its admin login answered (Postgres
+one kept, and a kept one takes its CPU limit, this build's restart policy and at least 2 GB of memory in place (`docker update`; a higher memory limit stays, see below). `up` returns once every service is healthy and its admin login answered (Postgres
 `select 1`, Keycloak's admin token 200). `status` prints `<container>  <kind> <major>
 127.0.0.1:<port>  <health>  <n> CPUs, throttled in <n>% of its time slices since it started` per recorded service (a
 stopped one without the share) and exits 0 only when all are healthy, else 5
@@ -295,7 +295,12 @@ whole file, so add it only when every testwalk on the host is newer.
 A service at its limit is throttled: it waits for the rest of a time slice (0.1 s), and every run that uses it waits along. When that
 happened in more than a tenth of the service's slices between a run's start and its end, the run says so on stderr and in the `warnings` of
 `summary.json`. It changes no result. The counts are the container's own (`cpu.stat` of its cgroup, version 2); on a host with
-cgroup v1 `status` says `throttling not measured` and a run says nothing. Memory stays at 2 GB on every machine.
+cgroup v1 `status` says `throttling not measured` and a run says nothing.
+
+**The memory limit.** A service is made with 2 GB on every machine. On a container it keeps, `up` lets the higher of the container's own
+limit and 2 GB win: a lower limit, or none, becomes 2 GB, and a higher one that you or a project set with
+`docker update --memory 3g --memory-swap 3g` stays, and `up` names it. In each case `up` sets the swap limit to the same value, so the
+container gets no swap. A container that is removed and made again starts at 2 GB.
 
 A Postgres container keeps its data in the unnamed volume docker makes for it, since the Postgres images declare one. The
 volume lasts as long as its container: `up` removes a container that was created but never started with `docker rm -v`, which
@@ -304,7 +309,7 @@ takes that container's unnamed volumes and leaves every volume that has a name. 
 two other places it could be:
 
 - A tmpfs loses its data when the container stops, and a service stops two minutes after its last run, so every start would
-  begin without the projects' migrated templates. It also counts against the container's 2 GB of memory, which all runs on
+  begin without the projects' migrated templates. It also counts against the container's memory limit (2 GB unless raised), which all runs on
   the host share.
 - A named volume stays behind even with `-v`, so whoever removes a container, tman included, would have to remove the
   volume in a second step.
