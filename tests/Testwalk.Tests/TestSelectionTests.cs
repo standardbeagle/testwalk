@@ -133,14 +133,17 @@ public sealed class TestSelectionTests : IDisposable
     public void Ctest_is_kept_to_names_which_its_junit_has_twice()
     {
         GtestFiles();
-        Write("cpp/CMakeLists.txt", "add_test(NAME smoke-run COMMAND smoke)\n");
+        Write("cpp/CMakeLists.txt", "add_test(NAME smoke-run COMMAND smoke)\nadd_test(NAME \"all (spaced)\" COMMAND smoke)\n");
         string[] Of(string item) => Filters("ctest", "cpp/*", ["ctest"], item)?[1..]!;
 
-        Assert.Equal(["-R", "^(smoke-run)$"], Of("cpp/CMakeLists.txt"));
-        Assert.Equal(["-R", @"^(Math\.Adds|.*Ranges\.Holds/.*|.*Boxes/.*\.Opens.*)$"], Of("cpp/math_test.cpp"));
+        Assert.Equal(["-R", @"^(smoke-run|all\ \(spaced\))$"], Of("cpp/CMakeLists.txt"));
+        Assert.Equal(["-R", @"^(Math\.Adds|.*Ranges\.Holds/.*|.*Boxes/.*\.Opens.*|.*Boxes\.Opens<.*)$"], Of("cpp/math_test.cpp"));
         Assert.Equal(["-R", "^(smoke-run)$"], Of("smoke-run.smoke-run"));
         Assert.Equal(["-R", @"^(Math\.Adds)$"], Of("Math.Adds.Math.Adds"));
         Assert.Equal(["-R", @"^(Small/Ranges\.Holds/0)$"], Of("Small/Ranges.Holds/0.Small/Ranges.Holds/0"));
+        // CMake names a parameterised test by its printed value and a typed one by its type.
+        Assert.Equal(["-R", @"^(Small/Ranges\.Holds/1\.5)$"], Of("Small/Ranges.Holds/1.5.Small/Ranges.Holds/1.5"));
+        Assert.Equal(["-R", @"^(Boxes\.Opens<int>)$"], Of("Boxes.Opens<int>.Boxes.Opens<int>"));
         Assert.Null(Of("gone.gone"));
         // A project's own CMake function may name a test, so any whole word of the file counts.
         Write("cpp/more.cmake", "shop_test(till-opens till.cpp)\n");
@@ -165,7 +168,9 @@ public sealed class TestSelectionTests : IDisposable
         Assert.Equal(["--testNamePattern", Full("web/src/cart.test.ts")], [byReport[0], byReport[2]]);
         Assert.Matches(byReport[1], "cart adds (two)");
         Assert.DoesNotMatch(byReport[1], "cart adds (two) again");
-        Assert.Equal(byReport, Of("cart > adds (two)"));
+        Assert.DoesNotMatch(byReport[1], "old cart adds (two)");
+        // Without its file, it may be the end of a longer title.
+        Assert.Matches(Of("cart > adds (two)")[1], "old cart adds (two)");
         // A whole file beside a title: no pattern, which would hold for the file too.
         Assert.Equal([Full("web/src/old/cart.test.ts"), Full("web/src/cart.test.ts")], Of("web/src/old/cart.test.ts", "cart > adds (two)"));
         Assert.Null(Of("Shop.Tests.OrderTests.Creates"));
@@ -183,6 +188,7 @@ public sealed class TestSelectionTests : IDisposable
         Assert.Equal(["--grep", file], [byReport[0], byReport[2]]);
         Assert.Matches(byReport[1], "chromium pay.spec.ts pay by card @smoke");
         Assert.DoesNotMatch(byReport[1], "chromium pay.spec.ts pay by cardboard");
+        Assert.DoesNotMatch(byReport[1], "chromium old/pay.spec.ts pay by card");
     }
 
     [Fact]

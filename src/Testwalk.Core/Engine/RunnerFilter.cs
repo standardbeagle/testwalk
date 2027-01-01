@@ -202,9 +202,9 @@ public static class RunnerFilter
         public static IEnumerable<GtestCase> In(TestFile file) => Declaration.Matches(file.Text).Select(m => new GtestCase(m.Groups["suite"].Value, m.Groups["test"].Value,
             m.Groups["kind"].Value is "TEST_P" or "TYPED_TEST_P", m.Groups["kind"].Value.StartsWith("TYPED", StringComparison.Ordinal)));
 
-        /// <summary>Whether <paramref name="name"/> (<c>Prefix/Suite.Test/0</c>) is a run of this test.</summary>
-        public bool Runs(string name) => name.IndexOf('.') is var dot and > 0 && dot == name.LastIndexOf('.')
-            && name[..dot].Split('/').Contains(Suite) && name[(dot + 1)..].Split('/')[0] == Test;
+        /// <summary>Whether <paramref name="name"/> (<c>Prefix/Suite.Test/0</c>, or <c>Suite.Test&lt;int&gt;</c> as CMake names a typed one) is a run of this test.</summary>
+        public bool Runs(string name) => name.IndexOf('.') is var dot and > 0
+            && name[..dot].Split('/').Contains(Suite) && name[(dot + 1)..].Split('/', '<')[0] == Test;
     }
 
     private sealed class Gtest : Runner
@@ -227,19 +227,22 @@ public static class RunnerFilter
     // CTest names a test itself (add_test) or after its GoogleTest (gtest_discover_tests). Its JUnit has the name as the class too.
     private sealed class Ctest : Runner
     {
-        private static readonly Regex AddTest = new(@"\badd_test\s*\(\s*(?:NAME\s+)?""?(?<name>[^\s"")$]+)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        private static readonly Regex AddTest = new(@"\badd_test\s*\(\s*(?:NAME\s+)?(?:""(?<name>[^""$]+)""|(?<name>[^\s""()$]+))", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
         public override int Budget => CtestDriver.PatternBudget;
 
         // CMake's expressions hold 32 groups, so a pattern has none.
         public override IEnumerable<Term> In(TestFile file) => AddTest.Matches(file.Text).Select(m => new Term(Regex.Escape(m.Groups["name"].Value)))
-            .Concat(GtestCase.In(file).Select(c => new Term(c.Types ? $".*{c.Suite}/.*\\.{c.Test}.*" : c.Parameters ? $".*{c.Suite}\\.{c.Test}/.*" : $"{c.Suite}\\.{c.Test}")));
+            .Concat(GtestCase.In(file).SelectMany<GtestCase, Term>(c => c.Types ? [new($".*{c.Suite}/.*\\.{c.Test}.*"), new($".*{c.Suite}\\.{c.Test}<.*")]
+                : [new(c.Parameters ? $".*{c.Suite}\\.{c.Test}/.*" : $"{c.Suite}\\.{c.Test}")]));
 
         public override IEnumerable<Term> Named(string name, ImmutableArray<TestFile> files)
         {
             var half = name.Length / 2;
-            string[] readings = name.Length % 2 == 1 && name[half] == '.' && name[..half] == name[(half + 1)..] ? [name, name[..half]] : [name];
-            return readings.Where(n => files.Any(f => GtestCase.In(f).Any(c => c.Runs(n)) || Regex.IsMatch(f.Text, $@"(?<![\w.-]){Regex.Escape(n)}(?![\w.-])")))
+            string[] readings = name.Length % 2 == 1 && name[half] == '.' && name[..half] == name[(half + 1)..] ? [name[..half], name] : [name];
+            // A declared test first: a suite and a test of one name (Twin.Twin) also read as a word printed twice.
+            var declared = readings.Where(n => files.Any(f => GtestCase.In(f).Any(c => c.Runs(n))));
+            return declared.Concat(readings.Where(n => files.Any(f => Regex.IsMatch(f.Text, $@"(?<![\w.-]){Regex.Escape(n)}(?![\w.-])"))))
                 .Take(1).Select(n => new Term(Regex.Escape(n)));
         }
 
@@ -260,11 +263,13 @@ public static class RunnerFilter
             if (placed.Length > 0)
             {
                 var longest = placed.Max(p => p.End!.Length);
-                return placed.Where(p => p.End!.Length == longest).Select(p => new Term(Title(name[longest..] is var rest && rest.Length == 0 ? "" : rest[0] == '.' ? rest[1..] : rest[3..]), File: p.File.Full));
+                var inFile = name[longest..] is not { Length: > 0 } rest ? "" : rest[0] == '.' ? rest[1..] : rest[3..];
+                return placed.Where(p => p.End!.Length == longest)
+                    .Select(p => new Term(inFile.Length == 0 ? "" : Start(p.End!) + Titles(inFile), File: p.File.Full));
             }
             // Without its file: those that hold the test's title as a string.
             var title = Regex.Escape(name.Split([" > ", " › "], StringSplitOptions.None)[^1]);
-            return files.Where(f => Regex.IsMatch(f.Text, $"(['\"`]){title}\\1")).Select(f => new Term(Title(name), File: f.Full));
+            return files.Where(f => Regex.IsMatch(f.Text, $"(['\"`]){title}\\1")).Select(f => new Term($"(^| ){Titles(name)}", File: f.Full));
         }
 
         private static IEnumerable<string> Ends(string path)
@@ -274,7 +279,10 @@ public static class RunnerFilter
         }
 
         // The runner matches the titles joined by spaces. One may hold the separator itself, so either is taken.
-        private string Title(string name) => name.Length == 0 ? "" : $"(^| ){Regex.Escape(name).Replace(Regex.Escape(between), $"( |{Regex.Escape(between)})", StringComparison.Ordinal)}";
+        private string Titles(string name) => Regex.Escape(name).Replace(Regex.Escape(between), $"( |{Regex.Escape(between)})", StringComparison.Ordinal);
+
+        /// <summary>What the runner matches ahead of the titles of a test in <paramref name="file"/>, so that no title that only ends the same is taken.</summary>
+        protected abstract string Start(string file);
 
         protected static ImmutableArray<string> Files(ImmutableArray<Term> terms) => [.. terms.Select(t => t.File!).Distinct()];
 
@@ -285,12 +293,18 @@ public static class RunnerFilter
 
     private sealed class Vitest() : Script(" > ")
     {
+        // Vitest 1 puts a space ahead of a title outside any describe.
+        protected override string Start(string file) => "^ ?";
+
         public override ImmutableArray<string> Run(ImmutableArray<string> run, ImmutableArray<Term> terms) =>
             [.. run, .. Pattern(terms, "$") is { } pattern ? ["--testNamePattern", pattern] : (string[])[], .. Files(terms)];
     }
 
     private sealed class Playwright() : Script(" › ")
     {
+        // The project's name and the file come first.
+        protected override string Start(string file) => $"(^| ){Regex.Escape(file)} ";
+
         // Its file arguments are expressions, and a test's tags follow its title.
         public override ImmutableArray<string> Run(ImmutableArray<string> run, ImmutableArray<Term> terms) =>
             [.. run, .. Pattern(terms, "( |$)") is { } pattern ? ["--grep", pattern] : (string[])[], .. Files(terms).Select(f => Regex.Escape(f.Replace('\\', '/')))];
