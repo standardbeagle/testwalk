@@ -83,7 +83,8 @@ process that ran it kept busy, and its memory. The next run books each batch wit
   every group on macOS and Windows, counts as a slot: two cores and 1 GB.
 - What a group is booked with rises at once and falls by half with each run. A crowded host makes a test look as if it used less, so the
   share of the time in which work on the host waited for a processor is taken out.
-- A batch that does not fit keeps its place, and one behind it that fits may start first.
+- A batch that does not fit keeps its place, and one behind it that fits may start first. A failed test's retry is the exception: while it
+  waits for room, no batch starts (since 0.9.1; in 0.9.0 batches could start ahead of it).
 - `slots N` and `--slots N` still say how many batches run at once, whatever they use. `slots 1` runs them in turn.
 
 Two parts of one group, the two of a Go package that is cut or a failed test's retry, never run at the same time. Two marks in a tier
@@ -287,8 +288,10 @@ now. It starts nothing. The new checkout holds only what git has, so install the
 
 ## Flakes and fail-fast
 
-A failed test runs again alone, `flake-retries` times (default 1; 0 turns it off), in another slot's process when
-the driver is `parallel` and there is more than one slot. One that passes is a flake:
+A failed test runs again alone, `flake-retries` times (default 1; 0 turns it off). The retry is the next thing to
+start, with and without `--fail-fast`: no batch starts ahead of it, and batches that fit may start beside it once it
+runs. It runs in another slot's process when the driver is `parallel` and another slot is idle, else in the slot
+where the test failed. One that passes is a flake:
 told as a `flake` event, disclosed in the result, marked in the history, and it does not fail the tier.
 
 `--fail-fast` (or `fail-fast` at the top of the file) ends a driver tier after the batch that held its first

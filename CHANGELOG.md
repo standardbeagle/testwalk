@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.1 (2027-01-01)
+
+- **`--fail-fast` stops on a small machine too.** In 0.9.0, once the history had measured the tests, batches could keep starting ahead of the
+  failed test's retry. On two cores the retry could run last, so the whole tier ran before `--fail-fast` knew that the failure was real. A retry
+  is now the next thing to start, also without `--fail-fast`: no batch starts while one waits. When every other slot is busy it runs in the slot
+  where the test failed, and doesn't wait for another ([docs/scheduling.md](docs/scheduling.md#flakes-and-fail-fast)).
+
 ## 0.9.0 (2026-12-31)
 
 - **Tests that mostly wait no longer hold a core.** On Linux testwalk measures the processor time and memory of each Go package and each

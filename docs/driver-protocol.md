@@ -118,7 +118,7 @@ drivers send it on Linux.
 testwalk sends one `run` per batch: the failure-first order cut into batches of about the tier's `batch-target`
 (20 s unless it says otherwise) from the history's seconds per test, a bucket boundary ending a batch, a group
 kept together unless it `splits` ([scheduling.md](scheduling.md#batches)). Then one `run` per failed test, alone, for each flake retry:
-to a `parallel` driver in another slot's process when there is one.
+to a `parallel` driver in another slot's process when another slot is idle.
 
 A batch whose driver exits mid-request, faults, answers `error`, says `void`, or sends no event for the tier's
 `batch-stall` (10 minutes unless it says otherwise) is **void**, not failed: its unreported tests are queued again,
