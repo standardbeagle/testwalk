@@ -3,6 +3,7 @@
 const D = await (await fetch('data.json')).json();
 const $ = (id) => document.getElementById(id);
 const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
+const time = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 const css = (el, name) => parseFloat(getComputedStyle(el).getPropertyValue(name));
 const EMPTY = '#155744', OK = '#74e6a6', BAD = '#ff5c1a';
@@ -79,6 +80,21 @@ window.stage = {
 	},
 	lane(i) { const li = $('lanes-path').querySelectorAll('li:not(.head)')[i], c = $('lanes-count'), n = Number(li.dataset.n), was = Number(c.lastChild.textContent); li.classList.add('in');
 		if (n > was) { li.classList.add(n > 1 ? 'wrong' : 'charge'); c.lastChild.textContent = n; c.className = n > 1 ? 'bad' : ''; } },
+	/** The suite as a row of blocks, as long as they took. `cut` breaks it into pieces; `order` moves the one that fails to where testwalk told it. */
+	suite(clock = false) { $('suite').className = `${$('suite').classList.contains('on') ? 'on' : ''} ${clock ? 'clock far' : ''}`; $('suite-tag').textContent = 'a real go test run, by package'; $('suite-clock').textContent = '0:00'; $('suite-first').textContent = clock ? `fails at ${time(D.failsAt)}` : 'first failure'; $('suite-first').style.setProperty('--at', D.failsAt / D.seconds * 100 + '%'); $('suite-row').innerHTML = D.row.map((b) => { const n = Math.max(1, Math.round((b.to - b.from) / .035)), w = (b.to - b.from) / n;
+		return Array.from({length: n}, (_, i) => `<i data-at="${b.from + i * w}" data-w="${w}" class="${b.bad && i === n - 1 ? 'broken' : ''} ${i ? '' : 'start'}" style="left:${(b.from + i * w) * 100}%;width:${w * 100}%"></i>`).join(''); }).join(''); },
+	cut() { $('suite').classList.add('cut'); },
+	order() { $('suite-tag').textContent = 'the same suite in batches (a sketch)'; const all = [...$('suite-row').children], bad = all.find((b) => b.classList.contains('broken')), rest = all.filter((b) => b !== bad).sort((a, b) => a.dataset.w - b.dataset.w);
+		let at = 0, put = false; for (const b of [...rest, null]) { if (!put && (at >= D.early - .03 || !b)) { bad.dataset.at = at; at += +bad.dataset.w; put = true; } if (b) { b.dataset.at = at; at += +b.dataset.w; } }
+		for (const b of all) b.style.left = b.dataset.at * 100 + '%'; },
+	/** Runs the row up to `to` (0 to 1) in `ms`; the block that fails turns red when the run has passed it. */
+	play(from, to, ms) { const all = [...$('suite-row').children], t0 = performance.now(); const step = () => { const x = from + (to - from) * Math.min(1, (performance.now() - t0) / ms); $('suite-clock').textContent = time(x * D.seconds);
+		for (const b of all) { const end = +b.dataset.at + +b.dataset.w; b.classList.toggle('now', +b.dataset.at <= x && end > x); if (end <= x + 1e-6 && !b.classList.contains('done')) { b.classList.add('done'); if (b.classList.contains('broken')) { const f = $('suite-first'); f.style.setProperty('--at', (+b.dataset.at + +b.dataset.w / 2) * 100 + '%'); $('suite').classList.toggle('far', +b.dataset.at > .5); $('suite').classList.add('told'); } } }
+		if (x < to) requestAnimationFrame(step); }; step(); },
+	fixing(ms) { const f = $('suite-fix'), b = document.querySelector('#suite-row .broken'); f.style.left = (+b.dataset.at + +b.dataset.w) * 100 + '%'; f.style.transitionDuration = ms + 'ms'; $('suite').classList.add('fix'); },
+	pairs() { const max = Math.max(...D.pairs.flatMap((p) => [p.testwalk, p.goTest])); $('pairs-list').innerHTML = D.pairs.map((p) => `<li class="${p.testwalk > p.goTest ? 'later' : ''}">${p.testwalk > p.goTest ? '<em>testwalk later here</em>' : ''}${[['tw', p.testwalk], ['go', p.goTest]].map(([c, v]) => `<div class="${c}" style="--w:${v / max}"><b></b><span>${Math.round(v)}</span></div>`).join('')}</li>`).join(''); },
+	pair(i) { $('pairs-list').children[i].classList.add('in'); }, mark() { $('pairs').classList.add('mark'); document.querySelector('.legend em').textContent = '2.8x is the median of the seven ratios'; },
+	all() { $('all-list').innerHTML = D.failed.map((t) => `<li>${esc(t)}</li>`).join(''); }, allOut(i) { $('all-list').children[i]?.classList.add('in'); }, desk() { $('all').classList.add('desk'); },
 	once() { $('lanes-count').className = 'good'; },
 };
 document.body.dataset.ready = '1';
