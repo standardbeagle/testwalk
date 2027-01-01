@@ -1,0 +1,16 @@
+{
+  "scene": "A user cancels a job; it shows Cancelled, then Completed.",
+  "tests": "All 5 unit tests pass; 4 of them run calls in sequence.",
+  "tests-then": "A test with overlapping calls passes or fails on timing.",
+  "why": "If the worker reads after cancel saves, it drops its result.",
+  "why-then": "If both read the running job first, the last save wins.",
+  "point": "Each side marks a pause point with 1 line before saving.",
+  "point-then": "The test holds the worker so cancel finishes first.",
+  "run": "A short file sets both sides' steps and the cancel rule.",
+  "run-last": "Across 5 runs, the same 6 fail with the same steps.",
+  "run-then": "testwalk runs 24 scenarios; 6 fail, each with its steps.",
+  "fix": "A 1-line fix refuses a save from an out-of-date copy.",
+  "fix-then": "All 24 pass; the job the user cancelled stays cancelled.",
+  "ship": "A normal .NET build omits the call; a test checks it.",
+  "limit": "testwalk checks your orders where you marked, not every race."
+}
