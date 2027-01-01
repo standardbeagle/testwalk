@@ -1,0 +1,59 @@
+{
+  "title": "He never signed in. He's an active member.",
+  "address": "dev.standardbeagle.com/testwalk/never-signed-in",
+  "app": {
+    "dir": "../../../samples/members",
+    "run": [
+      "python3",
+      "app.py",
+      "--port",
+      "{port}"
+    ],
+    "fix": "fix.diff"
+  },
+  "figures": {
+    "tests": 7,
+    "paths": 246,
+    "differ": 42
+  },
+  "lines": [
+    {
+      "id": "hook",
+      "say": "Jeff's listed as active, though he's <#0.2#> never signed in.",
+      "screen": "Jeff is active. He never signed in."
+    },
+    {
+      "id": "how",
+      "say": "Sally invites Jeff, removes him before he signs in, and restores him. He should be back to invited.",
+      "screen": "Jeff comes back active when he should be invited."
+    },
+    {
+      "id": "tests",
+      "say": "7 tests pass, because none restores somebody who never signed in.",
+      "screen": "7 tests pass because none restores anyone before sign-in."
+    },
+    {
+      "id": "model",
+      "say": "You write a short file: restoring a member who was only invited gives invited.",
+      "screen": "A short model says what should happen to members."
+    },
+    {
+      "id": "walk",
+      "say": "testwalk, a test runner, runs your tests and walks the real app along 246 paths. <#0.2#> 42 go wrong, and the shortest is invite, remove, restore.",
+      "screen": "testwalk walks 246 paths, and 42 go wrong."
+    },
+    {
+      "minimax": {
+        "emotion": "happy"
+      },
+      "id": "fix",
+      "say": "One line fixes it. All 246 pass, and Jeff's back to invited.",
+      "screen": "One line fixes it. All 246 pass, and Jeff's invited."
+    },
+    {
+      "id": "end",
+      "say": "Walk the paths between your tests.",
+      "screen": "Walk the paths between your tests."
+    }
+  ]
+}

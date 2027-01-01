@@ -4,7 +4,7 @@ description: "testwalk is a test runner: it runs your tests and paths from a sho
 template: splash
 hero:
   title: testwalk
-  tagline: testwalk is a test runner that runs your tests alongside paths from a short state model, showing the exact steps when your app disagrees.
+  tagline: "testwalk is a test runner for your existing suite, putting likely failures first and walking paths from a short state model against your app."
   image:
     file: ../../assets/icon.svg
   actions:
@@ -24,7 +24,24 @@ import DemoVideo from '../../components/DemoVideo.astro';
 import Lifecycle from '../../components/Lifecycle.astro';
 import { Card, CardGrid } from '@astrojs/starlight/components';
 
-<DemoVideo scene="testwalk-improvement" title="Keep your tests. Walk what's between them." description="Walking model paths against BeagleTerm finds two real faults the tests passed over, and checks both fixes." />
+Say a team app's seven unit tests all pass for the paths they check. In this film, Jeff gets removed before signing in and later restored, so he's listed as active. A short model beside those tests shows the exact steps.
+
+<DemoVideo scene="never-signed-in" title="A member listed as active before signing in" description="Walking 246 paths finds why a restored member is listed as active." />
+
+[See the real run and try this sample yourself](/testwalk/never-signed-in/)
+
+testwalk cuts your suite into independent [batches](/testwalk/concepts/failure-first/#batches), reordering them on its own. Under [tman](https://github.com/standardbeagle/tman), our open source process runner, it fits them to the room given and makes room again when the machine gets busy. Batches run side by side if the driver supports it (the .NET and Go ones do).
+
+## Two more short films
+
+<CardGrid>
+  <Card title="A payment retry that charges twice" icon="random">
+    A payment goes through twice because the key is saved after charging. A spec shows why with no shop running. [Watch the film](/testwalk/pay-again/)
+  </Card>
+  <Card title="Put the tests likeliest to fail first" icon="rocket">
+    Replaying seven broken CI commits in agnt, testwalk caught six of them sooner without changing the existing Go tests. [Watch the film](/testwalk/fails-first/)
+  </Card>
+</CardGrid>
 
 <span id="the-bug-in-the-video"></span>
 
@@ -63,7 +80,7 @@ def observe(member):
     return "None" if status == 404 else STATES.get(body["status"], body["status"])
 ```
 
-statewalk, testwalk's model checker, explores every state the model can reach. It writes one scenario for each
+testwalk starts statewalk, a separate open source model checker that explores every state the model can reach. It writes one scenario for each
 transition and each pair of transitions, each reached by the shortest route from the start, and refusal scenarios
 that try actions the model forbids: 18, 192 and 36 for this model. testwalk starts the app, runs them, and reports
 each mismatch as it comes:
@@ -76,6 +93,12 @@ FAIL models run members.kdl > remove jeff: Invited -> RemovedInvite, then restor
 ```
 
 That one wrong rule fails 42 of the 246 generated scenarios: every one that restores someone who never signed in.
+
+## A longer film
+
+If you'd like a longer look, this 3:19 film shows how testwalk walks model paths against BeagleTerm, our terminal app, and finds two real faults the existing tests passed over.
+
+<DemoVideo scene="testwalk-improvement" title="Keep your tests. Walk what's between them." description="Walking model paths against BeagleTerm finds two real faults the tests passed over, and checks both fixes." />
 
 ## Found in our own tools
 

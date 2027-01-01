@@ -18,7 +18,7 @@ access he never set up, and no new invitation. The model says a member restored 
 Invited. The app's seven unit tests pass; its restore test starts from a member who had already signed in.
 
 To find bugs like this, you write a short model of the lifecycle (states, actions, who may take them) and
-a small adapter that drives your app. testwalk's companion model checker,
+a small adapter that drives your app. A separate open source model checker that testwalk starts,
 [statewalk](https://github.com/standardbeagle/statewalk), explores every state the model can reach and writes one
 scenario for each transition and each pair of transitions, each reached by the shortest route from the start, plus
 refusal scenarios that try actions the model forbids. For the sample that is 246: 18 transitions, 192 pairs and 36

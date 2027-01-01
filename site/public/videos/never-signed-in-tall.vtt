@@ -1,0 +1,71 @@
+WEBVTT
+
+00:00:00.001 --> 00:00:01.254
+Jeff's listed as active,
+
+00:00:01.254 --> 00:00:01.828
+though he's
+
+00:00:02.128 --> 00:00:03.131
+never signed in.
+
+00:00:03.945 --> 00:00:05.120
+Sally invites Jeff,
+
+00:00:05.120 --> 00:00:06.419
+removes him before he
+
+00:00:06.419 --> 00:00:08.089
+signs in, and restores him.
+
+00:00:08.089 --> 00:00:09.882
+He should be back to invited.
+
+00:00:10.423 --> 00:00:11.686
+7 tests pass, because
+
+00:00:11.686 --> 00:00:13.009
+none restores somebody
+
+00:00:13.009 --> 00:00:14.212
+who never signed in.
+
+00:00:14.773 --> 00:00:16.099
+You write a short file:
+
+00:00:16.099 --> 00:00:17.598
+restoring a member who was
+
+00:00:17.598 --> 00:00:19.154
+only invited gives invited.
+
+00:00:19.704 --> 00:00:21.499
+testwalk, a test runner,
+
+00:00:21.499 --> 00:00:23.368
+runs your tests and walks
+
+00:00:23.368 --> 00:00:25.537
+the real app along 246 paths.
+
+00:00:25.837 --> 00:00:27.931
+42 go wrong, and the shortest
+
+00:00:27.931 --> 00:00:29.881
+is invite, remove, restore.
+
+00:00:30.929 --> 00:00:32.051
+One line fixes
+
+00:00:32.051 --> 00:00:33.413
+it. All 246 pass,
+
+00:00:33.413 --> 00:00:35.577
+and Jeff's back to invited.
+
+00:00:36.566 --> 00:00:37.420
+Walk the paths
+
+00:00:37.420 --> 00:00:38.579
+between your tests.
+
