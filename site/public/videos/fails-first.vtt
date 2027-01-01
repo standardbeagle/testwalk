@@ -1,0 +1,80 @@
+WEBVTT
+
+00:00:00.000 --> 00:00:01.357
+Say you push a change.
+
+00:00:01.357 --> 00:00:02.961
+CI starts your test suite,
+
+00:00:02.961 --> 00:00:04.010
+and now you wait.
+
+00:00:04.528 --> 00:00:06.437
+Your tests do their job and catch
+
+00:00:06.437 --> 00:00:08.172
+what broke, just near the end,
+
+00:00:08.172 --> 00:00:09.502
+so the news comes late.
+
+00:00:09.991 --> 00:00:11.814
+testwalk runs your suite in smaller
+
+00:00:11.814 --> 00:00:13.741
+batches, using history of what failed
+
+00:00:13.741 --> 00:00:15.824
+or changed to put likely failures first.
+
+00:00:16.320 --> 00:00:17.545
+Now that failure shows
+
+00:00:17.545 --> 00:00:18.659
+up early in the log,
+
+00:00:18.659 --> 00:00:20.385
+so you or your coding assistant
+
+00:00:20.385 --> 00:00:22.222
+start fixing while the rest runs.
+
+00:00:22.721 --> 00:00:24.836
+We replayed seven commits that broke
+
+00:00:24.836 --> 00:00:27.127
+CI in agnt, our open source Go project.
+
+00:00:27.127 --> 00:00:29.125
+testwalk reached the first failure
+
+00:00:29.125 --> 00:00:30.711
+sooner than go test on six,
+
+00:00:30.711 --> 00:00:32.356
+and later on one. Typically,
+
+00:00:32.356 --> 00:00:33.825
+it came 2.8 times sooner.
+
+00:00:34.942 --> 00:00:36.447
+CI still runs to the end,
+
+00:00:36.447 --> 00:00:37.771
+so your assistant gets
+
+00:00:37.771 --> 00:00:39.758
+every failure to fix in one pass.
+
+00:00:39.758 --> 00:00:41.684
+Locally, --fail-fast stops after
+
+00:00:41.684 --> 00:00:43.851
+the first batch with a real failure.
+
+00:00:45.033 --> 00:00:46.907
+Replay one of the seven commits,
+
+00:00:46.907 --> 00:00:48.079
+and set testwalk up.
+
