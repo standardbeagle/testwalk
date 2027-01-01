@@ -4,12 +4,18 @@ namespace Testwalk.Batching;
 public sealed record SlotPlan(int Slots, string Why);
 
 /// <summary>
-/// What one slot is counted as. A driver tier's batch runs a test tool that is itself parallel (xUnit runs its
+/// What one slot is counted as, and what a batch of a group nobody has measured is booked with. A driver tier's batch runs a test tool that is itself parallel (xUnit runs its
 /// collections side by side): two cores. A models tier's batch is one statewalk process and its driver, which step
 /// one scenario at a time: one core.
 /// </summary>
-public sealed record SlotCost(int Cores, int MemMb)
+public sealed record SlotCost(double Cores, int MemMb)
 {
+    /// <summary>The least a batch is booked with, however little its tests do: its driver and its tool start, and wait, too.</summary>
+    public static SlotCost Least { get; } = new(0.1, 128);
+
+    /// <summary>A group that keeps less than this much of a core busy mostly waits.</summary>
+    public const double MostlyWaits = 0.2;
+
     public static SlotCost Driver { get; } = new(2, 1024);
 
     public static SlotCost Model { get; } = new(1, 768);
@@ -30,7 +36,7 @@ public static class SlotCount
     {
         var per = (cost ?? SlotCost.Driver).Cores;
         if (configured is { } n) return new(Math.Clamp(n, 1, Max), $"{n} configured");
-        var slots = Math.Clamp(cores / per, 1, Max);
+        var slots = Math.Clamp((int)(cores / per), 1, Max);
         return new(slots, $"{cores} cores, {per} a slot");
     }
 }

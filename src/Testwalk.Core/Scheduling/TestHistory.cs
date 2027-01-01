@@ -17,10 +17,20 @@ public sealed record TestRecord(
 {
     /// <summary>A test is a known flake once it has failed and then passed alone, until it has passed this many times in a row.</summary>
     public bool IsFlake => FlakeMarks > 0;
+
+    /// <summary>The cores that the tool process it runs in keeps busy (<see cref="Drivers.ToolCost.Cores"/>); null when never measured.</summary>
+    public double? Cores { get; init; }
+
+    /// <summary>The most memory that process and those below it held, in MB; null when never measured.</summary>
+    public int? MemMb { get; init; }
 }
 
 /// <summary>One result to remember: the test, its tier and file, its outcome and seconds, and whether it was a flake.</summary>
-public sealed record TestObservation(string Tier, string Id, string? File, char Outcome, double? Seconds);
+public sealed record TestObservation(string Tier, string Id, string? File, char Outcome, double? Seconds)
+{
+    /// <summary>What the tool process that ran it took; null when that was not measured, or it ran the test alone, as a retry.</summary>
+    public Drivers.ToolCost? Cost { get; init; }
+}
 
 /// <summary>
 /// The repository's test history: a bounded store that prunes itself. One JSON file per repository under
@@ -122,8 +132,13 @@ public sealed partial class TestHistory
             LastSeen = now,
             LastFail = o.Outcome is 'F' or 'K' ? now : record.LastFail,
             FlakeMarks = flakes,
+            Cores = o.Cost is { } cost ? Eased(record.Cores, Math.Round(cost.Cores, 3)) : record.Cores,
+            MemMb = o.Cost?.MemMb is { } mem ? (int)Eased(record.MemMb, mem) : record.MemMb,
         };
     }
+
+    // What a group is booked with rises at once and falls by half: one booked for too little slows the others, one for too much only waits.
+    private static double Eased(double? before, double now) => before is { } old && old > now ? (old + now) / 2 : now;
 
     /// <summary>Drops what was not seen for <see cref="MaxAge"/>, then the least recently seen past <see cref="MaxTests"/>.</summary>
     public void Prune(DateTimeOffset now)

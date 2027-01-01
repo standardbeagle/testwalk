@@ -49,11 +49,11 @@ public sealed class DriverClient(DriverProcess process, string name) : IAsyncDis
 
     /// <summary>
     /// Runs <paramref name="ids"/> in that order as far as the driver can, calling <paramref name="onEvent"/>
-    /// for each test the moment its event arrives; returns the driver's exit for the batch, the output it gave, and
+    /// for each test the moment its event arrives and <paramref name="onCost"/> for what each tool process took; returns the driver's exit for the batch, the output it gave, and
     /// its <c>void</c>: why the tests it did not report never ran (its tool was killed from outside), if it says so.
     /// </summary>
     public async Task<DriverDone> RunAsync(IReadOnlyList<string> ids, string reports, Func<DriverEvent, Task> onEvent,
-        CancellationToken ct)
+        CancellationToken ct, Action<ToolCost>? onCost = null)
     {
         var id = ++_next;
         await process.SendAsync(DriverProtocol.Line(new JsonObject
@@ -68,10 +68,13 @@ public sealed class DriverClient(DriverProcess process, string name) : IAsyncDis
                 case "event":
                     await onEvent(DriverReplies.Event(reply));
                     break;
+                case "cost":
+                    onCost?.Invoke(DriverReplies.Cost(reply));
+                    break;
                 case "done":
                     return new DriverDone(reply["exitCode"]?.GetValue<int>() ?? 0, reply["output"]?.GetValue<string>(), reply["void"]?.GetValue<string>());
                 default:
-                    throw new DriverFaultException($"driver {Name} answered run with '{reply["op"]}', not event or done");
+                    throw new DriverFaultException($"driver {Name} answered run with '{reply["op"]}', not event, cost or done");
             }
         }
     }

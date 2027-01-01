@@ -20,6 +20,9 @@ public interface IRunProcesses
     /// <summary>The resident memory of every process below this one now, summed; null where the system's is not measured.</summary>
     long? ResidentBytes();
 
+    /// <summary>The processor time of every process below this one that has ended; null where the system's is not measured.</summary>
+    TimeSpan? EndedProcessorTime();
+
     /// <summary>From now on this process is a run's runner: what the run leaves behind stays findable until the result is disposed.</summary>
     IDisposable? Adopt();
 

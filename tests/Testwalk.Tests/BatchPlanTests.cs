@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using Testwalk.Batching;
+using Testwalk.Config;
 using Testwalk.Drivers;
 using Testwalk.Scheduling;
 
@@ -189,5 +190,61 @@ public sealed class BatchPlanTests
 
         Assert.Equal(2, BatchPlan.Cut(order, Twenty, 1).Length);
         Assert.Equal(8, BatchPlan.Cut(order, TimeSpan.FromSeconds(5), 1).Length);
+    }
+
+    private static ScheduledTest Used(string id, double seconds, double cores, int memMb, string group) =>
+        T(id, seconds, group: group) with { Cores = cores, MemMb = memMb };
+
+    [Fact]
+    public void A_batch_is_booked_with_the_most_that_one_of_its_groups_uses_and_a_slot_when_nobody_measured_it()
+    {
+        var measured = BatchPlan.Cut([Used("a", 2, 1.2, 300, "a"), Used("b", 2, 0.7, 900, "b"), T("b.new", 2, group: "b")], Twenty, 1);
+        var unknown = BatchPlan.Cut([Used("a", 2, 1.2, 300, "a"), T("c", 2, group: "c")], Twenty, 1);
+        var least = BatchPlan.Cut([Used("w", 9, 0.01, 5, "w")], Twenty, 1);
+
+        Assert.Equal(new SlotCost(1.2, 900), measured[0].Cost);
+        Assert.Equal(SlotCost.Driver, unknown[0].Cost);
+        Assert.Equal(SlotCost.Least, least[0].Cost);
+    }
+
+    [Fact]
+    public void A_group_that_mostly_waits_shares_no_batch_with_one_that_computes()
+    {
+        var order = ImmutableArray.Create(Used("w1", 2, 0.05, 50, "w1"), Used("w2", 2, 0.05, 50, "w2"), Used("c", 2, 1, 50, "c"));
+
+        Assert.Equal([["w1", "w2"], ["c"]], Ids(BatchPlan.Cut(order, Twenty, 1)));
+    }
+
+    [Fact]
+    public void Groups_that_mostly_wait_share_a_batch_only_for_a_few_seconds()
+    {
+        var order = ImmutableArray.Create(Used("w1", 9, 0.05, 50, "w1"), Used("w2", 9, 0.05, 50, "w2"), Used("w3", 2, 0.05, 50, "w3"), Used("w4", 2, 0.05, 50, "w4"),
+            Used("c1", 9, 1, 50, "c1"), Used("c2", 9, 1, 50, "c2"));
+
+        Assert.Equal([["w1"], ["w2"], ["w3", "w4"], ["c1", "c2"]], Ids(BatchPlan.Cut(order, Twenty, 1)));
+    }
+
+    [Fact]
+    public void A_group_marked_alone_is_a_batch_of_its_own_and_one_side_by_side_holds_nothing()
+    {
+        static PathGlob Glob(string pattern) => PathGlob.TryParse(pattern, out _)!;
+        var marks = new GroupMarks([Glob("**/daemon")], [Glob("**/parser")]);
+        var order = ImmutableArray.Create(T("a", 1, group: "x/a"), T("d", 1, group: "x/daemon"), T("p", 1, group: "x/parser"));
+
+        var batches = BatchPlan.Cut(order, Twenty, 1, marks);
+
+        Assert.Equal([["a"], ["d"], ["p"]], Ids(batches));
+        Assert.Equal([false, true, false], batches.Select(b => b.Alone));
+        Assert.Equal("x/a", Assert.Single(batches[0].Holds));
+        Assert.Empty(batches[2].Holds);
+        Assert.Equal(["**/parser"], marks.Unmatched(["x/daemon"]).ToArray());
+    }
+
+    [Fact]
+    public void Time_spent_waiting_makes_the_batches_of_a_long_tier_no_longer()
+    {
+        var waits = ImmutableArray.CreateRange(Enumerable.Range(0, 40).Select(i => Used($"w{i}", 30, 0.05, 50, $"w{i}")));
+
+        Assert.Equal(Twenty, BatchPlan.TargetFor(waits, 2));
     }
 }

@@ -148,6 +148,17 @@ public sealed partial class TestPlanFileTests
     }
 
     [Fact]
+    public void A_driver_tier_marks_the_groups_that_run_alone_and_those_whose_parts_may_run_side_by_side()
+    {
+        var marks = TestPlanFile.Read("tier \"unit\" {\n  driver \"go\"\n  alone \"**/daemon\" \"**/cmd/**\"\n  side-by-side \"**/parser\"\n}\n").Tiers[0].Marks;
+
+        Assert.True(marks.RunsAlone("example.com/x/daemon"));
+        Assert.True(marks.RunsAlone("example.com/x/cmd/serve"));
+        Assert.False(marks.RunsAlone("example.com/x/parser"));
+        Assert.True(marks.RunsSideBySide("example.com/x/parser"));
+    }
+
+    [Fact]
     public void A_file_with_no_module_has_an_empty_map() => Assert.True(TestPlanFile.Read(Unit).Modules.IsEmpty);
 
     private const string Unit = "tier \"unit\" {\n  run \"x\"\n  reports \"junit\"\n}\n";
@@ -191,6 +202,8 @@ public sealed partial class TestPlanFileTests
     [InlineData("tier \"unit\" {\n  run \"x\"\n  reports \"junit\"\n  select \"--filter\"\n}", 4, "select names no '{select}'")]
     [InlineData("tier \"unit\" {\n  run \"x\"\n  reports \"junit\"\n  named-only \"yes\"\n}", 4, "named-only takes no value")]
     [InlineData("tier \"unit\" {\n  run \"x\"\n  reports \"junit\"\n  query-cost 50\n}", 4, "query-cost takes no value: its lines are the runner's")]
+    [InlineData("tier \"unit\" {\n  driver \"go\"\n  alone\n}", 3, "alone needs a value")]
+    [InlineData("tier \"unit\" {\n  driver \"go\"\n  side-by-side \"\"\n}", 3, "side-by-side takes quoted non-empty strings only")]
     [InlineData(Unit + Unit, 5, "tier 'unit' is declared twice (first on line 1)")]
     [InlineData("tier \"Unit Tests\" {\n  run \"x\"\n  reports \"junit\"\n}", 1, "a tier takes one name")]
     [InlineData("budget \"2m\"\n", 1, "the file declares no tier")]

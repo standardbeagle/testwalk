@@ -22,6 +22,17 @@ public sealed class BatchesModelTests
         Assert.True(JsonDocument.Parse(ModelRun.Json(stdout)).RootElement.GetProperty("ok").GetBoolean(), stdout);
     }
 
+    [Fact]
+    public async Task Every_variant_breaks_the_rule_it_names()
+    {
+        using var temp = new TempDir();
+
+        var (exit, stdout, stderr) = await ModelRun.Statewalk(["check", Model, "--variants", "--out", temp.Path]);
+
+        Assert.True(exit == 0, $"{stdout}\n{stderr}");
+        Assert.Contains("booked-by-slots-alone", stdout);
+    }
+
     [Theory]
     // Work given back for its room is counted as a void: a few requests would stop the box.
     [InlineData("move from=\"In1\" to=\"Queued\" {", "move from=\"In1\" to=\"Queued\" {\n            effect machine=\"Box\" from=\"Open\" to=\"OneVoid\"", "a-void-was-a-void")]

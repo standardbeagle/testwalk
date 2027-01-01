@@ -70,7 +70,7 @@ public static partial class TestPlanFile
     private static readonly string[] TopLevel = ["budget", "setup-budget", "tolerance", "build", "postgres", "keycloak", "serve", "tier", ModuleMap.NodeName, Models.KnownUndriven.Node, "fail-fast", "notify", "notify-command"];
     private static readonly string[] TierNodes =
         ["run", "select", "select-join", "reports", "floor", "budget", "needs", "named-only", "route-p95", "per-call", "tolerance", "bundle", "playwright", "query-cost",
-         "driver", "driver-command", "flake-retries", "batch-target", "batch-stall", "slots", "statewalk", "kw", "tlc", "watch", "fast", "env", "build"];
+         "driver", "driver-command", "flake-retries", "batch-target", "batch-stall", "slots", "alone", "side-by-side", "statewalk", "kw", "tlc", "watch", "fast", "env", "build"];
 
     /// <summary>The services the placeholders in <paramref name="arg"/> name.</summary>
     public static IEnumerable<TestService> ServicesNamedBy(string arg) =>
@@ -374,7 +374,7 @@ public static partial class TestPlanFile
         var once = new Once();
         KdlNode? run = null, select = null, selectJoin = null, reports = null, floor = null, budget = null, needs = null,
             namedOnly = null, routeP95 = null, perCall = null, tolerance = null, bundle = null, playwright = null, queryCost = null,
-            driverNode = null, driverCommand = null, flakeRetries = null, batchTarget = null, batchStall = null, slotsNode = null, watch = null, fast = null;
+            driverNode = null, driverCommand = null, flakeRetries = null, batchTarget = null, batchStall = null, slotsNode = null, alone = null, sideBySide = null, watch = null, fast = null;
         var models = ImmutableArray.CreateBuilder<Models.ModelCheck>();
         var tierEnv = ImmutableArray.CreateBuilder<KeyValuePair<string, string>>();
         var tierBuilds = ImmutableArray.CreateBuilder<PlanCommand>();
@@ -464,6 +464,8 @@ public static partial class TestPlanFile
                 case "batch-target": batchTarget = child; break;
                 case "batch-stall": batchStall = child; break;
                 case "slots": slotsNode = child; break;
+                case "alone": alone = child; break;
+                case "side-by-side": sideBySide = child; break;
                 case "watch": watch = child; break;
                 case "fast": fast = child; break;
                 default: throw Unknown(child, $"tier '{name}'", TierNodes);
@@ -487,7 +489,7 @@ public static partial class TestPlanFile
 
         if (models.Count > 0)
         {
-            foreach (var other in new[] { run, select, driverNode, driverCommand, flakeRetries, batchTarget, batchStall }.OfType<KdlNode>())
+            foreach (var other in new[] { run, select, driverNode, driverCommand, flakeRetries, batchTarget, batchStall, alone, sideBySide }.OfType<KdlNode>())
                 throw new TestPlanRefusedException(other.Line, $"tier '{name}' runs model checks, which run and judge its models: it takes no `{other.Name}`");
             if (reports is not null && StringOf(reports) != "junit")
                 throw new TestPlanRefusedException(reports.Line, $"tier '{name}' runs model checks, whose results testwalk writes as junit: leave `reports` out or say junit");
@@ -517,7 +519,7 @@ public static partial class TestPlanFile
         }
         else if (flakeRetries is not null)
             throw new TestPlanRefusedException(flakeRetries.Line, "flake-retries retries a driver's failed tests alone; this tier has no driver");
-        else if (new[] { batchTarget, batchStall, models.Count > 0 ? null : slotsNode }.OfType<KdlNode>().FirstOrDefault() is { } batching)
+        else if (new[] { batchTarget, batchStall, alone, sideBySide, models.Count > 0 ? null : slotsNode }.OfType<KdlNode>().FirstOrDefault() is { } batching)
             throw new TestPlanRefusedException(batching.Line, $"{batching.Name} shapes the batches a driver runs; this tier has no driver");
         TimeSpan? stallAfter = null;
         if (batchStall is not null)
@@ -605,10 +607,8 @@ public static partial class TestPlanFile
         foreach (var (_, value) in tierEnv) CheckPlaceholders(value, node.Line, declared, tierNeeds, name, inSelect: false, inEnv: true, batch: tierDriver is not null || models.Count > 0);
         foreach (var build in tierBuilds)
             foreach (var arg in build.Argv) CheckPlaceholders(arg, build.Line, declared, tierNeeds, name, inSelect: false);
-        var watchGlobs = ImmutableArray.CreateBuilder<PathGlob>();
-        if (watch is not null)
-            foreach (var pattern in StringsOf(watch, atLeast: 1))
-                watchGlobs.Add(PathGlob.TryParse(pattern, out var why) ?? throw new TestPlanRefusedException(watch.Line, $"watch: {why}"));
+        static ImmutableArray<PathGlob> GlobsOf(KdlNode? globs) => globs is null ? [] :
+            [.. StringsOf(globs, atLeast: 1).Select(p => PathGlob.TryParse(p, out var why) ?? throw new TestPlanRefusedException(globs.Line, $"{globs.Name}: {why}"))];
         if (fast is not null && (fast.Children.Count != 0 || fast.Args is not [bool]))
             throw new TestPlanRefusedException(fast.Line, "fast takes #true or #false (`fast #true`): whether `testwalk fast` runs the tier whole when the change reaches it");
         if (fast is { Args: [true] } && models.Count > 0)
@@ -627,7 +627,8 @@ public static partial class TestPlanFile
             BatchStall = stallAfter,
             Slots = slotCount,
             Models = models.ToImmutable(),
-            Watch = watchGlobs.ToImmutable(),
+            Marks = new(GlobsOf(alone), GlobsOf(sideBySide)),
+            Watch = GlobsOf(watch),
             Env = tierEnv.ToImmutable(),
             Builds = tierBuilds.ToImmutable(),
             Fast = fast is { Args: [true] },

@@ -38,6 +38,12 @@ public sealed record ScheduledTest(DriverTest Test, Bucket Bucket, double FailCh
     /// <summary>Whether the history has timed the test: one it has not is counted as long when batches are cut.</summary>
     public bool Known { get; init; } = true;
 
+    /// <summary>The cores its group's tool process keeps busy, by the history; null when nobody measured it.</summary>
+    public double? Cores { get; init; }
+
+    /// <summary>The most memory that process held, in MB; null when nobody measured it.</summary>
+    public int? MemMb { get; init; }
+
     public const double MinSeconds = 0.01;
 }
 
@@ -75,7 +81,8 @@ public static class Scheduler
 
     public static ImmutableArray<ScheduledTest> Order(string tier, IEnumerable<DriverTest> tests, TestHistory history, ScheduleContext context)
     {
-        var scheduled = tests.Select(t => Place(tier, t, history.Find(tier, t.Id), context)).ToList();
+        var scheduled = tests.Select(t => (Test: t, Record: history.Find(tier, t.Id)))
+            .Select(t => Place(tier, t.Test, t.Record, context) with { Cores = t.Record?.Cores, MemMb = t.Record?.MemMb }).ToList();
         return
         [
             .. scheduled.Where(s => s.Bucket != Bucket.Rest)

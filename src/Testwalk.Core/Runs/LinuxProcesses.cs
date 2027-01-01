@@ -24,6 +24,8 @@ public sealed class LinuxProcesses : UnixProcesses
     public override long? ResidentBytes() =>
         ProcFs.Descendants(Environment.ProcessId, bornSince: Environment.ProcessId).Sum(p => p.ResidentPages) * Environment.SystemPageSize;
 
+    public override TimeSpan? EndedProcessorTime() => ProcFs.ReapedTime(Environment.ProcessId);
+
     public override IDisposable? Adopt()
     {
         // An orphan of the run (one that left its session and lost its parent) stays this process's

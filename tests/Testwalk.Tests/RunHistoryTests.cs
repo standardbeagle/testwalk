@@ -166,7 +166,9 @@ public sealed class RunRecordTests
         Assert.Equal((TestAdapters.Version, (string?)null), (Text(line, "testwalk"), Text(line, "statewalk")));
         Assert.Equal((Environment.MachineName, Environment.ProcessorCount), (Text(line, "host"), line.GetProperty("cores").GetInt32()));
         Assert.Equal("""{"mode":"run","tiers":null,"selected":0}""", line.GetProperty("selection").GetRawText());
-        Assert.Equal("""{"name":"unit","result":"ok","tests":2,"passed":2,"failed":0,"skipped":1,"flaky":0,"seconds":0.75,"wallSeconds":0,"leftOut":null,"firstFailureSeconds":null,"lastFailureSeconds":null}""",
+        var processor = line.GetProperty("tiers")[0].GetProperty("processorSeconds");
+        Assert.Equal(OperatingSystem.IsLinux() ? JsonValueKind.Number : JsonValueKind.Null, processor.ValueKind);
+        Assert.Equal("""{"name":"unit","result":"ok","tests":2,"passed":2,"failed":0,"skipped":1,"flaky":0,"seconds":0.75,"wallSeconds":0,"leftOut":null,"firstFailureSeconds":null,"lastFailureSeconds":null,"processorSeconds":""" + processor.GetRawText() + "}",
             line.GetProperty("tiers")[0].GetRawText());
         Assert.Equal("""[{"tier":"slow","why":"named-only, and not named with --tier","models":0}]""", line.GetProperty("notRun").GetRawText());
         var peak = line.GetProperty("peakMemoryMb");
