@@ -205,15 +205,16 @@ a host: it holds `test-services.kdl.lock` exclusively from before it reads the f
 health check, and another `up` meanwhile is refused (exit 2), since two would each write a password
 and only one of their containers would be made. The admin password reaches
 docker on stdin as an env file (`--env-file /dev/stdin`), never in argv. Each container runs with
-`--cpus 2 --memory 2g --memory-swap 2g --restart no` (Keycloak the same, its heap fixed at 1 GB), published on `127.0.0.1` only, and
+a CPU limit that follows the machine (below) and `--memory 2g --memory-swap 2g --restart no` (Keycloak the same, its heap fixed at 1 GB), published on `127.0.0.1` only, and
 a docker health check (Postgres's `pg_isready`; Keycloak's `GET /realms/master` over bash's
 `/dev/tcp`, since its image has no curl) whose start period bounds the first start: Keycloak's
 `start-dev` builds itself then, 37 to 64 s on a dev machine. Inside the start period Postgres's check
 runs every 100 ms (`--health-start-interval`), so a start is seen healthy within a tenth of a
 second of Postgres accepting rather than up to a whole interval later. A stopped container is started, a running
-one kept, and a kept one takes this build's caps and restart policy in place (`docker update`). `up` returns once every service is healthy and its admin login answered (Postgres
+one kept, and a kept one takes its CPU limit and this build's memory caps and restart policy in place (`docker update`). `up` returns once every service is healthy and its admin login answered (Postgres
 `select 1`, Keycloak's admin token 200). `status` prints `<container>  <kind> <major>
-127.0.0.1:<port>  <health>` per recorded service and exits 0 only when all are healthy, else 5
+127.0.0.1:<port>  <health>  <n> CPUs, throttled in <n>% of its time slices since it started` per recorded service (a
+stopped one without the share) and exits 0 only when all are healthy, else 5
 naming `up`. The file is KDL, one node per service:
 
 ```kdl
@@ -224,6 +225,29 @@ postgres "18" {
   admin-password "<64 hex characters>"
 }
 ```
+
+**The CPU limit.** Every run on the host shares the service, so its limit is a quarter of the cores docker has (`docker info`), and at
+least 2: 2 on a machine with 2 cores, 3 with 12, 8 with 32. `up` and the start of each run that uses the service give it to
+a container that exists with `docker update`, without a restart. They only raise it: a higher limit that you set with
+`docker update --cpus` stays. For a limit of your own, higher or lower, add `cpus` with a whole number to the service in the file:
+
+```kdl
+postgres "18" {
+  container "testwalk-test-pg18"
+  port 41873
+  admin-user "postgres"
+  admin-password "<64 hex characters>"
+  cpus 4
+}
+```
+
+`up` keeps the line, and docker refuses a number above the machine's cores. testwalk up to 0.8.0 does not know `cpus` and refuses the
+whole file, so add it only when every testwalk on the host is newer.
+
+A service at its limit is throttled: it waits for the rest of a time slice (0.1 s), and every run that uses it waits along. When that
+happened in more than a tenth of the service's slices between a run's start and its end, the run says so on stderr and in the `warnings` of
+`summary.json`. It changes no result. The counts are the container's own (`cpu.stat` of its cgroup, version 2); on a host with
+cgroup v1 `status` says `throttling not measured` and a run says nothing. Memory stays at 2 GB on every machine.
 
 A Postgres container keeps its data in the unnamed volume docker makes for it, since the Postgres images declare one. The
 volume lasts as long as its container: `up` removes a container that was created but never started with `docker rm -v`, which

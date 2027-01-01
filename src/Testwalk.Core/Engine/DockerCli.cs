@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using Testwalk.Reports;
 using Testwalk.Git;
 using Testwalk.Runs;
@@ -47,6 +48,22 @@ public sealed class DockerCli(string docker)
         }
         var parts = output.Stdout.Trim().Split('|');
         return (parts[0], parts[1], parts[2]);
+    }
+
+    /// <summary>The cores the docker daemon's machine has.</summary>
+    public async Task<int> CoresAsync(CancellationToken ct) =>
+        int.Parse((await RunAsync(["info", "-f", "{{.NCPU}}"], null, ct)).Trim(), CultureInfo.InvariantCulture);
+
+    /// <summary>How many CPUs <paramref name="container"/> may use; 0 when it has no limit.</summary>
+    public async Task<decimal> CpuLimitAsync(string container, CancellationToken ct) =>
+        decimal.Parse((await RunAsync(["container", "inspect", "-f", "{{.HostConfig.NanoCpus}}", container], null, ct)).Trim(), CultureInfo.InvariantCulture)
+            / 1_000_000_000;
+
+    /// <summary>The time slices of <paramref name="container"/> since it started, which runs; null when its cgroup does not say (cgroup v1).</summary>
+    public async Task<CpuSlices?> CpuSlicesAsync(string container, CancellationToken ct)
+    {
+        var output = await RunUncheckedAsync(["exec", container, "cat", "/sys/fs/cgroup/cpu.stat"], null, ct);
+        return output.ExitCode == 0 ? CpuSlices.Parse(output.Stdout) : null;
     }
 
     /// <summary>

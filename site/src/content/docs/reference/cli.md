@@ -87,7 +87,9 @@ result give how many tests or models were left out, and name the tiers that did 
 - `testwalk hook install` writes a git pre-commit hook that runs `testwalk fast --staged --events none`;
   `uninstall` removes it. A hook testwalk did not write is left alone.
 - `testwalk services up` starts this machine's shared Postgres and Keycloak containers, at the major versions
-  the repository's file declares (Postgres 18 and Keycloak 26 without one); `status` shows them. Each run makes
+  the repository's file declares (Postgres 18 and Keycloak 26 without one); `status` shows them. After testwalk 0.8.0 their CPU limit
+  is a quarter of the machine's cores and at least 2, `cpus` in `~/.config/testwalk/test-services.kdl` sets another, and `status`
+  shows the limit and how often the service was throttled at it. Each run makes
   its own database, roles and realm inside them, and drops them after. A Keycloak made with other settings than this
   version's is kept, and `up` prints how to make it again.
 

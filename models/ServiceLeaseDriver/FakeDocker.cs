@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using Testwalk.Engine;
 using Testwalk.Runs;
 
@@ -19,7 +20,16 @@ public sealed class FakeDocker : IDisposable
         read -r state life < state
         become() { echo "$1 $2" > "state.$$" && mv "state.$$" state; }
         case "$1" in
-          container) echo "$state|healthy|life-$life" ;;
+          container)
+            case "$4" in
+              *NanoCpus*) echo "$(cat cpus)000000000" ;;
+              *) echo "$state|healthy|life-$life" ;;
+            esac ;;
+          info) echo 32 ;;
+          update) [ "$2" = --cpus ] && echo "$3" > cpus ;;
+          exec)
+            echo "nr_periods $(cat periods)"
+            echo "nr_throttled $(cat throttled)" ;;
           start)
             if [ -e slow ]; then : > starting; sleep 0.5; fi
             [ "$state" = running ] || become running $((life + 1)) ;;
@@ -30,6 +40,8 @@ public sealed class FakeDocker : IDisposable
 
     public FakeDocker()
     {
+        Cpus = 2;
+        Slices(0, 0);
         File.WriteAllText(Path.Combine(Bin, "state"), "exited 0\n");
         var docker = Path.Combine(Bin, "docker");
         File.WriteAllText(docker, Script.Replace("\r", "", StringComparison.Ordinal));
@@ -43,6 +55,24 @@ public sealed class FakeDocker : IDisposable
     public DockerCli Cli { get; }
 
     public bool Running => File.ReadAllText(Path.Combine(Bin, "state")).StartsWith("running", StringComparison.Ordinal);
+
+    /// <summary>The container's CPU limit, on a machine of 32 cores.</summary>
+    public int Cpus
+    {
+        get => int.Parse(File.ReadAllText(CpusFile), CultureInfo.InvariantCulture);
+        init => File.WriteAllText(CpusFile, $"{value}\n");
+    }
+
+    /// <summary>The directory's file that holds how many of the container's time slices were <paramref name="name"/>; a tier's command may write it.</summary>
+    public string SlicesFile(string name) => Path.Combine(Bin, name);
+
+    public void Slices(long periods, long throttled)
+    {
+        File.WriteAllText(SlicesFile("periods"), $"{periods}\n");
+        File.WriteAllText(SlicesFile("throttled"), $"{throttled}\n");
+    }
+
+    private string CpusFile => Path.Combine(Bin, "cpus");
 
     public ProcStat[] Watchers() => LeaseWatchers.Of(Cli.Program);
 

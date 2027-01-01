@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Text.Json;
+using Testwalk.Reports;
 using Testwalk.Engine;
 using Testwalk.Runs;
 using Testwalk.ServiceLeases;
@@ -56,6 +58,38 @@ public sealed class ServiceLeaseTests
         Assert.False(docker.Running, "the service outlived the last run that used it");
         // What a killed run left is the next one's to reap.
         if (how == "is killed") await ground.Run("reap");
+    }
+
+    // The container has the 2 CPUs earlier versions gave it, on a machine of 32 cores, and 900 slices behind it that are not this run's.
+    [Theory]
+    [InlineData(1100, 11, false)]
+    [InlineData(1000, 12, true)]
+    public async Task A_run_raises_the_service_s_cpu_limit_and_says_when_it_was_throttled_in_over_a_tenth_of_its_slices(int periods, int throttled, bool says)
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(90));
+        using var docker = new FakeDocker();
+        docker.Slices(900, 1);
+        using var ground = await PostgresGround.Create("service-cpu", "one");
+        HostServicesFile.Write(HostServicesFile.PathUnder(ground.Home), [await SharedTestServices.Postgres() with { Container = FakeDocker.Container }]);
+        ground.Write("tests.sh", $"echo {periods} > '{docker.SlicesFile("periods")}'\necho {throttled} > '{docker.SlicesFile("throttled")}'\n" + ground.Read("tests.sh"));
+
+        await using var run = WorktrackProcess.Start("testwalk", [], new Dictionary<string, string>
+        {
+            ["HOME"] = ground.Home,
+            ["PATH"] = docker.Bin + ":" + Environment.GetEnvironmentVariable("PATH"),
+            ["TESTWALK_TMAN"] = "off",
+            [TestRun.ReportsVariable] = ground.Caller,
+        }, ground.Repo);
+        var exit = await run.Exited(deadline.Token);
+
+        Assert.True(exit == 0, run.Tail());
+        Assert.Equal(8, docker.Cpus);
+        using var summary = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(ground.Caller, TestRun.SummaryFile), deadline.Token));
+        string[] warnings = summary.RootElement.TryGetProperty("warnings", out var all) ? [.. all.EnumerateArray().Select(w => w.GetString()!)] : [];
+        var warned = $"{FakeDocker.Container} was throttled in 11% of its time slices during this run";
+        Assert.Equal(says, warnings.Any(w => w.StartsWith(warned, StringComparison.Ordinal)));
+        Assert.Equal(says, run.Lines.Any(l => l.Contains(warned, StringComparison.Ordinal)));
+        Assert.Equal(says, run.Lines.Any(l => l.Contains("was throttled", StringComparison.Ordinal)));
     }
 
     // A stop takes seconds: a run that comes meanwhile waits for it, and then starts the service again.

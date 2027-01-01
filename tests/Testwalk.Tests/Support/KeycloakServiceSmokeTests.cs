@@ -35,7 +35,7 @@ public sealed class KeycloakServiceSmokeTests(KeycloakServiceFixture services) :
         var status = await services.RunServices("status");
 
         Assert.True(status.Exit == 0, status.ToString());
-        Assert.Equal($"{keycloak.Container}  keycloak 26  127.0.0.1:{keycloak.Port}  healthy", status.Stdout.Trim());
+        Assert.Matches(await HostServicesFixture.HealthyStatusLine(keycloak), status.Stdout.Trim());
     }
 
     // Keycloak's JVM settings are its environment, fixed at creation; the label says which ones a container has.
