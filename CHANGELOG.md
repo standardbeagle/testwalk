@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.9.1 (2027-01-01)
 
 - **`--fail-fast` stops on a small machine too.** In 0.9.0, once the history had measured the tests, batches could keep starting ahead of the
   failed test's retry. On two cores the retry could run last, so the whole tier ran before `--fail-fast` knew that the failure was real. A retry
