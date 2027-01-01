@@ -35,8 +35,17 @@ public sealed class Admission
     /// <summary>Takes from the queue what may start now, each piece with the slot it runs in.</summary>
     public IEnumerable<(int Slot, WorkItem Item)> Start()
     {
-        for (var slot = 0; slot < _queue.Slots; slot++)
-            if (_queue.Take(slot) is { } item) yield return (slot, item);
+        // Once more after each round that took something: a slot that left a retry to another may take a batch when the retry has started.
+        for (var took = true; took;)
+        {
+            took = false;
+            for (var slot = 0; slot < _queue.Slots; slot++)
+                if (_queue.Take(slot) is { } item)
+                {
+                    took = true;
+                    yield return (slot, item);
+                }
+        }
     }
 
     /// <summary>Ends when the scheduler has given or taken room; <see cref="Refit"/> then goes by it.</summary>

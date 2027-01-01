@@ -157,7 +157,25 @@ public sealed class BatchQueueTests
     }
 
     [Fact]
-    public void A_retry_goes_ahead_of_the_batches_and_avoids_the_slot_that_failed_it()
+    public void A_retry_goes_ahead_of_the_batches_and_leaves_the_slot_that_failed_it_when_another_is_idle()
+    {
+        var queue = new BatchQueue([B(0, "a"), B(1, "b"), B(2, "c")]) { Slots = 2 };
+        queue.Take(0);
+        queue.Take(1);
+        queue.Finish(0);
+        queue.Finish(1);
+
+        queue.Retry("a", 0, 1, failedInSlot: 0);
+
+        Assert.Null(queue.Take(0));
+        var retry = queue.Take(1)!;
+        Assert.Equal(WorkKind.Retry, retry.Kind);
+        Assert.Equal(["a"], retry.Ids.ToArray());
+        Assert.Equal(["c"], queue.Take(0)!.Ids.ToArray());
+    }
+
+    [Fact]
+    public void A_retry_does_not_wait_for_a_busy_slot_but_runs_where_it_failed()
     {
         var queue = new BatchQueue([B(0, "a"), B(1, "b"), B(2, "c")]) { Slots = 2 };
         queue.Take(0);
@@ -166,11 +184,7 @@ public sealed class BatchQueueTests
 
         queue.Retry("a", 0, 1, failedInSlot: 0);
 
-        Assert.Equal(["c"], queue.Take(0)!.Ids.ToArray());
-        queue.Finish(1);
-        var retry = queue.Take(1)!;
-        Assert.Equal(WorkKind.Retry, retry.Kind);
-        Assert.Equal(["a"], retry.Ids.ToArray());
+        Assert.Equal(WorkKind.Retry, queue.Take(0)!.Kind);
     }
 
     [Fact]
@@ -299,5 +313,109 @@ public sealed class BatchQueueTests
         queue.Room = new Room(2, null, true);
 
         Assert.Equal([2], queue.Past.ToArray());
+    }
+
+    private static Batch[] BadThenSmall(int small) => [Measured(0, "bad", 1.5), .. Enumerable.Range(1, small).Select(i => Measured(i, $"s{i}", 1))];
+
+    // A tier's loop on a made clock, through the real admission: what started, in order, a retry as "<test> again". A batch of a
+    // test in fails takes 0.1 s and the others 3 s; a retry fails too, unless the test is in flakes.
+    private static (string[] Started, BatchQueue Queue) Run(Batch[] batches, double cores, bool failFast, string[] fails, params string[] flakes)
+    {
+        var queue = new BatchQueue(batches);
+        var admission = new Admission(new FixedCapacity(new SlotPlan(2, "made"), new Room(cores, 8192, false)), new RoomFile(null), SlotCost.Driver, queue, measured: true);
+        var running = new List<(double Ends, int Slot, WorkItem Item)>();
+        var started = new List<string>();
+        for (var now = 0.0; ;)
+        {
+            foreach (var (slot, item) in admission.Start())
+            {
+                running.Add((now + (fails.Contains(item.Ids[0]) ? 0.1 : 3), slot, item));
+                started.Add(item.Kind == WorkKind.Retry ? $"{item.Ids[0]} again" : item.Ids[0]);
+            }
+            if (queue.Finished) return ([.. started], queue);
+            var next = running.MinBy(r => r.Ends);
+            running.Remove(next);
+            now = next.Ends;
+            queue.Finish(next.Slot);
+            var id = next.Item.Ids[0];
+            if (!fails.Contains(id)) continue;
+            if (next.Item.Kind == WorkKind.Batch) queue.Retry(id, next.Item.Batch, 1, next.Slot);
+            else if (failFast && !flakes.Contains(id)) queue.Stop();
+        }
+    }
+
+    [Fact]
+    public void Fail_fast_on_two_cores_stops_after_the_retry_with_the_small_batches_left()
+    {
+        // The retry's 1.5 cores never fit beside a small batch: in 0.9.0 all eight ran ahead of it.
+        var (started, queue) = Run(BadThenSmall(8), cores: 2, failFast: true, fails: ["bad"]);
+
+        Assert.Equal(["bad", "bad again"], started);
+        Assert.Equal(8, queue.NotRunByStop);
+    }
+
+    [Fact]
+    public void After_a_retry_that_was_a_flake_the_run_goes_on_with_every_batch()
+    {
+        var (started, queue) = Run(BadThenSmall(3), cores: 2, failFast: true, fails: ["bad"], flakes: "bad");
+
+        Assert.Equal(["bad", "bad again", "s1", "s2", "s3"], started);
+        Assert.Equal(0, queue.NotRunByStop);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Two_failures_at_once_have_both_retries_ahead_of_every_batch(bool failFast)
+    {
+        var (started, queue) = Run([Measured(0, "x", 1.5), Measured(1, "y", 1.5), Measured(2, "s1", 1), Measured(3, "s2", 1)], cores: 3, failFast, fails: ["x", "y"]);
+
+        Assert.Equal(["x", "y", "x again", "y again"], started.Take(4));
+        Assert.Equal(failFast ? 4 : 6, started.Length);
+        Assert.Equal(failFast ? 2 : 0, queue.NotRunByStop);
+    }
+
+    [Fact]
+    public void While_a_retry_waits_for_more_room_than_is_free_beside_one_batch_no_batch_starts()
+    {
+        var queue = new BatchQueue(BadThenSmall(3)) { Slots = SlotCount.Max, Room = new Room(3, 8192, false) };
+        Assert.Equal(["bad", "s1"], TakeAll(queue));
+        queue.Room = new Room(2, 8192, false);
+        queue.Finish(0);
+        queue.Retry("bad", batch: 0, attempt: 1, failedInSlot: 0);
+
+        Assert.Empty(TakeAll(queue));   // s2 would fit beside s1, and the retry would wait for it too
+        queue.Finish(1);
+        Assert.Equal(["bad"], TakeAll(queue));
+    }
+
+    [Fact]
+    public void A_voided_retry_is_still_ahead_of_every_batch_and_so_is_one_queued_behind_a_voided_batch()
+    {
+        var queue = new BatchQueue(BadThenSmall(3)) { Slots = 3, Room = new Room(3, 8192, false) };
+        Assert.Equal(["bad", "s1"], TakeAll(queue));
+        queue.Room = new Room(2, 8192, false);
+        queue.Finish(0);
+        queue.Retry("bad", batch: 0, attempt: 1, failedInSlot: 0);
+        queue.Void(1, Reported(), Now);
+
+        Assert.Equal(["s1", "bad"], queue.QueuedTests.Take(2));
+        Assert.Equal(["bad"], TakeAll(queue));
+        var again = queue.Void(1, Reported(), Now).Requeued!;
+
+        Assert.Equal((WorkKind.Retry, 1, 1), (again.Kind, again.Attempt, again.AvoidSlot));
+        Assert.Equal(["bad"], TakeAll(queue));
+    }
+
+    [Fact]
+    public void The_slot_that_left_a_retry_to_another_takes_a_batch_in_the_same_start()
+    {
+        var queue = new BatchQueue([B(0, "a"), B(1, "b")]);
+        var admission = new Admission(new FixedCapacity(new SlotPlan(2, "made")), new RoomFile(null), SlotCost.Driver, queue);
+        queue.Take(0);
+        queue.Finish(0);
+        queue.Retry("a", batch: 0, attempt: 1, failedInSlot: 0);
+
+        Assert.Equal([(1, "a"), (0, "b")], admission.Start().Select(s => (s.Slot, s.Item.Ids[0])));
     }
 }

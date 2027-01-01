@@ -9,6 +9,9 @@
 // Whatever slots there are, a batch starts only beside what it may run beside. The Pair says how the two batches stand to each
 // other, set before anything runs: they fit together, or they do not, because their measured cores or memory are more than the
 // room, because they are parts of one group, or because one of them needs the machine alone. Then one waits for the other.
+// A batch that fails is run again, as a retry. It is the next thing to start: while one waits, for room or for a slot, no batch starts.
+// It leaves the slot where it failed to others while another slot is idle. A retry that is voided goes back to the front and is still a retry.
+// Not in the model: a retry of a batch that was voided before, and a retry that is yielded (tests/Testwalk.Tests/BatchQueueTests.cs has that).
 //   statewalk check batches.kdl --variants
 //   statewalk gen batches.kdl --out out/features
 //   statewalk run batches.kdl out/features --driver "dotnet BatchesDriver.dll"
@@ -34,6 +37,14 @@ machine "Box" {
     state "OneVoid" terminal=#true observe="takes work; one batch voided"
     state "Drained" terminal=#true observe="takes no more work"
     instance "box"
+}
+
+// Retries wait in the order they failed. Two can wait together only when one failed in each slot.
+machine "FirstFailure" {
+    state "None" initial=#true terminal=#true observe="no batch has failed"
+    state "InSlot1" terminal=#true observe="the first failure was in slot 1"
+    state "InSlot2" terminal=#true observe="the first failure was in slot 2"
+    instance "first"
 }
 
 machine "Room" {
@@ -87,7 +98,15 @@ machine "Batch" {
     state "Again1" observe="running again, in slot 1, after slot 2 voided it"
     state "Again2" observe="running again, in slot 2, after slot 1 voided it"
     state "Same1" observe="running again, in slot 1, which voided it: the only slot left"
-    state "Done" terminal=#true observe="ran with every test reported"
+    state "Retry1" observe="failed in slot 1; its retry is queued, avoiding slot 1"
+    state "Retry2" observe="failed in slot 2; its retry is queued, avoiding slot 2"
+    state "Retrying1" observe="its retry runs in slot 1"
+    state "Retrying2" observe="its retry runs in slot 2"
+    state "RetryBack1" observe="its retry was voided in slot 1, and is queued again at the front, avoiding slot 1"
+    state "RetryBack2" observe="its retry was voided in slot 2, and is queued again at the front, avoiding slot 2"
+    state "RetryAgain1" observe="its voided retry runs again, in slot 1"
+    state "RetryAgain2" observe="its voided retry runs again, in slot 2"
+    state "Done" terminal=#true observe="ran with every test reported; a retry, whether it passed or failed"
     state "GivenUp" terminal=#true observe="voided twice; its tests are the infrastructure's, never failed"
     state "Unrun" terminal=#true observe="still queued when the box drained"
     instance "b1"
@@ -105,7 +124,7 @@ machine "Batch" {
         move from="Back1" to="Same1" {
             effect machine="Slot1" from="Idle" to="Busy"
         }
-        requires "s1 is Idle and (pair is Fits or s2 is Idle) and not (box is Drained) and not (room is None) and (self is Back2 or (self is Back1 and room is One) or (self is Queued and count(Batch, Back2) == 0 and ((room is Two and not (pair is OneGroup)) or count(Batch, Back1) == 0) and (self == b1 or not (b1 is Queued))))"
+        requires "s1 is Idle and (pair is Fits or s2 is Idle) and not (box is Drained) and not (room is None) and count(Batch, Retry1) + count(Batch, Retry2) + count(Batch, RetryBack1) + count(Batch, RetryBack2) == 0 and (self is Back2 or (self is Back1 and room is One) or (self is Queued and count(Batch, Back2) == 0 and ((room is Two and not (pair is OneGroup)) or count(Batch, Back1) == 0) and (self == b1 or not (b1 is Queued))))"
         roles "system"
     }
     action "take2" {
@@ -115,7 +134,52 @@ machine "Batch" {
         move from="Back1" to="Again2" {
             effect machine="Slot2" from="Idle" to="Busy"
         }
-        requires "s2 is Idle and (pair is Fits or s1 is Idle) and not (box is Drained) and room is Two and (self is Back1 or (count(Batch, Back1) == 0 and (count(Batch, Back2) == 0 or not (pair is OneGroup)) and (self == b1 or not (b1 is Queued))))"
+        requires "s2 is Idle and (pair is Fits or s1 is Idle) and not (box is Drained) and room is Two and count(Batch, Retry1) + count(Batch, Retry2) + count(Batch, RetryBack1) + count(Batch, RetryBack2) == 0 and (self is Back1 or (count(Batch, Back1) == 0 and (count(Batch, Back2) == 0 or not (pair is OneGroup)) and (self == b1 or not (b1 is Queued))))"
+        roles "system"
+    }
+    // A slot takes the first queued retry it does not avoid; it avoids one only while the other slot is idle.
+    action "retry1" {
+        move from="Retry1" to="Retrying1" {
+            effect machine="Slot1" from="Idle" to="Busy"
+        }
+        move from="RetryBack1" to="RetryAgain1" {
+            effect machine="Slot1" from="Idle" to="Busy"
+        }
+        move from="Retry2" to="Retrying1" {
+            effect machine="Slot1" from="Idle" to="Busy"
+        }
+        move from="RetryBack2" to="RetryAgain1" {
+            effect machine="Slot1" from="Idle" to="Busy"
+        }
+        requires "s1 is Idle and (pair is Fits or s2 is Idle) and not (box is Drained) and not (room is None) and (self is RetryBack2 or (self is RetryBack1 and (room is One or s2 is Busy)) or (self is Retry2 and count(Batch, RetryBack2) == 0 and (room is Two or (count(Batch, RetryBack1) == 0 and (count(Batch, Retry1) == 0 or first is InSlot2)))) or (self is Retry1 and (room is One or s2 is Busy) and count(Batch, RetryBack1) + count(Batch, RetryBack2) == 0 and (count(Batch, Retry2) == 0 or first is InSlot1)))"
+        roles "system"
+    }
+    action "retry2" {
+        move from="Retry1" to="Retrying2" {
+            effect machine="Slot2" from="Idle" to="Busy"
+        }
+        move from="RetryBack1" to="RetryAgain2" {
+            effect machine="Slot2" from="Idle" to="Busy"
+        }
+        move from="Retry2" to="Retrying2" {
+            effect machine="Slot2" from="Idle" to="Busy"
+        }
+        move from="RetryBack2" to="RetryAgain2" {
+            effect machine="Slot2" from="Idle" to="Busy"
+        }
+        requires "s2 is Idle and (pair is Fits or s1 is Idle) and not (box is Drained) and room is Two and (self is RetryBack1 or (self is Retry1 and count(Batch, RetryBack1) == 0) or ((self is RetryBack2 or self is Retry2) and s1 is Busy))"
+        roles "system"
+    }
+    // Its test failed: the work ended, and the retry is queued ahead of every batch.
+    action "fail" {
+        move from="In1" to="Retry1" {
+            effect machine="Slot1" from="Busy" to="Idle"
+            effect machine="FirstFailure" from="None" to="InSlot1"
+        }
+        move from="In2" to="Retry2" {
+            effect machine="Slot2" from="Busy" to="Idle"
+            effect machine="FirstFailure" from="None" to="InSlot2"
+        }
         roles "system"
     }
     action "finish" {
@@ -132,6 +196,18 @@ machine "Batch" {
             effect machine="Slot2" from="Busy" to="Idle"
         }
         move from="Again2" to="Done" {
+            effect machine="Slot2" from="Busy" to="Idle"
+        }
+        move from="Retrying1" to="Done" {
+            effect machine="Slot1" from="Busy" to="Idle"
+        }
+        move from="Retrying2" to="Done" {
+            effect machine="Slot2" from="Busy" to="Idle"
+        }
+        move from="RetryAgain1" to="Done" {
+            effect machine="Slot1" from="Busy" to="Idle"
+        }
+        move from="RetryAgain2" to="Done" {
             effect machine="Slot2" from="Busy" to="Idle"
         }
         roles "system"
@@ -163,6 +239,26 @@ machine "Batch" {
             effect machine="Box" from="Open" to="OneVoid"
             effect machine="Box" from="OneVoid" to="Drained"
         }
+        move from="Retrying1" to="RetryBack1" {
+            effect machine="Slot1" from="Busy" to="Idle"
+            effect machine="Box" from="Open" to="OneVoid"
+            effect machine="Box" from="OneVoid" to="Drained"
+        }
+        move from="Retrying2" to="RetryBack2" {
+            effect machine="Slot2" from="Busy" to="Idle"
+            effect machine="Box" from="Open" to="OneVoid"
+            effect machine="Box" from="OneVoid" to="Drained"
+        }
+        move from="RetryAgain1" to="GivenUp" {
+            effect machine="Slot1" from="Busy" to="Idle"
+            effect machine="Box" from="Open" to="OneVoid"
+            effect machine="Box" from="OneVoid" to="Drained"
+        }
+        move from="RetryAgain2" to="GivenUp" {
+            effect machine="Slot2" from="Busy" to="Idle"
+            effect machine="Box" from="Open" to="OneVoid"
+            effect machine="Box" from="OneVoid" to="Drained"
+        }
         roles "system"
     }
     // Its room was asked for at once: it goes back as it was, the slot it avoids with it, and no void is counted.
@@ -189,28 +285,39 @@ machine "Batch" {
         move from="Queued" to="Unrun"
         move from="Back1" to="Unrun"
         move from="Back2" to="Unrun"
+        move from="Retry1" to="Unrun"
+        move from="Retry2" to="Unrun"
+        move from="RetryBack1" to="Unrun"
+        move from="RetryBack2" to="Unrun"
         requires "box is Drained"
         roles "system"
     }
 }
 
 // A slot runs one batch at a time, and a busy slot runs one.
-invariant "slot1-runs-one" "count(Batch, In1) + count(Batch, Again1) + count(Batch, Same1) <= 1"
-invariant "slot2-runs-one" "count(Batch, In2) + count(Batch, Again2) <= 1"
-invariant "slot1-busy-iff-running" "s1 is Busy => count(Batch, In1) + count(Batch, Again1) + count(Batch, Same1) == 1"
-invariant "slot2-busy-iff-running" "s2 is Busy => count(Batch, In2) + count(Batch, Again2) == 1"
+invariant "slot1-runs-one" "count(Batch, In1) + count(Batch, Again1) + count(Batch, Same1) + count(Batch, Retrying1) + count(Batch, RetryAgain1) <= 1"
+invariant "slot2-runs-one" "count(Batch, In2) + count(Batch, Again2) + count(Batch, Retrying2) + count(Batch, RetryAgain2) <= 1"
+invariant "slot1-busy-iff-running" "s1 is Busy => count(Batch, In1) + count(Batch, Again1) + count(Batch, Same1) + count(Batch, Retrying1) + count(Batch, RetryAgain1) == 1"
+invariant "slot2-busy-iff-running" "s2 is Busy => count(Batch, In2) + count(Batch, Again2) + count(Batch, Retrying2) + count(Batch, RetryAgain2) == 1"
 // A batch is given up only after a void drained the box (the second void is both).
 invariant "given-up-drains" "count(Batch, GivenUp) >= 1 => box is Drained"
 // Nothing is left unrun unless the box drained.
 invariant "unrun-only-when-drained" "count(Batch, Unrun) >= 1 => box is Drained"
 // Only a void counts as one: the batch it hit still shows it, or has ended.
-invariant "a-void-was-a-void" "box is OneVoid => count(Batch, Queued) + count(Batch, In1) + count(Batch, In2) <= 1"
+invariant "a-void-was-a-void" "box is OneVoid => count(Batch, Queued) + count(Batch, In1) + count(Batch, In2) + count(Batch, Retry1) + count(Batch, Retry2) + count(Batch, Retrying1) + count(Batch, Retrying2) <= 1"
 // Batches that do not fit together never run at once.
 invariant "never-beside-what-does-not-fit" "not (pair is Fits) => not (s1 is Busy and s2 is Busy)"
+// No batch starts ahead of a waiting retry. Where the two do not fit together, nothing ran beside the batch that failed, so whatever
+// runs while its retry waits was started ahead of it.
+invariant "a-waiting-retry-is-next" "not (pair is Fits) => not (count(Batch, Retry1) + count(Batch, Retry2) + count(Batch, RetryBack1) + count(Batch, RetryBack2) >= 1 and (s1 is Busy or s2 is Busy))"
 
 variant "booked-by-slots-alone" expect="never-beside-what-does-not-fit" description="a free slot takes the next batch, whatever runs in the other" {
-    change "Batch.take2" "requires" from="s2 is Idle and (pair is Fits or s1 is Idle) and not (box is Drained) and room is Two and (self is Back1 or (count(Batch, Back1) == 0 and (count(Batch, Back2) == 0 or not (pair is OneGroup)) and (self == b1 or not (b1 is Queued))))" to="s2 is Idle and not (box is Drained) and room is Two and (self is Back1 or (count(Batch, Back1) == 0 and (count(Batch, Back2) == 0 or not (pair is OneGroup)) and (self == b1 or not (b1 is Queued))))"
+    change "Batch.take2" "requires" from="s2 is Idle and (pair is Fits or s1 is Idle) and not (box is Drained) and room is Two and count(Batch, Retry1) + count(Batch, Retry2) + count(Batch, RetryBack1) + count(Batch, RetryBack2) == 0 and (self is Back1 or (count(Batch, Back1) == 0 and (count(Batch, Back2) == 0 or not (pair is OneGroup)) and (self == b1 or not (b1 is Queued))))" to="s2 is Idle and not (box is Drained) and room is Two and count(Batch, Retry1) + count(Batch, Retry2) + count(Batch, RetryBack1) + count(Batch, RetryBack2) == 0 and (self is Back1 or (count(Batch, Back1) == 0 and (count(Batch, Back2) == 0 or not (pair is OneGroup)) and (self == b1 or not (b1 is Queued))))"
 }
 variant "a-voided-batch-does-not-wait" expect="never-beside-what-does-not-fit" description="work that goes back to the front is taken without looking at what runs" {
-    change "Batch.take1" "requires" from="s1 is Idle and (pair is Fits or s2 is Idle) and not (box is Drained) and not (room is None) and (self is Back2 or (self is Back1 and room is One) or (self is Queued and count(Batch, Back2) == 0 and ((room is Two and not (pair is OneGroup)) or count(Batch, Back1) == 0) and (self == b1 or not (b1 is Queued))))" to="s1 is Idle and (pair is Fits or s2 is Idle or self is Back2) and not (box is Drained) and not (room is None) and (self is Back2 or (self is Back1 and room is One) or (self is Queued and count(Batch, Back2) == 0 and ((room is Two and not (pair is OneGroup)) or count(Batch, Back1) == 0) and (self == b1 or not (b1 is Queued))))"
+    change "Batch.take1" "requires" from="s1 is Idle and (pair is Fits or s2 is Idle) and not (box is Drained) and not (room is None) and count(Batch, Retry1) + count(Batch, Retry2) + count(Batch, RetryBack1) + count(Batch, RetryBack2) == 0 and (self is Back2 or (self is Back1 and room is One) or (self is Queued and count(Batch, Back2) == 0 and ((room is Two and not (pair is OneGroup)) or count(Batch, Back1) == 0) and (self == b1 or not (b1 is Queued))))" to="s1 is Idle and (pair is Fits or s2 is Idle or self is Back2) and not (box is Drained) and not (room is None) and count(Batch, Retry1) + count(Batch, Retry2) + count(Batch, RetryBack1) + count(Batch, RetryBack2) == 0 and (self is Back2 or (self is Back1 and room is One) or (self is Queued and count(Batch, Back2) == 0 and ((room is Two and not (pair is OneGroup)) or count(Batch, Back1) == 0) and (self == b1 or not (b1 is Queued))))"
+}
+// The fault of testwalk 0.9.0: with --fail-fast on two cores, every small batch ran before the retry that would have stopped the run.
+variant "a-batch-passes-a-waiting-retry" expect="a-waiting-retry-is-next" description="the slot that leaves a retry to the other takes the next batch" {
+    change "Batch.take1" "requires" from="s1 is Idle and (pair is Fits or s2 is Idle) and not (box is Drained) and not (room is None) and count(Batch, Retry1) + count(Batch, Retry2) + count(Batch, RetryBack1) + count(Batch, RetryBack2) == 0 and (self is Back2 or (self is Back1 and room is One) or (self is Queued and count(Batch, Back2) == 0 and ((room is Two and not (pair is OneGroup)) or count(Batch, Back1) == 0) and (self == b1 or not (b1 is Queued))))" to="s1 is Idle and (pair is Fits or s2 is Idle) and not (box is Drained) and not (room is None) and (self is Back2 or (self is Back1 and room is One) or (self is Queued and count(Batch, Back2) == 0 and ((room is Two and not (pair is OneGroup)) or count(Batch, Back1) == 0) and (self == b1 or not (b1 is Queued))))"
 }
