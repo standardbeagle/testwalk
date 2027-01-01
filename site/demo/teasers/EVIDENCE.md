@@ -59,7 +59,7 @@ had reported too. Seconds until then, the middle run of each:
 | testwalk splits a suite into batches | its own output, `11 batches of about 206.6 s`. A batch is a group of tests, not always one |
 | History: what failed or changed before | `concepts/failure-first.md` on the site |
 | CI still runs to the end and gives every failure | without `--fail-fast` a run goes on after a failure. The six failures listed in the film are those of a whole run on `cdb77fa04` |
-| `--fail-fast` is for the desk | `reference/cli.md`: stops a driver tier after the batch with its first failure that is not a flake |
+| `--fail-fast` is for the desk | `reference/cli.md`: stops a driver tier after the batch with its first failure that is not a flake. Run with 0.9.1 from nuget.org on 2 and on 4 cores: 8 of 9 tests not run. 0.9.0 ran on, on 2 cores |
 
 The long row in the film is one whole `go test` run on `cdb77fa04`: each block a package, as long as it took, in the order they
 ran, and the failure where it came, after 583 s. The clock runs through those same seconds, sped up, and the marker says 9:43. The chart has 610 s for this commit: the middle of two other runs, each stopped at the failure. After the cut the row is a drawing: the failing block stands where testwalk told it, at 46 s

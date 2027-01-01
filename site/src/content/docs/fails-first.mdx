@@ -31,7 +31,7 @@ We replayed seven commits that broke CI in agnt, our open source Go project, sto
 | `cee47807c` | 37 s | 42 s |
 | `308ad3776` | 159 s | 39 s |
 
-testwalk caught 6 sooner and 1 later, the typical one 2.8 times sooner. `308ad3776` came later, at 159 against 39 seconds. `go test` ran one package at a time, as agnt's CI does. The replays ran on 31 December 2026 with testwalk built from commit `0f1340139`, shortly before 0.9.0. Release 0.9.0 also runs Go packages side by side, and the seven cases weren't timed again.
+testwalk caught 6 sooner and 1 later, the typical one 2.8 times sooner. `308ad3776` came later, at 159 against 39 seconds. `go test` ran one package at a time, as agnt's CI does. The replays ran on 31 December 2026 with testwalk built from commit `0f1340139`, shortly before 0.9.0. Releases 0.9.0 and 0.9.1 also run Go packages side by side, and the seven cases weren't timed again with them.
 
 ## Try it yourself
 
@@ -50,7 +50,7 @@ testwalk                        # the whole suite, likeliest to fail first
 testwalk --fail-fast            # at your desk: stop once something really fails
 ```
 
-To let your coding assistant fix every failure in one pass, leave `--fail-fast` out in CI so the run finishes. GitHub marks jobs red only at the end, though failures log live. Use `--fail-fast` at your desk.
+To let your coding assistant fix every failure in one pass, leave `--fail-fast` out in CI so the run finishes. GitHub marks jobs red only at the end, though failures log live. Use `--fail-fast` at your desk. Because 0.9.0 could run on after a failure, you'll need testwalk 0.9.1 or newer.
 
 ## One short file
 
