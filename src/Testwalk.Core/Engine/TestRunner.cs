@@ -518,19 +518,8 @@ public sealed partial class TestRunner(TimeProvider time, TextWriter lines, ICpu
         try
         {
             ProcessOutput output;
-            // The tier's own builds, only when it runs: `--tier unit` never builds what `models` needs.
-            foreach (var build in tier.Builds)
-            {
-                var argv2 = build.Argv.Select(a => TierCommand.Replace(a, values.Placeholders(reports))).ToImmutableArray();
-                var built = await processes.RunAsync($"tier '{tier.Name}' build '{string.Join(' ', build.Argv)}'", argv2, variables, ct);
-                if (built.ExitCode == 0) continue;
-                var wall0 = time.GetElapsedTime(started);
-                if (TmanExit.Judge(built.ExitCode, built.Printed) is { } tman)
-                    return Unmeasured(tier, selection, wall0, new CheckResult.Stopped(built.ExitCode, $"tier '{tier.Name}': {tman.Detail}"));
-                return Unmeasured(tier, selection, wall0, new CheckResult.Fail([new Finding(tier.Name,
-                    $"its build '{string.Join(' ', build.Argv)}' (line {build.Line}) failed, exit {built.ExitCode}: {built.Cited(tier.Name)}",
-                    "fix the build; the tier does not run on a tree that does not build")]));
-            }
+            if (await BuildTierAsync(tier, processes, values.Placeholders(reports), variables, ct) is { } unbuilt)
+                return Unmeasured(tier, selection, time.GetElapsedTime(started), unbuilt);
             ImmutableArray<string> flakes = [];
             ImmutableArray<Models.ModelVerdict> models = [];
             var keptHere = 0;
@@ -547,15 +536,16 @@ public sealed partial class TestRunner(TimeProvider time, TextWriter lines, ICpu
                 var resolved = driver with { Args = [.. driver.Args.Select(a => TierCommand.Replace(a, placeholders))] };
                 var driverArgv = DriverArgv(resolved, request.Options);
                 // A batch's silence and the drain's window are real time, never the runner's (a test's fake clock).
-                var driven = await new Drivers.DriverTier(tier, resolved, request.Options, request.Notifier, lines, run, null,
+                var driverTier = new Drivers.DriverTier(tier, resolved, request.Options, request.Notifier, lines, run, null,
                         request.Tman, request.Environment, pressure)
                     {
                         // A tier judged by the requests its tests made needs every test's requests, which are not kept.
                         Kept = tier.RouteP95 is null && tier.PerCall is null && !tier.QueryCost ? kept : null,
                         Progress = Progress("tests"),
                         ServiceGone = stop => ServiceSetup.GoneAsync(request.Plan, tier, request.HostServices, stop),
-                    }
-                    .RunAsync(processes, driverArgv, variables, request.Repo, reports, request.Selection, _history.Value, ct);
+                    };
+                var listing = await driverTier.ListAsync(processes, driverArgv, variables, request.Repo, reports, request.Selection, _history.Value, ct);
+                var driven = await driverTier.RunAsync(listing, processes, driverArgv, variables, request.Repo, reports, ct);
                 if (leftOut is not null) leftOut = leftOut with { Count = driven.LeftOut };
                 selection = request.Selection.IsEmpty && driven.LeftOut == 0 ? TierSelection.None : TierSelection.Selected;
                 output = driven.Output;
@@ -641,6 +631,23 @@ public sealed partial class TestRunner(TimeProvider time, TextWriter lines, ICpu
         Action<int, int>? Progress(string what) => request.Options.Status is { } status
             ? (finished, total) => status.Working($"{tier.Name}: {finished} of {total} {what}", total == 0 ? null : (int)(100L * finished / total))
             : null;
+    }
+
+    /// <summary>The tier's own builds, only when it runs: <c>--tier unit</c> never builds what <c>models</c> needs. Null when each exited 0, else what the first that did not means.</summary>
+    private static async Task<CheckResult?> BuildTierAsync(TestTier tier, LedgeredProcesses processes, IReadOnlyDictionary<string, string> placeholders,
+        IReadOnlyDictionary<string, string> variables, CancellationToken ct)
+    {
+        foreach (var build in tier.Builds)
+        {
+            var argv = build.Argv.Select(a => TierCommand.Replace(a, placeholders)).ToImmutableArray();
+            var built = await processes.RunAsync($"tier '{tier.Name}' build '{Command(build)}'", argv, variables, ct);
+            if (built.ExitCode == 0) continue;
+            if (TmanExit.Judge(built.ExitCode, built.Printed) is { } tman) return new CheckResult.Stopped(built.ExitCode, $"tier '{tier.Name}': {tman.Detail}");
+            return new CheckResult.Fail([new Finding(tier.Name,
+                $"its build '{Command(build)}' (line {build.Line}) failed, exit {built.ExitCode}: {built.Cited(tier.Name)}",
+                "fix the build; the tier does not run on a tree that does not build")]);
+        }
+        return null;
     }
 
     /// <summary>

@@ -67,6 +67,61 @@ public sealed record WaitingGroup(string Group, double Seconds, double Processor
 public sealed record WaitingTest(string Test, double Seconds);
 
 /// <summary>
+/// A driver tier's tests as <see cref="DriverTier.ListAsync"/> left them for <see cref="DriverTier.RunAsync"/>: those to run in order, and every
+/// one chosen by its id, those among them a run that was cut short had proved, and how many a <c>--reached</c> run left out. It holds the driver that
+/// listed them, and that driver's place, until the tier has run or the listing is disposed.
+/// </summary>
+public sealed class DriverListing : IAsyncDisposable
+{
+    private DriverClient? _driver;
+
+    internal DriverListing(DriverClient driver, BatchPlace place, DriverHello hello, ImmutableArray<ScheduledTest> order,
+        Dictionary<string, DriverTest> byId, Dictionary<string, KeptResult> kept, int leftOut) =>
+        (_driver, Place, Hello, Order, ById, Kept, LeftOut) = (driver, place, hello, order, byId, kept, leftOut);
+
+    public DriverHello Hello { get; }
+
+    public ImmutableArray<ScheduledTest> Order { get; }
+
+    public int LeftOut { get; }
+
+    internal BatchPlace Place { get; }
+
+    internal Dictionary<string, DriverTest> ById { get; }
+
+    internal Dictionary<string, KeptResult> Kept { get; }
+
+    /// <summary>The driver that listed, which the caller now ends.</summary>
+    internal DriverClient TakeDriver()
+    {
+        var driver = _driver ?? throw new InvalidOperationException("the driver that listed has been taken or ended");
+        _driver = null;
+        return driver;
+    }
+
+    /// <summary>Asks the driver to go, and gives it 10 s.</summary>
+    internal async Task EndDriverAsync(CancellationToken ct)
+    {
+        if (_driver is not { } driver) return;
+        await driver.ByeAsync(ct);
+        try { await driver.CloseAsync(TimeSpan.FromSeconds(10), ct); }
+        catch (Exception e) when (e is IOException or InvalidOperationException) { }
+        await driver.DisposeAsync();
+        _driver = null;
+    }
+
+    /// <summary>Ends a driver nobody took and removes its place; the reason when that could not be done.</summary>
+    internal async Task<string?> RemoveAsync()
+    {
+        if (_driver is { } driver) await driver.DisposeAsync();
+        _driver = null;
+        return Place.Remove();
+    }
+
+    public async ValueTask DisposeAsync() => await RemoveAsync();
+}
+
+/// <summary>
 /// Runs one tier through its driver, failure-first: lists its tests, asks the driver's graph (and the module
 /// map) what the change reaches, orders them (<see cref="Scheduler"/>), cuts the order into batches of about the
 /// tier's target duration (<see cref="BatchPlan"/>), and runs them in order, so the likely failures run, and are
@@ -120,31 +175,22 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
 
     private string TierName => tier.Name;
 
-    public async Task<DriverTierRun> RunAsync(LedgeredProcesses processes, ImmutableArray<string> argv, IReadOnlyDictionary<string, string> variables,
+    /// <summary>
+    /// Starts the tier's driver and has it list: the tests <paramref name="selection"/> (and a <c>--reached</c> run) leaves, ordered, less those a run
+    /// that was cut short had proved. What it returns holds the driver, which <see cref="RunAsync"/> takes over; one that is not run is disposed.
+    /// </summary>
+    public async Task<DriverListing> ListAsync(LedgeredProcesses processes, ImmutableArray<string> argv, IReadOnlyDictionary<string, string> variables,
         string repo, string reports, ImmutableArray<string> selection, TestHistory history, CancellationToken ct)
     {
-        var results = new Dictionary<string, Result>(StringComparer.Ordinal);
-        var flakes = new List<string>();
-        var seen = new List<TestObservation>();
-        var log = new StringBuilder();
-        var batchesRoot = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(reports)) ?? reports, "batches");
-        var listing = BatchPlace.Make(batchesRoot, run, tier.Name, "list", processes.Temps);
-        DriverClient? lister = null;
-        string? infrastructure = null;
-        string? gone = null;
-        var notRun = 0;
-        var leftOut = 0;
-        var kept = new Dictionary<string, KeptResult>(StringComparer.Ordinal);
         _started = _time.GetTimestamp();
+        var place = BatchPlace.Make(BatchesRoot(reports), run, tier.Name, "list", processes.Temps);
+        DriverClient? lister = null;
         try
         {
-            lister = Start(processes, argv, variables, listing, "list");
-            DriverHello hello;
-            Dictionary<string, DriverTest> byId;
-            ImmutableArray<ScheduledTest> order;
+            lister = Start(processes, argv, variables, place, "list");
             try
             {
-                hello = await lister.HelloAsync(repo, BuiltinArgs(listing), ct);
+                var hello = await lister.HelloAsync(repo, BuiltinArgs(place), ct);
                 if (!hello.Can("list") || !hello.Can("run"))
                     throw new DriverFaultException($"driver {hello.Driver} does not announce list and run");
                 var listed = await lister.ListAsync(ct);
@@ -157,22 +203,20 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
                 var related = new HashSet<string>(await lister.GraphAsync(options.ChangedFiles, ct), StringComparer.Ordinal);
                 var modules = options.Modules.ReachedBy(options.ChangedFiles);
                 related.UnionWith(chosen.Where(t => t.File is { } file && modules.Any(m => m.Tests.Any(g => g.Matches(file)) || m.Owns(file))).Select(t => t.Id));
-                order = options.Schedule
+                ImmutableArray<ScheduledTest> order = options.Schedule
                     ? Scheduler.Order(tier.Name, chosen, history, new ScheduleContext(options.ChangedFiles.ToHashSet(StringComparer.Ordinal), related))
                     : [.. chosen.Select(t => new ScheduledTest(t, Bucket.Rest, 0, 0))];
+                var leftOut = 0;
                 if (options.Reach is { Everything: null })
                 {
                     // A test whose file nobody knows runs: nothing says that the change does not reach it.
                     var reached = order.Where(o => o.Bucket <= Bucket.Related || (o.Test.File ?? history.Find(tier.Name, o.Test.Id)?.File) is null).ToImmutableArray();
                     (leftOut, order) = (order.Length - reached.Length, reached);
                 }
-                byId = order.ToDictionary(o => o.Test.Id, o => o.Test, StringComparer.Ordinal);
+                var byId = order.ToDictionary(o => o.Test.Id, o => o.Test, StringComparer.Ordinal);
+                var kept = new Dictionary<string, KeptResult>(StringComparer.Ordinal);
                 foreach (var k in Kept?.Kept ?? [])
-                {
-                    if (k.Tier != tier.Name || !byId.TryGetValue(k.Test, out var proved) || k.Inputs != proved.Inputs) continue;
-                    kept[k.Test] = k;
-                    results[k.Test] = new Result(proved, new DriverEvent(k.Test, DriverOutcome.Pass, k.Seconds, null, null, []));
-                }
+                    if (k.Tier == tier.Name && byId.TryGetValue(k.Test, out var proved) && k.Inputs == proved.Inputs) kept[k.Test] = k;
                 if (kept.Count > 0)
                 {
                     _keptWall = TimeSpan.FromSeconds(kept.Values.Max(k => k.Wall));
@@ -184,12 +228,42 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
                 await _lines.WriteLineAsync($"{tier.Name}  driver {hello.Driver} {hello.Version}: {listed.Length} tests listed, {order.Length} to run"
                     + (leftOut > 0 ? $", {leftOut} left out" : "")
                     + (options.Schedule ? "  " + string.Join(", ", order.GroupBy(o => o.Bucket).Select(g => $"{g.Key.ToString().ToLowerInvariant()} {g.Count()}")) : ""));
+                var listing = new DriverListing(lister, place, hello, order, byId, kept, leftOut);
+                lister = null;
+                return listing;
             }
             catch (DriverFaultException e)
             {
-                throw new CheckUnreadableException($"its driver faulted: {e.Message}; its stderr ends: {DriverReplies.Clip(lister.Stderr().Trim())}");
+                throw new CheckUnreadableException($"its driver faulted: {e.Message}; its stderr ends: {DriverReplies.Clip(lister!.Stderr().Trim())}");
             }
+        }
+        catch
+        {
+            if (lister is not null) await lister.DisposeAsync();
+            place.Remove();
+            throw;
+        }
+    }
 
+    // The tier's batches, beside its reports.
+    private static string BatchesRoot(string reports) => Path.Combine(Path.GetDirectoryName(Path.GetFullPath(reports)) ?? reports, "batches");
+
+    /// <summary>Runs the tests of <paramref name="listing"/>, which <see cref="ListAsync"/> of this tier gave and this ends.</summary>
+    public async Task<DriverTierRun> RunAsync(DriverListing listing, LedgeredProcesses processes, ImmutableArray<string> argv,
+        IReadOnlyDictionary<string, string> variables, string repo, string reports, CancellationToken ct)
+    {
+        var (hello, order, byId, kept, leftOut) = (listing.Hello, listing.Order, listing.ById, listing.Kept, listing.LeftOut);
+        var results = kept.Values.ToDictionary(k => k.Test,
+            k => new Result(byId[k.Test], new DriverEvent(k.Test, DriverOutcome.Pass, k.Seconds, null, null, [])), StringComparer.Ordinal);
+        var flakes = new List<string>();
+        var seen = new List<TestObservation>();
+        var log = new StringBuilder();
+        var batchesRoot = BatchesRoot(reports);
+        string? infrastructure = null;
+        string? gone = null;
+        var notRun = 0;
+        try
+        {
             var parallel = hello.Can("parallel");
             var configured = options.Slots ?? tier.Slots;
             // Tests that share a service (one served app, one database) ran one batch at a time before there were slots, and
@@ -212,17 +286,12 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
             if (parallel)
             {
                 // Each batch gets a driver of its own; the lister has done its part.
-                await lister.ByeAsync(ct);
-                try { await lister.CloseAsync(TimeSpan.FromSeconds(10), ct); }
-                catch (Exception e) when (e is IOException or InvalidOperationException) { }
-                await lister.DisposeAsync();
-                lister = null;
+                await listing.EndDriverAsync(ct);
                 runner = new FreshDrivers(this, processes, argv, variables, repo, batchesRoot);
             }
             else
             {
-                var shared = new SharedDriver(this, lister, listing, reports, processes, argv, variables, repo);
-                lister = null;
+                var shared = new SharedDriver(this, listing.TakeDriver(), listing.Place, reports, processes, argv, variables, repo);
                 runner = shared;
             }
             await _lines.WriteLineAsync($"{tier.Name}  {batches.Length} batch{(batches.Length == 1 ? "" : "es")} of about {target.TotalSeconds:0.#} s, "
@@ -401,8 +470,7 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
         }
         finally
         {
-            if (lister is not null) await lister.DisposeAsync();
-            if (listing.Remove() is { } why) _stderr.AppendLine(why);
+            if (await listing.RemoveAsync() is { } why) _stderr.AppendLine(why);
         }
         var exit = 0;
         var costOf = new Dictionary<string, ToolCost>(StringComparer.Ordinal);
