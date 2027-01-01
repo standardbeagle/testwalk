@@ -183,18 +183,27 @@ public static class TestCommand
                 return await UsageAsync(stderr, $"--tier names '{unknown}', which {Path.GetFileName(file)} does not declare; its tiers are {string.Join(", ", plan.Tiers.Select(t => t.Name))}");
             tiers = [.. plan.Tiers.Where(t => tierNames.Contains(t.Name))];
         }
+        // What `fast` picks from: null is every fast check, asked for with --all or because what changed cannot be told.
+        ImmutableArray<string>? fastFiles = null;
         if (fast)
         {
             // Named-only tiers are in reach too: a models tier kept out of the default run still guards a commit.
             var candidates = tierNames is null ? plan.Tiers : tiers;
             var root = await Scheduling.ChangeContext.RootAsync(workingDirectory, ct) ?? workingDirectory;
-            ImmutableArray<string>? files = all ? null
-                : staged ? await Scheduling.ChangeContext.StagedFilesAsync(workingDirectory, ct)
-                : (await Scheduling.ChangeContext.ChangeAsync(workingDirectory, flags.Base, ct)).Files;
-            tiers = FastMode.Select(candidates, root, workingDirectory, files);
+            if (!all && staged)
+                fastFiles = await Scheduling.ChangeContext.StagedFilesAsync(workingDirectory, ct);
+            else if (!all)
+            {
+                var since = await Scheduling.ChangeContext.ChangeAsync(workingDirectory, flags.Base, ct);
+                if (since.Untold is { } why) await stderr.WriteLineAsync($"testwalk fast: every fast check is in reach: what changed cannot be told: {why}");
+                else fastFiles = since.Files;
+            }
+            tiers = FastMode.Select(candidates, root, workingDirectory, fastFiles);
             if (tiers.IsEmpty)
             {
-                await stderr.WriteLineAsync($"testwalk fast: the change ({files?.Length ?? 0} files) reaches no fast check");
+                await stderr.WriteLineAsync(fastFiles is { } files
+                    ? $"testwalk fast: the change ({files.Length} files) reaches no fast check"
+                    : "testwalk fast: there is no fast check to run");
                 await stdout.WriteLineAsync(CheckCli.Render(Noun, new CheckResult.Pass([])));
                 return CheckExitCodes.Pass;
             }
@@ -339,7 +348,7 @@ public static class TestCommand
             .. declared.Where(t => tiers.All(ran => ran.Name != t.Name)).Select(t =>
                 unselected.Contains(t) ? TierNotRun.Of(t, TestSelection.NoTest)
                 : !fast || tierNames?.Contains(t.Name) == false ? TierNotRun.NotNamed(t)
-                : TierNotRun.Of(t, all ? "it has no fast check" : "the change reaches no fast check of it")),
+                : TierNotRun.Of(t, fastFiles is null ? "it has no fast check" : "the change reaches no fast check of it")),
         ];
     }
 

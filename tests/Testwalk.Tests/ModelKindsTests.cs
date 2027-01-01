@@ -507,6 +507,55 @@ public sealed class ModelKindsRunTests
     }
 
     [Fact]
+    public async Task Fast_mode_runs_every_fast_check_and_says_why_when_the_base_is_no_commit()
+    {
+        using var sample = new SampleGround("models");
+        sample.Write("testwalk.kdl", """
+            tier "models" {
+              statewalk "check" "lamp.kdl"
+              statewalk "run" "lamp.kdl" "features" "--driver" "python3 driver.py"
+            }
+            tier "lint" {
+              run "touch" "linted"
+              reports "none"
+              fast #true
+              watch "src/**"
+            }
+            """);
+        sample.Git("init", "-q");
+        sample.Git("add", ".");
+        sample.Git("commit", "-qm", "base");
+
+        // The same tree with a base git knows: nothing changed, so nothing is in reach.
+        var told = await sample.RunAsync(["fast", "--base", "HEAD"]);
+        Assert.True(told.Exit == 0, told.ToString());
+        Assert.Contains(told.Lines, l => l.Contains("the change (0 files) reaches no fast check"));
+
+        var untold = await sample.RunAsync(["fast", "--base", "no-such-ref"]);
+
+        Assert.True(untold.Exit == 0, untold.ToString());
+        Assert.Contains(untold.Lines, l => l.Contains("what changed cannot be told") && l.Contains("no-such-ref"));
+        Assert.Contains(untold.Lines, l => l.Contains("testwalk fast: models (check lamp.kdl), lint"));
+        Assert.Contains(untold.Lines, l => l.Contains("statewalk check lamp.kdl: 1 passed"));
+        Assert.True(File.Exists(Path.Combine(sample.Repo, "linted")), $"lint did not run: {untold}");
+        Assert.DoesNotContain(untold.Lines, l => l.Contains("reaches no fast check") || l.Contains("statewalk run"));
+    }
+
+    [Fact]
+    public async Task Fast_mode_outside_git_does_not_blame_the_change_when_there_is_no_fast_check()
+    {
+        using var sample = new SampleGround("models");
+        sample.Write("testwalk.kdl", "tier \"unit\" {\n  run \"false\"\n  reports \"none\"\n}\n");
+
+        var run = await sample.RunAsync(["fast"]);
+
+        Assert.True(run.Exit == 0, run.ToString());
+        Assert.Contains(run.Lines, l => l.Contains("what changed cannot be told"));
+        Assert.Contains(run.Lines, l => l.Contains("there is no fast check to run"));
+        Assert.DoesNotContain(run.Lines, l => l.Contains("0 files"));
+    }
+
+    [Fact]
     public async Task The_hook_installs_runs_fast_on_commit_and_uninstalls()
     {
         using var sample = new SampleGround("models");
