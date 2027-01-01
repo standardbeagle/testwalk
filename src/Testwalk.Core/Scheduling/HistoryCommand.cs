@@ -42,7 +42,8 @@ public static class HistoryCommand
                 ["tests"] = new JsonArray([.. records.Select(r => new JsonObject
                 {
                     ["tier"] = r.Record.Tier, ["id"] = r.Record.Id, ["file"] = r.Record.File, ["failChance"] = Math.Round(r.Chance, 3),
-                    ["meanSeconds"] = Math.Round(r.Record.MeanSeconds, 3), ["recent"] = r.Record.Recent, ["flaky"] = r.Record.IsFlake,
+                    ["meanSeconds"] = Math.Round(r.Record.MeanSeconds, 3), ["cores"] = r.Record.Cores, ["memMb"] = r.Record.MemMb,
+                    ["recent"] = r.Record.Recent, ["flaky"] = r.Record.IsFlake,
                     ["lastSeen"] = r.Record.LastSeen, ["lastFail"] = r.Record.LastFail,
                 })]),
             }.ToJsonString(new JsonSerializerOptions { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));

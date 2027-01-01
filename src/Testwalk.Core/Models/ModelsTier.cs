@@ -264,7 +264,10 @@ public sealed class ModelsTier(TestTier tier, Notifier notifier, TextWriter line
                     await SayRoomAsync();
                     // The last models, when they fit in the room, may stay in the slots they have: nothing else will be taken up.
                     if (queue.QueuedCount > 0 || running.Count > admission.Slots)
-                        foreach (var r in running.Values.Where(r => r.Slot >= admission.Slots)) await r.Way.AskAsync(admission.AtOnce);
+                    {
+                        var past = queue.Past;
+                        foreach (var r in running.Values.Where(r => past.Contains(r.Slot))) await r.Way.AskAsync(admission.AtOnce);
+                    }
                     continue;
                 }
                 var (ending, finished, at, gave) = running[first];

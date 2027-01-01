@@ -28,7 +28,11 @@ public sealed record RunAsked(RunSelection Selection, string? Commit, string? Ba
 
 /// <summary>One tier of a run: its result, its counts, its tests' summed seconds and its wall clock, what <c>--reached</c> left out of it, and the seconds from testwalk's start until its first and last failure were told.</summary>
 public sealed record TierRecord(string Name, string Result, int Tests, int Passed, int Failed, int Skipped, int Flaky, double Seconds, double WallSeconds, int? LeftOut,
-    double? FirstFailureSeconds, double? LastFailureSeconds);
+    double? FirstFailureSeconds, double? LastFailureSeconds)
+{
+    /// <summary>The processor time of all that the tier started; null where it was not measured.</summary>
+    public double? ProcessorSeconds { get; init; }
+}
 
 /// <summary>How many of the run's models were driven, undriven and concepts (<see cref="Models.ModelStanding"/>).</summary>
 public sealed record ModelCounts(int Driven, int Undriven, int Concept);

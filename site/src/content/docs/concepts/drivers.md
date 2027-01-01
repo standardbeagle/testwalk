@@ -40,6 +40,9 @@ Each guide has a full example: [.NET](/testwalk/drivers/dotnet/), [Go](/testwalk
 [GoogleTest and CTest](/testwalk/drivers/gtest-ctest/), [Vitest and Playwright](/testwalk/drivers/vitest-playwright/),
 [Rust](/testwalk/drivers/rust/).
 
+After 0.8.0, the `dotnet` and `go` drivers run their batches side by side. In a tier, `alone "<glob>"` names the groups (Go packages, .NET
+test classes) that need the machine to themselves, and `slots 1` runs everything in turn.
+
 ## Your own
 
 Any program that speaks the protocol is a driver:

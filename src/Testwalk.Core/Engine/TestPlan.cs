@@ -67,6 +67,9 @@ public sealed record TestTier(
     /// <summary>How many of the tier's batches run at once (<c>slots 4</c>); null for the run's (half the cores).</summary>
     public int? Slots { get; init; }
 
+    /// <summary>The groups that need the machine alone (<c>alone "**/daemon"</c>), and those of which two parts may run at once (<c>side-by-side</c>).</summary>
+    public Batching.GroupMarks Marks { get; init; } = Batching.GroupMarks.None;
+
     /// <summary>How long a batch may go without a test's result before it is voided (<c>batch-stall "10m"</c>); null for the default.</summary>
     public TimeSpan? BatchStall { get; init; }
 

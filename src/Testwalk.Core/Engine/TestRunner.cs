@@ -296,7 +296,8 @@ public sealed partial class TestRunner(TimeProvider time, TextWriter lines, ICpu
             [.. tiers.Select(t => new Scheduling.TierRecord(t.Tier.Name, Word(t.Result), t.Measure.Ran, t.Measure.Ran - t.Measure.Failed, t.Measure.Failed,
                 t.Measure.Skipped, _seen.Where(o => o.Tier == t.Tier.Name && o.Outcome == 'K').Select(o => o.Id).Distinct(StringComparer.Ordinal).Count(),
                 Math.Round(t.Measure.TestTime.TotalSeconds, 3), Math.Round(t.Measure.Wall.TotalSeconds, 3), t.LeftOut?.Count,
-                FailuresTold(t.Tier.Name, t.Result).First, FailuresTold(t.Tier.Name, t.Result).Last))],
+                FailuresTold(t.Tier.Name, t.Result).First, FailuresTold(t.Tier.Name, t.Result).Last)
+                { ProcessorSeconds = t.Processor is { } used ? Math.Round(used.TotalSeconds, 3) : null })],
             [.. asked.NotRun, .. request.Tiers.Where(t => tiers.All(ran => ran.Tier.Name != t.Name)).Select(t => TierNotRun.Of(t, "the run ended before it"))],
             models.IsEmpty ? null : new(Standing(Models.ModelStanding.Driven), Standing(Models.ModelStanding.Undriven), Standing(Models.ModelStanding.Concept)),
             peak is { } bytes ? (int)Math.Ceiling(bytes / (1024.0 * 1024)) : null, first, last);
@@ -459,6 +460,8 @@ public sealed partial class TestRunner(TimeProvider time, TextWriter lines, ICpu
                 tiers.Add(verdict);
                 _checks.TierEnded(verdict);
                 await lines.WriteLineAsync(TierLine(verdict));
+                if (CoresUsed(verdict) is { } used)
+                    await lines.WriteLineAsync(string.Create(CultureInfo.InvariantCulture, $"{verdict.Tier.Name}  used {used:0.0} of {Environment.ProcessorCount} cores"));
                 if (verdict.Result is CheckResult.Fail) _told.Red(tier.Name);
                 foreach (var warning in verdict.Warnings) await lines.WriteLineAsync(Line([tier.Name, "warning", warning]));
                 foreach (var line in QueryCostLines(verdict)) await lines.WriteLineAsync(line);
@@ -509,6 +512,7 @@ public sealed partial class TestRunner(TimeProvider time, TextWriter lines, ICpu
         // A batch's own placeholders stay as written here; each batch fills them for its processes (Batching.BatchPlace).
         foreach (var (name, value) in tier.Env) variables[name] = TierCommand.Replace(value, WithBatchPlaceholders(values.Placeholders(reports)));
         var stalled = pressure.SomeTotal();
+        var processor = RunProcesses.Host.EndedProcessorTime();
         var started = time.GetTimestamp();
         request.Options.Status?.Working($"{tier.Name}: running");
         try
@@ -536,6 +540,7 @@ public sealed partial class TestRunner(TimeProvider time, TextWriter lines, ICpu
             var waited = TimeSpan.Zero;
             var waitedStall = TimeSpan.Zero;
             var squeezed = false;
+            ImmutableArray<Drivers.WaitingGroup> waiting = [];
             if (tier.Driver is { } driver)
             {
                 var placeholders = WithBatchPlaceholders(values.Placeholders(reports));
@@ -557,6 +562,7 @@ public sealed partial class TestRunner(TimeProvider time, TextWriter lines, ICpu
                 flakes = driven.Flakes;
                 (keptHere, keptWall, waited, waitedStall, squeezed) = (driven.Kept, driven.KeptWall, driven.Waited, driven.WaitedStall, driven.Squeezed);
                 _seen.AddRange(driven.Seen);
+                waiting = driven.Waiting;
                 // The infrastructure ended it and no test failed: no verdict on the change, never a pass.
                 if (driven.Infrastructure is { } why && output.ExitCode == 0)
                     return Unmeasured(tier, selection, time.GetElapsedTime(started), new CheckResult.Unreadable($"tier '{tier.Name}': {why}"));
@@ -604,7 +610,11 @@ public sealed partial class TestRunner(TimeProvider time, TextWriter lines, ICpu
             var routes = tier.RouteP95 is null && tier.PerCall is null && !tier.QueryCost ? [] : RouteRecords.Read(variables[RoutesVariable]);
             // A tier that failed is judged by its failures; its bundle is judged on the run that passes.
             var bundle = tier.Bundle is { } limit && output.ExitCode == 0 ? BundleSize.Measure(request.Repo, limit) : null;
-            var judged = TierJudge.Judge(tier, selection, output, cases, routes, bundle, wall, load, squeezed) with { Models = models, Kept = keptHere, LeftOut = leftOut };
+            var judged = TierJudge.Judge(tier, selection, output, cases, routes, bundle, wall, load, squeezed) with
+            {
+                Models = models, Kept = keptHere, KeptWall = keptWall, LeftOut = leftOut, Waiting = waiting,
+                Processor = RunProcesses.Host.EndedProcessorTime() - processor,
+            };
             if (tier.Driver is null && tier.Models.IsEmpty) await ObserveAsync(tier, cases, request, ct);
             if (keptHere > 0)
                 judged = judged with
@@ -951,7 +961,9 @@ public sealed partial class TestRunner(TimeProvider time, TextWriter lines, ICpu
                         [.. ((CheckResult.Fail)first.Result).Findings.Select(f => f.Message)], LoadSummary.Of(first.Load), WarningsOf(first.Warnings))
                     : null,
                 t.QueryCost, WarningsOf([.. t.Disclosed.Select(f => f.Message)]),
-                t.LeftOut is { Models: false } tests ? tests.Count : null, t.LeftOut is { Models: true } models ? models.Count : null))], WarningsOf([.. warnings]), result.Models,
+                t.LeftOut is { Models: false } tests ? tests.Count : null, t.LeftOut is { Models: true } models ? models.Count : null,
+                t.Processor is { } used ? Math.Round(used.TotalSeconds, 3) : null, CoresUsed(t) is { } cores ? Math.Round(cores, 2) : null,
+                t.Waiting.IsEmpty ? null : t.Waiting))], WarningsOf([.. warnings]), result.Models,
             request.Options.Reach is { } reach ? new ReachedSummary(reach.Modules, reach.Everything, reach.TestsLeftOut(tiers), reach.ModelsLeftOut(tiers), reach.NotRun) : null,
             record is null ? null : Scheduling.RunHistory.Json(record));
         File.WriteAllText(Path.Combine(caller, TestRun.SummaryFile), JsonSerializer.Serialize(summary, Written.Summary));
@@ -973,7 +985,8 @@ public sealed partial class TestRunner(TimeProvider time, TextWriter lines, ICpu
     private sealed record TierSummary(string Name, string Result, string Selection, int Tests, int Failed, int Skipped, int Kept,
         double TestSeconds, double? Rate, long? Floor, double WallSeconds, double? FirstFailureSeconds, double? LastFailureSeconds,
         string? Budget, LoadSummary Load, ImmutableArray<string>? Warnings,
-        FirstMeasureSummary? FirstMeasure, QueryCostReport? QueryCost, ImmutableArray<string>? NotJudged, int? LeftOutTests, int? LeftOutModels);
+        FirstMeasureSummary? FirstMeasure, QueryCostReport? QueryCost, ImmutableArray<string>? NotJudged, int? LeftOutTests, int? LeftOutModels,
+        double? ProcessorSeconds, double? CoresUsed, ImmutableArray<Drivers.WaitingGroup>? Waiting);
 
     /// <summary>The measure a re-measure replaced: its times, the timing findings it failed on, its load and its warnings.</summary>
     private sealed record FirstMeasureSummary(double TestSeconds, double WallSeconds, ImmutableArray<string> Findings, LoadSummary Load,
@@ -985,6 +998,10 @@ public sealed partial class TestRunner(TimeProvider time, TextWriter lines, ICpu
         public static LoadSummary Of(HostLoad? load) =>
             load is { } l ? new(true, Math.Round(l.Stall, 3), Math.Round(l.Factor, 3)) : new(false, null, null);
     }
+
+    // How many cores all that the tier started kept busy, over its own time. What runs in a container is not in it.
+    private static double? CoresUsed(TierVerdict v) =>
+        v.Processor is { } used && v.Measure.Wall - v.KeptWall is var wall && wall >= TimeSpan.FromSeconds(1) ? used / wall : null;
 
     private static string TierLine(TierVerdict v)
     {

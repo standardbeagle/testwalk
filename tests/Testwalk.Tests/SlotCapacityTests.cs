@@ -50,6 +50,8 @@ public sealed class SlotCapacityTests
         Assert.Equal(3, configured.Plan.Slots);
         Assert.Equal(8, cores.Plan.Slots);
         Assert.Contains("16 cores", cores.Plan.Why);
+        Assert.Null(configured.Room);   // a count that was asked for is a count, whatever the batches use
+        Assert.Equal(16, cores.Room!.Cores);
     }
 
     [Fact]
@@ -64,6 +66,7 @@ public sealed class SlotCapacityTests
 
         Assert.Equal(2, capacity.Plan.Slots);   // memory is the tighter: 2048 MB, 1024 a slot
         Assert.Contains("holds 6 cores, 2048 MB", capacity.Plan.Why);
+        Assert.Equal(((double?)6, (double?)2048), (capacity.Room!.Cores, capacity.Room.MemMb));
         Assert.Empty(tman.Holds);
     }
 

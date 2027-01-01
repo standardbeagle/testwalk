@@ -12,6 +12,15 @@ public enum WorkKind { Batch, Retry }
 /// </summary>
 public sealed record WorkItem(int Id, int Batch, WorkKind Kind, ImmutableArray<string> Ids, int Attempt, int? AvoidSlot)
 {
+    /// <summary>The cores and memory it is booked with.</summary>
+    public SlotCost Cost { get; init; } = SlotCost.Driver;
+
+    /// <summary>Nothing runs beside it.</summary>
+    public bool Alone { get; init; }
+
+    /// <summary>The groups of which nothing else runs while it does.</summary>
+    public ImmutableHashSet<string> Holds { get; init; } = [];
+
     /// <summary>The name a batch's processes are given (<c>{batch}</c>, <c>TESTWALK_BATCH</c>): unique in the tier's run.</summary>
     public string Name => Kind == WorkKind.Retry ? $"r{Id}" : $"b{Id}";
 }
@@ -36,6 +45,9 @@ public sealed record VoidResult(WorkItem? Requeued, ImmutableArray<string> Given
 /// takes no more work, what is running finishes, and the run ends with an infrastructure outcome, not a test failure.
 /// A failed test's flake retry is queued at the front and avoids the slot whose process failed it. Fail-fast
 /// (<see cref="Stop"/>) drops the queued batches but not the retries, which decide whether the failure is real.
+/// Work starts only beside what it may run beside (<see cref="Fits"/>): within the cores and memory of <see cref="Room"/>, never two pieces of
+/// one group, and nothing beside a piece that needs the machine alone. What does not fit keeps its place, and
+/// what is queued behind it may go first, but for more of the same group: a retry never waits for its package's slow tests.
 /// Work given back because the room was asked for (<see cref="Yield"/>) is no void: it counts towards nothing.
 /// Model: models/batches.kdl.
 /// </summary>
@@ -47,16 +59,38 @@ public sealed class BatchQueue
     private readonly List<DateTimeOffset> _voids = [];
     private readonly List<string> _givenUp = [];
     private readonly VoidLimits _limits;
+    private readonly Dictionary<int, Batch> _batches;
     private int _nextId;
 
     public BatchQueue(IEnumerable<Batch> batches, VoidLimits? limits = null)
     {
         _limits = limits ?? VoidLimits.Default;
-        foreach (var batch in batches) _queued.AddLast(new WorkItem(_nextId++, batch.Index, WorkKind.Batch, batch.Ids, 0, null));
+        _batches = batches.ToDictionary(b => b.Index);
+        foreach (var batch in _batches.Values) _queued.AddLast(new WorkItem(_nextId++, batch.Index, WorkKind.Batch, batch.Ids, 0, null) { Cost = batch.Cost, Alone = batch.Alone, Holds = batch.Holds });
     }
 
     /// <summary>How many slots take work now, 0 for none; a slot past it finishes what it holds and takes nothing more.</summary>
     public int Slots { get; set; } = 1;
+
+    /// <summary>What the running work may use together by its <see cref="WorkItem.Cost"/>; unlimited where only the slots count.</summary>
+    public Room Room { get; set; } = Room.Unlimited;
+
+    /// <summary>The cores and memory that the running and the queued work are booked with.</summary>
+    public (SlotCost Running, SlotCost Queued) Booked => (Sum(_running.Values), Sum(_queued));
+
+    /// <summary>The slots whose work is past what may run now, because <see cref="Slots"/> or <see cref="Room"/> became less: the first ones stay.</summary>
+    public ImmutableArray<int> Past
+    {
+        get
+        {
+            var past = ImmutableArray.CreateBuilder<int>();
+            var stays = new List<WorkItem>();
+            foreach (var (slot, item) in _running.OrderBy(r => r.Key))
+                if (slot >= Slots || stays.Count > 0 && !HasRoom(stays, item)) past.Add(slot);
+                else stays.Add(item);
+            return past.ToImmutable();
+        }
+    }
 
     /// <summary>The box voided too many batches too quickly: it takes no more work.</summary>
     public bool Drained { get; private set; }
@@ -88,7 +122,7 @@ public sealed class BatchQueue
 
     /// <summary>
     /// The next work for <paramref name="slot"/>, now running in it; null when it may take none: drained, the slot is
-    /// past <see cref="Slots"/> or already busy, or everything queued avoids it while another slot could take it.
+    /// past <see cref="Slots"/> or already busy, nothing queued fits beside what runs, or what does avoids it while another slot could take it.
     /// </summary>
     public WorkItem? Take(int slot)
     {
@@ -104,14 +138,29 @@ public sealed class BatchQueue
     private LinkedListNode<WorkItem>? NextFor(int slot)
     {
         if (Drained || slot < 0 || slot >= Slots || _running.ContainsKey(slot)) return null;
+        var waiting = ImmutableHashSet<string>.Empty;
         for (var node = _queued.First; node is not null; node = node.Next)
         {
             // Only one slot, or the avoided one is the only slot: a fresh process in the same slot is the best there is.
-            if (node.Value.AvoidSlot == slot && Slots > 1) continue;
-            return node;
+            var avoids = node.Value.AvoidSlot == slot && Slots > 1;
+            if (!avoids && !waiting.Overlaps(node.Value.Holds) && Fits(node.Value)) return node;
+            waiting = waiting.Union(node.Value.Holds);
         }
         return null;
     }
+
+    // Whatever it is booked with, work runs when nothing else does.
+    private bool Fits(WorkItem item) => _running.Count == 0
+        || !item.Alone && !_running.Values.Any(r => r.Alone || r.Holds.Overlaps(item.Holds)) && HasRoom(_running.Values, item);
+
+    // Whether the room holds the item beside the others. The thousandth: a sum of tenths is not exact.
+    private bool HasRoom(IEnumerable<WorkItem> others, WorkItem item)
+    {
+        var all = Sum([.. others, item]);
+        return !(all.Cores > Room.Cores + 0.001) && !(all.MemMb > Room.MemMb);
+    }
+
+    private static SlotCost Sum(IEnumerable<WorkItem> items) => items.Aggregate(new SlotCost(0, 0), (sum, i) => new(sum.Cores + i.Cost.Cores, sum.MemMb + i.Cost.MemMb));
 
     /// <summary>The work in <paramref name="slot"/> ended with every test it ran reported: done.</summary>
     public void Finish(int slot)
@@ -175,10 +224,19 @@ public sealed class BatchQueue
         return again;
     }
 
-    /// <summary>Queues <paramref name="id"/>'s flake retry (attempt <paramref name="attempt"/>) at the front, away from <paramref name="failedInSlot"/>.</summary>
+    /// <summary>
+    /// Queues <paramref name="id"/>'s flake retry (attempt <paramref name="attempt"/>) at the front, away from <paramref name="failedInSlot"/>.
+    /// It is booked as its batch was, and runs beside the same.
+    /// </summary>
     public WorkItem Retry(string id, int batch, int attempt, int failedInSlot)
     {
-        var item = new WorkItem(_nextId++, batch, WorkKind.Retry, [id], attempt, failedInSlot);
+        var from = _batches[batch];
+        var item = new WorkItem(_nextId++, batch, WorkKind.Retry, [id], attempt, failedInSlot)
+        {
+            Cost = from.Cost,
+            Alone = from.Alone,
+            Holds = from.Tests.FirstOrDefault(t => t.Test.Id == id)?.Test.Group is { } group ? from.Holds.Intersect([group]) : from.Holds,
+        };
         // Behind the retries already queued, ahead of every batch: a retry decides whether a failure is real.
         var node = _queued.First;
         while (node is not null && node.Value.Kind == WorkKind.Retry) node = node.Next;

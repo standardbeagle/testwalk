@@ -19,27 +19,34 @@ public sealed partial class GoDriver : IBuiltinDriver
     private string _root = ".";
     private ImmutableArray<string> _patterns = ["./..."];
     private ImmutableArray<string> _flags = [];
-    private ImmutableArray<GoPackage> _packages = [];
+    private Task<ImmutableArray<GoPackage>>? _packages;
 
     public string Name => "go";
 
     public bool HasGraph => true;
 
+    /// <summary>Packages run side by side, as <c>go test ./...</c> itself runs them; testwalk never runs two parts of one at once.</summary>
+    public bool Parallel => true;
+
+    public IEnumerable<ImmutableArray<string>> Parts(ImmutableArray<string> ids) =>
+        InTurn(ids).Select(p => p.Names.Select(n => $"{p.Package}.{n}").ToImmutableArray());
+
     private sealed record GoPackage(string ImportPath, string Dir, ImmutableArray<string> TestFiles, ImmutableArray<string> Deps);
 
-    public async Task StartAsync(string root, ImmutableArray<string> args, CancellationToken ct)
+    public Task StartAsync(string root, ImmutableArray<string> args, CancellationToken ct)
     {
         _root = root;
         var split = args.IndexOf("--");
         var patterns = split < 0 ? args : args[..split];
         _flags = split < 0 ? [] : args[(split + 1)..];
         if (!patterns.IsEmpty) _patterns = patterns;
-        _packages = await PackagesAsync(ct);
+        return Task.CompletedTask;
     }
 
     public async Task<ImmutableArray<DriverTest>> ListAsync(CancellationToken ct)
     {
         var tests = ImmutableArray.CreateBuilder<DriverTest>();
+        var packages = await PackagesAsync(ct);
         var output = await ToolProcess.OutputAsync(["go", "test", "-list", ".", "-json", .. _patterns], _root, ct, ok: c => c is 0 or 1);
         foreach (var line in ToolProcess.Lines(output))
         {
@@ -49,7 +56,7 @@ public sealed partial class GoDriver : IBuiltinDriver
             if (Str(e, "Action") != "output" || Str(e, "Package") is not { } pkg || Str(e, "Output")?.Trim() is not { } name) continue;
             if (!TestName().IsMatch(name)) continue;
             // A race can fail a test after its pass was printed, so with the detector a pass is one when the package has ended.
-            tests.Add(new DriverTest($"{pkg}.{name}", name, FileOf(pkg, name), pkg, pkg, Splits: true, Repeats: _flags.Contains("-race")));
+            tests.Add(new DriverTest($"{pkg}.{name}", name, FileOf(packages, pkg, name), pkg, pkg, Splits: true, Repeats: _flags.Contains("-race")));
         }
         return tests.ToImmutable();
     }
@@ -114,26 +121,27 @@ public sealed partial class GoDriver : IBuiltinDriver
         return (worst, null);
     }
 
-    public Task<ImmutableArray<string>> GraphAsync(ImmutableArray<string> changed, CancellationToken ct)
+    public async Task<ImmutableArray<string>> GraphAsync(ImmutableArray<string> changed, CancellationToken ct)
     {
+        var packages = await PackagesAsync(ct);
         var changedPackages = new HashSet<string>(StringComparer.Ordinal);
         foreach (var file in changed)
         {
             var dir = Path.GetFullPath(Path.GetDirectoryName(Path.Combine(_root, file)) ?? _root);
-            foreach (var p in _packages.Where(p => p.Dir == dir)) changedPackages.Add(p.ImportPath);
+            foreach (var p in packages.Where(p => p.Dir == dir)) changedPackages.Add(p.ImportPath);
         }
-        var reached = _packages.Where(p => changedPackages.Contains(p.ImportPath) || p.Deps.Any(changedPackages.Contains)).Select(p => p.ImportPath).ToHashSet();
-        return Task.FromResult(reached.Count == 0 ? ImmutableArray<string>.Empty : _listed.Where(t => reached.Contains(t.Package)).Select(t => t.Id).ToImmutableArray());
+        var reached = packages.Where(p => changedPackages.Contains(p.ImportPath) || p.Deps.Any(changedPackages.Contains)).Select(p => p.ImportPath).ToHashSet();
+        return reached.Count == 0 ? [] : [.. _listed.Where(t => reached.Contains(t.Package)).Select(t => t.Id)];
     }
 
     private ImmutableArray<(string Id, string Package)> _listed => [.. _cache];
 
     private readonly List<(string Id, string Package)> _cache = [];
 
-    private string? FileOf(string pkg, string name)
+    private string? FileOf(ImmutableArray<GoPackage> packages, string pkg, string name)
     {
         _cache.Add(($"{pkg}.{name}", pkg));
-        if (_packages.FirstOrDefault(p => p.ImportPath == pkg) is not { } package) return null;
+        if (packages.FirstOrDefault(p => p.ImportPath == pkg) is not { } package) return null;
         var declaration = new Regex($@"^func {Regex.Escape(name)}\(", RegexOptions.Multiline);
         foreach (var file in package.TestFiles)
         {
@@ -144,7 +152,10 @@ public sealed partial class GoDriver : IBuiltinDriver
         return null;
     }
 
-    private async Task<ImmutableArray<GoPackage>> PackagesAsync(CancellationToken ct)
+    // Asked for once, and only to list and to relate: a driver that runs one batch does not pay for it.
+    private Task<ImmutableArray<GoPackage>> PackagesAsync(CancellationToken ct) => _packages ??= ReadPackagesAsync(ct);
+
+    private async Task<ImmutableArray<GoPackage>> ReadPackagesAsync(CancellationToken ct)
     {
         var format = "{{.ImportPath}}\t{{.Dir}}\t{{join .TestGoFiles \",\"}},{{join .XTestGoFiles \",\"}}\t{{join .Deps \",\"}},{{join .TestImports \",\"}},{{join .XTestImports \",\"}}";
         var output = await ToolProcess.OutputAsync(["go", "list", "-e", "-f", format, .. _patterns], _root, ct);

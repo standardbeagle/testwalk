@@ -51,6 +51,8 @@ public abstract class UnixProcesses : IRunProcesses
 
     public virtual long? ResidentBytes() => null;
 
+    public virtual TimeSpan? EndedProcessorTime() => null;
+
     public abstract IDisposable? Adopt();
 
     public void Hold(ProcessStartInfo start)

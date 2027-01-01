@@ -78,6 +78,12 @@ public static class ProcFs
             text[nameStart..nameEnd]) { ResidentPages = long.Parse(f[21], CultureInfo.InvariantCulture) };
     }
 
+    /// <summary>
+    /// The processor time of <paramref name="pid"/>'s children that have ended and been waited for, with theirs, and so on.
+    /// The kernel counts <c>/proc</c>'s ticks in hundredths of a second (<c>USER_HZ</c>) on every architecture .NET runs on.
+    /// </summary>
+    public static TimeSpan? ReapedTime(int pid) => Stat(pid) is { } stat ? TimeSpan.FromMilliseconds(stat.ReapedTicks * 10) : null;
+
     /// <summary>Whether the process that had <paramref name="pid"/> and began at <paramref name="startTime"/> still runs.</summary>
     public static bool Lives(int pid, long startTime) => Stat(pid) is { HasEnded: false } now && now.StartTime == startTime;
 

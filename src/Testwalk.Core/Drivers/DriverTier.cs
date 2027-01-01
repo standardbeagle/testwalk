@@ -45,7 +45,26 @@ public sealed record DriverTierRun(ProcessOutput Output, ImmutableArray<string> 
 
     /// <summary>The host's CPU stall (<see cref="ICpuPressure"/>) while it waited, which was not the tier's either.</summary>
     public TimeSpan WaitedStall { get; init; }
+
+    /// <summary>Its tool processes that kept less than <see cref="SlotCost.MostlyWaits"/> of a core busy for <see cref="WaitingGroup.Worth"/> or longer, the most time lost first.</summary>
+    public ImmutableArray<WaitingGroup> Waiting { get; init; } = [];
 }
+
+/// <summary>
+/// Tests that mostly waited: the group (or groups) one tool process ran, its seconds by the clock, its processor time, and its longest
+/// tests. Nothing else makes a suite faster as cheaply as finding what they wait for.
+/// </summary>
+public sealed record WaitingGroup(string Group, double Seconds, double ProcessorSeconds, ImmutableArray<WaitingTest> Longest)
+{
+    /// <summary>The shortest time worth naming.</summary>
+    public static readonly TimeSpan Worth = TimeSpan.FromSeconds(5);
+
+    public override string ToString() => string.Create(CultureInfo.InvariantCulture,
+        $"{Group}: {Seconds:0} s, {ProcessorSeconds / Seconds * 100:0} % processor; longest {string.Join(", ", Longest.Select(t => $"{t.Test} {t.Seconds:0.0} s"))}");
+}
+
+/// <summary>One test of a group that waited, and its seconds by the clock.</summary>
+public sealed record WaitingTest(string Test, double Seconds);
 
 /// <summary>
 /// Runs one tier through its driver, failure-first: lists its tests, asks the driver's graph (and the module
@@ -84,6 +103,8 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
     /// <summary>Asked at each failure: which service the tier needs has gone, if one has. The tier then ends, and that failure is no test's.</summary>
     public Func<CancellationToken, Task<string?>>? ServiceGone { get; init; }
 
+    // What each tool process took, the last run of each test's; a retry's says nothing of the group.
+    private readonly List<ToolCost> _costs = [];
     private readonly HashSet<string> _finished = new(StringComparer.Ordinal);
     private long _started;
     private TimeSpan _keptWall;
@@ -130,6 +151,8 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
                 // The protocol's ids are unique in a tier: results, history and selection are keyed by them.
                 if (listed.GroupBy(t => t.Id, StringComparer.Ordinal).FirstOrDefault(g => g.Count() > 1) is { } twice)
                     throw new CheckUnreadableException($"tier '{tier.Name}': driver {driver.Name} listed the test id '{twice.Key}' {twice.Count()} times; an id must be unique in its tier");
+                foreach (var unmatched in tier.Marks.Unmatched([.. listed.Select(t => t.Unit).Distinct(StringComparer.Ordinal)]))
+                    await _lines.WriteLineAsync($"{tier.Name}  '{unmatched}' (alone, side-by-side) matches no group of its tests, so it does nothing");
                 var chosen = Select(listed, selection);
                 var related = new HashSet<string>(await lister.GraphAsync(options.ChangedFiles, ct), StringComparer.Ordinal);
                 var modules = options.Modules.ReachedBy(options.ChangedFiles);
@@ -184,7 +207,7 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
             _waitedStall = HostLoad.Stalled(stalled, pressure?.SomeTotal());
             var slots = capacity.Plan;
             var target = options.BatchTarget ?? tier.BatchTarget ?? BatchPlan.TargetFor(order, slots.Slots);
-            var batches = BatchPlan.Cut(order, target, slots.Slots);
+            var batches = BatchPlan.Cut(order, target, slots.Slots, tier.Marks);
             IBatchRunner runner;
             if (parallel)
             {
@@ -203,13 +226,15 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
                 runner = shared;
             }
             await _lines.WriteLineAsync($"{tier.Name}  {batches.Length} batch{(batches.Length == 1 ? "" : "es")} of about {target.TotalSeconds:0.#} s, "
-                + $"{slots.Slots} slot{(slots.Slots == 1 ? "" : "s")} ({slots.Why})");
+                + $"{slots.Slots} slot{(slots.Slots == 1 ? "" : "s")} ({slots.Why})"
+                + (capacity.Room is { } together && batches.Any(b => b.Cost != SlotCost.Driver)
+                    ? string.Create(CultureInfo.InvariantCulture, $"; booked by measured use within {together.Cores:0.#} cores, {together.MemMb:0} MB") : ""));
 
             var room = RoomFile.Find(environment ?? Environment.GetEnvironmentVariable);
             using var following = room.Follow();
             if (following.Failed is { } unsaid) await _lines.WriteLineAsync($"{tier.Name}  cannot say that it would give room back: {unsaid}");
             var queue = new BatchQueue(batches);
-            var admission = new Admission(capacity, room, SlotCost.Driver, queue);
+            var admission = new Admission(capacity, room, SlotCost.Driver, queue, measured: true);
             var attempts = new Dictionary<string, int>(StringComparer.Ordinal);
             var final = new HashSet<string>(StringComparer.Ordinal);
             var voided = new List<string>();
@@ -254,7 +279,10 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
                         admission.Refit();
                         await SayRoomAsync();
                         if (admission.AtOnce)
-                            foreach (var r in running.Values.Where(r => r.Slot >= admission.Slots)) await r.Yield.CancelAsync();
+                        {
+                            var past = queue.Past;
+                            foreach (var r in running.Values.Where(r => past.Contains(r.Slot))) await r.Yield.CancelAsync();
+                        }
                         continue;
                     }
                     var (ending, work, at, gave) = running[ended];
@@ -377,15 +405,20 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
             if (listing.Remove() is { } why) _stderr.AppendLine(why);
         }
         var exit = 0;
+        var costOf = new Dictionary<string, ToolCost>(StringComparer.Ordinal);
+        foreach (var cost in _costs)
+            foreach (var id in cost.Tests) costOf[id] = cost;
         foreach (var r in results.Values)
         {
             var outcome = flakes.Contains(r.Event.Test) ? 'K' : r.Event.Outcome switch { DriverOutcome.Pass => 'P', DriverOutcome.Fail => 'F', _ => 'S' };
-            seen.Add(new TestObservation(tier.Name, r.Event.Test, r.Test.File, outcome, r.Event.Seconds));
+            seen.Add(new TestObservation(tier.Name, r.Event.Test, r.Test.File, outcome, r.Event.Seconds) { Cost = costOf.GetValueOrDefault(r.Event.Test) });
             if (outcome == 'F') exit = 1;
         }
         // Tests that were left out for a failure that no result shows: whatever led there, it is no pass.
         if (notRun > 0 && exit == 0 && infrastructure is null)
             infrastructure = $"{notRun} tests were not run after a failure that no result shows";
+        var waiting = Waiting(results);
+        foreach (var w in waiting) await _lines.WriteLineAsync($"{tier.Name}  mostly waits  {w}");
         WriteJunit(Path.Combine(reports, ReportFile), tier.Name, results.Values, flakes, kept);
         var stdout = log.ToString();
         if (notRun > 0 && infrastructure is null)
@@ -403,9 +436,26 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
             Waited = Waited,
             Squeezed = _squeezed,
             LeftOut = leftOut,
+            Waiting = waiting,
             WaitedStall = _waitedStall + (_lost?.Stall ?? TimeSpan.Zero),
         };
     }
+
+    /// <summary>The most groups that are named as waiting: the ones worth looking at first.</summary>
+    private const int MostWaiting = 10;
+
+    private ImmutableArray<WaitingGroup> Waiting(Dictionary<string, Result> results) =>
+    [
+        .. _costs.Where(c => c.Seconds >= WaitingGroup.Worth.TotalSeconds && c.ProcessorSeconds < c.Seconds * SlotCost.MostlyWaits)
+            .OrderByDescending(c => c.Seconds - c.ProcessorSeconds).Take(MostWaiting).Select(c =>
+            {
+                var tests = c.Tests.Where(results.ContainsKey).Select(id => results[id]).ToArray();
+                var groups = tests.Select(t => t.Test.Unit).Distinct(StringComparer.Ordinal).ToArray();
+                return new WaitingGroup(groups.Length <= 3 ? string.Join(", ", groups) : $"{string.Join(", ", groups.Take(3))} and {groups.Length - 3} more",
+                    c.Seconds, c.ProcessorSeconds, [.. tests.Where(t => t.Event.Seconds is not null).OrderByDescending(t => t.Event.Seconds).Take(3)
+                        .Select(t => new WaitingTest(t.Test.Display, t.Event.Seconds!.Value))]);
+            }),
+    ];
 
     // The built-in driver's arguments for a batch's hello (a driver-command's are its command line).
     private ImmutableArray<string> BuiltinArgs(BatchPlace place) => driver.Builtin is null ? [] : [.. driver.Args.Select(place.Fill)];
@@ -499,11 +549,17 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
             // A failure that a retry may yet label a flake is told now: the point is to know at once.
             if (e.Outcome == DriverOutcome.Fail) await notifier.PublishAsync(Event("fail", test, e), ct);
         }
+        // A pause is in its seconds; a retry's process ran one test of the group.
+        void OnCost(ToolCost cost)
+        {
+            if (item.Kind == WorkKind.Retry || _lost.Total > lostBefore) return;
+            lock (_gate) _costs.Add(cost);
+        }
         string? output = null, why = null;
         string? yielded = null;
         try
         {
-            (output, why) = await runner.RunAsync(item, slot, stall, OnEvent, either.Token);
+            (output, why) = await runner.RunAsync(item, slot, stall, OnEvent, OnCost, either.Token);
         }
         catch (OperationCanceledException) when (yield.IsCancellationRequested && !ct.IsCancellationRequested)
         {
@@ -567,13 +623,13 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
     /// <summary>Runs one piece of work in a slot; returns the driver's note and, when the work was voided, why.</summary>
     private interface IBatchRunner
     {
-        Task<(string? Output, string? Void)> RunAsync(WorkItem item, int slot, TimeSpan stall, Func<DriverEvent, Task> onEvent, CancellationToken ct);
+        Task<(string? Output, string? Void)> RunAsync(WorkItem item, int slot, TimeSpan stall, Func<DriverEvent, Task> onEvent, Action<ToolCost> onCost, CancellationToken ct);
     }
 
     // Runs a run request on a client, its deadline restarted by every event: silence past the bound, a driver that faults or
     // exits, and a tool killed from outside all void the work.
     private async Task<(string? Output, string? Void)> AskAsync(DriverClient client, WorkItem item, string reports, TimeSpan stall,
-        Func<DriverEvent, Task> onEvent, CancellationToken ct, Func<CancellationToken, Task>? before = null)
+        Func<DriverEvent, Task> onEvent, Action<ToolCost> onCost, CancellationToken ct, Func<CancellationToken, Task>? before = null)
     {
         using var silence = new Silence(stall, _time);
         using var bounded = CancellationTokenSource.CreateLinkedTokenSource(ct, silence.Token);
@@ -584,7 +640,7 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
             {
                 silence.Heard();
                 await onEvent(e);
-            }, bounded.Token);
+            }, bounded.Token, onCost);
             return (done.Output, done.Void is { } why ? $"its driver says {why}" : null);
         }
         catch (DriverFaultException e)
@@ -605,7 +661,7 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
     private sealed class FreshDrivers(DriverTier owner, LedgeredProcesses processes, ImmutableArray<string> argv,
         IReadOnlyDictionary<string, string> variables, string repo, string root) : IBatchRunner
     {
-        public async Task<(string? Output, string? Void)> RunAsync(WorkItem item, int slot, TimeSpan stall, Func<DriverEvent, Task> onEvent, CancellationToken ct)
+        public async Task<(string? Output, string? Void)> RunAsync(WorkItem item, int slot, TimeSpan stall, Func<DriverEvent, Task> onEvent, Action<ToolCost> onCost, CancellationToken ct)
         {
             var place = BatchPlace.Make(root, owner.RunId, owner.TierName, item.Name, processes.Temps);
             try
@@ -621,7 +677,7 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
                 }
                 await using (client)
                 {
-                    var result = await owner.AskAsync(client, item, place.Reports, stall, onEvent, ct,
+                    var result = await owner.AskAsync(client, item, place.Reports, stall, onEvent, onCost, ct,
                         async token => await client.HelloAsync(repo, owner.BuiltinArgs(place), token));
                     if (result.Void is null)
                     {
@@ -648,7 +704,7 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
     {
         private DriverClient? _client = lister;
 
-        public async Task<(string? Output, string? Void)> RunAsync(WorkItem item, int slot, TimeSpan stall, Func<DriverEvent, Task> onEvent, CancellationToken ct)
+        public async Task<(string? Output, string? Void)> RunAsync(WorkItem item, int slot, TimeSpan stall, Func<DriverEvent, Task> onEvent, Action<ToolCost> onCost, CancellationToken ct)
         {
             Func<CancellationToken, Task>? before = null;
             if (_client is null)
@@ -671,7 +727,7 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
             var whole = false;
             try
             {
-                var result = await owner.AskAsync(_client, item, reports, stall, onEvent, ct, before);
+                var result = await owner.AskAsync(_client, item, reports, stall, onEvent, onCost, ct, before);
                 whole = result.Void is null;
                 return result;
             }

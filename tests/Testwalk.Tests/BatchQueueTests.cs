@@ -217,4 +217,87 @@ public sealed class BatchQueueTests
         queue.Finish(0);
         Assert.Equal(["c"], queue.Take(0)!.Ids.ToArray());
     }
+
+    // A batch of one test measured to use this much, of the group named like it unless another is given.
+    private static Batch Measured(int index, string id, double cores, int memMb = 100, string? group = null, bool alone = false) =>
+        new(index, Bucket.Rest, [new ScheduledTest(new DriverTest(id, Group: group ?? id), Bucket.Rest, 0.1, 1) { Cores = cores, MemMb = memMb }], 1)
+        {
+            Alone = alone,
+            Holds = [group ?? id],
+        };
+
+    // Every slot is asked once, as a tier's loop does.
+    private static string[] TakeAll(BatchQueue queue) =>
+        [.. Enumerable.Range(0, queue.Slots).Select(queue.Take).OfType<WorkItem>().SelectMany(w => w.Ids)];
+
+    [Fact]
+    public void Batches_that_mostly_wait_overlap_and_computing_ones_never_book_more_than_the_cores()
+    {
+        var queue = new BatchQueue([Measured(0, "c1", 1.5), Measured(1, "c2", 1.5), Measured(2, "c3", 1.5), Measured(3, "w1", 0.05), Measured(4, "w2", 0.05), Measured(5, "w3", 0.05)])
+        {
+            Slots = SlotCount.Max, Room = new Room(4, 8192, false),
+        };
+
+        Assert.Equal(["c1", "c2", "w1", "w2", "w3"], TakeAll(queue));   // the third would make 4.5 cores
+        Assert.Equal(3.3, queue.Booked.Running.Cores, 3);
+        queue.Finish(0);
+        Assert.Equal(["c3"], TakeAll(queue));
+    }
+
+    [Fact]
+    public void Waiting_batches_overlap_up_to_the_memory()
+    {
+        var queue = new BatchQueue([.. Enumerable.Range(0, 6).Select(i => Measured(i, $"w{i}", 0.05, memMb: 300))]) { Slots = SlotCount.Max, Room = new Room(4, 1000, false) };
+
+        Assert.Equal(["w0", "w1", "w2"], TakeAll(queue));
+    }
+
+    [Fact]
+    public void A_batch_larger_than_the_room_runs_when_nothing_else_does()
+    {
+        var queue = new BatchQueue([Measured(0, "small", 1), Measured(1, "large", 9)]) { Slots = SlotCount.Max, Room = new Room(4, 1000, false) };
+
+        Assert.Equal(["small"], TakeAll(queue));
+        queue.Finish(0);
+        Assert.Equal(["large"], TakeAll(queue));
+    }
+
+    [Fact]
+    public void Nothing_runs_beside_a_batch_that_needs_the_machine_alone()
+    {
+        var queue = new BatchQueue([Measured(0, "a", 0.1), Measured(1, "solo", 0.1, alone: true), Measured(2, "b", 0.1)]) { Slots = 8 };
+
+        Assert.Equal(["a", "b"], TakeAll(queue));
+        queue.Finish(0);
+        Assert.Empty(TakeAll(queue));
+        queue.Finish(1);
+        Assert.Equal(["solo"], TakeAll(queue));
+        queue.Retry("a", batch: 0, attempt: 1, failedInSlot: 0);
+        Assert.Empty(TakeAll(queue));
+    }
+
+    [Fact]
+    public void Two_parts_of_one_group_never_run_at_once_nor_does_a_retry_beside_the_other_part()
+    {
+        var queue = new BatchQueue([Measured(0, "quick", 0.1, group: "pkg"), Measured(1, "slow", 0.1, group: "pkg"), Measured(2, "other", 0.1)]) { Slots = 8 };
+
+        Assert.Equal(["quick", "other"], TakeAll(queue));
+        queue.Finish(0);
+        queue.Retry("quick", batch: 0, attempt: 1, failedInSlot: 0);
+        Assert.Equal(["quick"], TakeAll(queue));   // in another slot, and not behind the slow part
+        queue.Finish(2);
+        Assert.Equal(["slow"], TakeAll(queue));
+    }
+
+    [Fact]
+    public void When_the_room_shrinks_the_first_batches_stay_and_those_past_it_are_named()
+    {
+        var queue = new BatchQueue([Measured(0, "a", 1), Measured(1, "b", 1), Measured(2, "c", 1)]) { Slots = 8, Room = new Room(4, 8192, false) };
+        TakeAll(queue);
+        Assert.Empty(queue.Past);
+
+        queue.Room = new Room(2, null, true);
+
+        Assert.Equal([2], queue.Past.ToArray());
+    }
 }

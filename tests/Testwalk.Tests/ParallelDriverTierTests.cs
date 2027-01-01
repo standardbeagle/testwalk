@@ -62,6 +62,7 @@ public sealed class ParallelDriverTierTests
                     if out == "fail": ev["message"] = i + " broke"
                     send(ev)
                     if "also" in t: send({"id": rid, "op": "event", "test": t["also"], "outcome": "pass", "seconds": 0.01})
+                if "cost" in spec: send({"id": rid, "op": "cost", "tests": req["ids"], **spec["cost"]})
                 done = {"id": rid, "op": "done", "exitCode": 0}
                 if void: done["void"] = void
                 send(done)
@@ -132,6 +133,25 @@ public sealed class ParallelDriverTierTests
         Assert.True(output.Exit == 0, output.ToString());
         Assert.Contains("VOID", output.Stderr);
         Assert.Equal(["0/4", "1/4", "2/4", "3/4", "4/4"], told.Counts("unit"));
+    }
+
+    [Fact]
+    public async Task What_a_driver_says_a_batch_took_names_the_tests_that_wait_and_books_the_next_run()
+    {
+        using var ground = Ground("""{"cost":{"seconds":30,"processorSeconds":0.9,"memMb":200},"tests":[{"id":"a","group":"x/slow","outcome":"pass"},{"id":"b","group":"x/slow","outcome":"pass"}]}""",
+            "  alone \"x/nobody\"\n");
+
+        var first = await ground.Run("--slots", "2");
+        var second = await ground.Run();
+
+        Assert.True(first.Exit == 0, first.ToString());
+        Assert.Contains("mostly waits  x/slow: 30 s, 3 % processor", first.Stderr);
+        Assert.Contains("x/nobody", first.Stderr);
+        Assert.True(second.Exit == 0, second.ToString());
+        Assert.Contains("booked by measured use", second.Stderr);
+        var history = (await ground.Run("history", "--json")).Json.GetProperty("tests").EnumerateArray().ToArray();
+        Assert.Equal(2, history.Length);
+        Assert.All(history, r => Assert.Equal((0.03, 200), (r.GetProperty("cores").GetDouble(), r.GetProperty("memMb").GetInt32())));
     }
 
     [Fact]

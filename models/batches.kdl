@@ -6,7 +6,10 @@
 // The room a scheduler leaves the run goes down and up while it runs: two slots, one, none. A slot past it takes no more
 // work; what runs there ends, or is yielded: back to its place in the queue, with nothing counted against it. With one slot
 // left, that slot takes what it voided itself: a fresh process is the best there is.
-//   statewalk check batches.kdl
+// Whatever slots there are, a batch starts only beside what it may run beside. The Pair says how the two batches stand to each
+// other, set before anything runs: they fit together, or they do not, because their measured cores or memory are more than the
+// room, because they are parts of one group, or because one of them needs the machine alone. Then one waits for the other.
+//   statewalk check batches.kdl --variants
 //   statewalk gen batches.kdl --out out/features
 //   statewalk run batches.kdl out/features --driver "dotnet BatchesDriver.dll"
 // The driver (BatchesDriver/) drives the real BatchQueue, with VoidLimits(MaxVoidsPerTest: 2, DrainVoids: 2).
@@ -51,6 +54,30 @@ machine "Room" {
     }
 }
 
+machine "Pair" {
+    state "Fits" initial=#true terminal=#true observe="both may run at once"
+    state "TooMuch" terminal=#true observe="together they use more cores or memory than the room has"
+    state "OneGroup" terminal=#true observe="they are two parts of one group"
+    state "OneAlone" terminal=#true observe="b1 needs the machine alone"
+    instance "pair"
+
+    action "measureTooMuch" {
+        move from="Fits" to="TooMuch"
+        requires "box is Open and room is Two and count(Batch, Queued) == 2"
+        roles "system"
+    }
+    action "cutOneGroup" {
+        move from="Fits" to="OneGroup"
+        requires "box is Open and room is Two and count(Batch, Queued) == 2"
+        roles "system"
+    }
+    action "markAlone" {
+        move from="Fits" to="OneAlone"
+        requires "box is Open and room is Two and count(Batch, Queued) == 2"
+        roles "system"
+    }
+}
+
 machine "Batch" {
     state "Queued" initial=#true observe="queued in the plan's order: never run, or yielded"
     state "In1" observe="running in slot 1"
@@ -66,7 +93,8 @@ machine "Batch" {
     instance "b1"
     instance "b2"
 
-    // A slot takes the first queued work it does not avoid: a requeued batch is at the front, then b1, then b2.
+    // A slot takes the first queued work it does not avoid: a requeued batch is at the front, then b1, then b2. One part of a
+    // group does not pass another that is queued before it.
     action "take1" {
         move from="Queued" to="In1" {
             effect machine="Slot1" from="Idle" to="Busy"
@@ -77,7 +105,7 @@ machine "Batch" {
         move from="Back1" to="Same1" {
             effect machine="Slot1" from="Idle" to="Busy"
         }
-        requires "s1 is Idle and not (box is Drained) and not (room is None) and (self is Back2 or (self is Back1 and room is One) or (self is Queued and count(Batch, Back2) == 0 and (room is Two or count(Batch, Back1) == 0) and (self == b1 or not (b1 is Queued))))"
+        requires "s1 is Idle and (pair is Fits or s2 is Idle) and not (box is Drained) and not (room is None) and (self is Back2 or (self is Back1 and room is One) or (self is Queued and count(Batch, Back2) == 0 and ((room is Two and not (pair is OneGroup)) or count(Batch, Back1) == 0) and (self == b1 or not (b1 is Queued))))"
         roles "system"
     }
     action "take2" {
@@ -87,7 +115,7 @@ machine "Batch" {
         move from="Back1" to="Again2" {
             effect machine="Slot2" from="Idle" to="Busy"
         }
-        requires "s2 is Idle and not (box is Drained) and room is Two and (self is Back1 or (count(Batch, Back1) == 0 and (self == b1 or not (b1 is Queued))))"
+        requires "s2 is Idle and (pair is Fits or s1 is Idle) and not (box is Drained) and room is Two and (self is Back1 or (count(Batch, Back1) == 0 and (count(Batch, Back2) == 0 or not (pair is OneGroup)) and (self == b1 or not (b1 is Queued))))"
         roles "system"
     }
     action "finish" {
@@ -177,3 +205,12 @@ invariant "given-up-drains" "count(Batch, GivenUp) >= 1 => box is Drained"
 invariant "unrun-only-when-drained" "count(Batch, Unrun) >= 1 => box is Drained"
 // Only a void counts as one: the batch it hit still shows it, or has ended.
 invariant "a-void-was-a-void" "box is OneVoid => count(Batch, Queued) + count(Batch, In1) + count(Batch, In2) <= 1"
+// Batches that do not fit together never run at once.
+invariant "never-beside-what-does-not-fit" "not (pair is Fits) => not (s1 is Busy and s2 is Busy)"
+
+variant "booked-by-slots-alone" expect="never-beside-what-does-not-fit" description="a free slot takes the next batch, whatever runs in the other" {
+    change "Batch.take2" "requires" from="s2 is Idle and (pair is Fits or s1 is Idle) and not (box is Drained) and room is Two and (self is Back1 or (count(Batch, Back1) == 0 and (count(Batch, Back2) == 0 or not (pair is OneGroup)) and (self == b1 or not (b1 is Queued))))" to="s2 is Idle and not (box is Drained) and room is Two and (self is Back1 or (count(Batch, Back1) == 0 and (count(Batch, Back2) == 0 or not (pair is OneGroup)) and (self == b1 or not (b1 is Queued))))"
+}
+variant "a-voided-batch-does-not-wait" expect="never-beside-what-does-not-fit" description="work that goes back to the front is taken without looking at what runs" {
+    change "Batch.take1" "requires" from="s1 is Idle and (pair is Fits or s2 is Idle) and not (box is Drained) and not (room is None) and (self is Back2 or (self is Back1 and room is One) or (self is Queued and count(Batch, Back2) == 0 and ((room is Two and not (pair is OneGroup)) or count(Batch, Back1) == 0) and (self == b1 or not (b1 is Queued))))" to="s1 is Idle and (pair is Fits or s2 is Idle or self is Back2) and not (box is Drained) and not (room is None) and (self is Back2 or (self is Back1 and room is One) or (self is Queued and count(Batch, Back2) == 0 and ((room is Two and not (pair is OneGroup)) or count(Batch, Back1) == 0) and (self == b1 or not (b1 is Queued))))"
+}

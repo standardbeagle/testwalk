@@ -16,6 +16,9 @@ namespace Testwalk.Scheduling;
 public sealed record TierCourse(string Tier, string Host, int Cores, int Runs, int Failed, int NotJudged, double? MedianWallSeconds,
     double? MedianSeconds, int Tests, int Flakes, FailureMedians Failures)
 {
+    /// <summary>The median, over the runs that passed, of the cores that all the tier started kept busy; null when none measured it.</summary>
+    public double? MedianCoresUsed { get; init; }
+
     /// <summary>The courses of <paramref name="runs"/>, given oldest first.</summary>
     public static ImmutableArray<TierCourse> Of(IEnumerable<RunRecord> runs) =>
     [
@@ -25,7 +28,11 @@ public sealed record TierCourse(string Tier, string Host, int Cores, int Runs, i
             var failed = g.Count(x => x.Tier.Result == "fail");
             return new TierCourse(g.Key.Name, g.Key.Host, g.Key.Cores, g.Count(), failed, g.Count() - passed.Length - failed,
                 Median(passed.Select(x => x.Tier.WallSeconds)), Median(passed.Select(x => x.Tier.Seconds)), g.Last().Tier.Tests, g.Sum(x => x.Tier.Flaky),
-                FailureMedians.Of(g.Select(x => (x.Tier.Result, x.Tier.FirstFailureSeconds, x.Tier.LastFailureSeconds))));
+                FailureMedians.Of(g.Select(x => (x.Tier.Result, x.Tier.FirstFailureSeconds, x.Tier.LastFailureSeconds))))
+            {
+                MedianCoresUsed = Median(passed.Where(x => x.Tier is { ProcessorSeconds: not null, WallSeconds: >= 1 })
+                    .Select(x => x.Tier.ProcessorSeconds!.Value / x.Tier.WallSeconds)),
+            };
         }),
     ];
 
@@ -133,9 +140,9 @@ public static partial class StatsCommand
         if (!tiers.IsEmpty)
         {
             await stdout.WriteLineAsync("Medians are of the runs that passed.");
-            await TableAsync(stdout, [["tier", "host", "cores", "runs", "failed", "not judged", "median wall", "median tests' time", "tests", "flakes"],
+            await TableAsync(stdout, [["tier", "host", "cores", "runs", "failed", "not judged", "median wall", "median tests' time", "cores used", "tests", "flakes"],
                 .. tiers.Select(t => (string[])[t.Tier, t.Host, $"{t.Cores}", $"{t.Runs}", $"{t.Failed}", $"{t.NotJudged}", Seconds(t.MedianWallSeconds),
-                    Seconds(t.MedianSeconds), $"{t.Tests}", $"{t.Flakes}"])]);
+                    Seconds(t.MedianSeconds), t.MedianCoresUsed is { } used ? string.Create(CultureInfo.InvariantCulture, $"{used:0.0}") : "-", $"{t.Tests}", $"{t.Flakes}"])]);
         }
         ImmutableArray<string[]> red =
         [

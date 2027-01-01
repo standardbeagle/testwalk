@@ -9,6 +9,11 @@ public sealed record Room(double? Cores, double? MemMb, bool AtOnce)
 {
     public static Room Unlimited { get; } = new(null, null, false);
 
+    /// <summary>What this room and <paramref name="other"/> both allow.</summary>
+    public Room Within(Room other) => new(Least(Cores, other.Cores), Least(MemMb, other.MemMb), AtOnce || other.AtOnce);
+
+    private static double? Least(double? a, double? b) => a is null ? b : b is null ? a : Math.Min(a.Value, b.Value);
+
     /// <summary>
     /// How many of <paramref name="slots"/> fit. None, a run that waits holding next to nothing, is only for a room of 0 cores or 0 MB:
     /// any other room is at least one slot, as a small booking is (<see cref="TmanCapacity.FitSlots"/>), or it would wait for ever.

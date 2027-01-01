@@ -13,7 +13,7 @@ namespace Testwalk.Drivers;
 /// <list type="bullet">
 /// <item><c>hello {protocol, root, args}</c> → <c>hello {driver, version, protocol, capabilities}</c></item>
 /// <item><c>list</c> → <c>list {tests: [{id, name, file, suite, group, splits, repeats, inputs}]}</c></item>
-/// <item><c>run {ids, reports}</c> → any number of <c>event {test, outcome, seconds, message, output, repro}</c>, then <c>done {exitCode, output, void}</c></item>
+/// <item><c>run {ids, reports}</c> → any number of <c>event {test, outcome, seconds, message, output, repro}</c>, after each part of the request that a tool process ran, <c>cost {tests, seconds, processorSeconds, memMb, stall}</c>, then <c>done {exitCode, output, void}</c></item>
 /// <item><c>graph {changed}</c> → <c>graph {related}</c>: the tests the changed files reach</item>
 /// <item><c>bye</c> → no reply; the driver exits</item>
 /// </list>
@@ -49,6 +49,9 @@ public static class DriverProtocol
 public sealed record DriverTest(string Id, string? Name = null, string? File = null, string? Suite = null, string? Group = null, bool Repeats = false, string? Inputs = null, bool Splits = false)
 {
     public string Display => Name ?? Id;
+
+    /// <summary>What it runs together with: its group, or itself.</summary>
+    public string Unit => Group ?? Id;
 }
 
 /// <summary>What became of one test in a driver's run.</summary>
@@ -61,6 +64,20 @@ public enum DriverOutcome { Pass, Fail, Skip }
 /// </summary>
 public sealed record DriverEvent(string Test, DriverOutcome Outcome, double? Seconds, string? Message, string? Output,
     ImmutableArray<string> Repro, bool Final = false);
+
+/// <summary>
+/// What one tool process of a run request took: the tests it ran, its seconds by the clock, the processor time of its whole
+/// process tree (a build it made among them), the most memory that tree held (null when nobody measured it), and the share of the
+/// time in which work on the host waited for a processor.
+/// </summary>
+public sealed record ToolCost(ImmutableArray<string> Tests, double Seconds, double ProcessorSeconds, int? MemMb = null, double Stall = 0)
+{
+    /// <summary>
+    /// The cores it kept busy, as if the host had not been short of them: what it did on a crowded host would otherwise make it look
+    /// smaller each time, and be booked for less.
+    /// </summary>
+    public double Cores => Seconds <= 0 ? 0 : ProcessorSeconds / (Seconds * (1 - Math.Clamp(Stall, 0, Engine.HostLoad.MaxStall)));
+}
 
 /// <summary>A driver's hello: its name and version and what it can do.</summary>
 public sealed record DriverHello(string Driver, string Version, int Protocol, ImmutableArray<string> CapabilitiesList)
@@ -100,6 +117,12 @@ public static class DriverReplies
         return new DriverEvent(test, outcome, reply["seconds"]?.GetValue<double>(), reply["message"]?.GetValue<string>(),
             reply["output"]?.GetValue<string>(), repro, reply["final"]?.GetValue<bool>() ?? false);
     }
+
+    public static ToolCost Cost(JsonObject reply) => new(
+        reply["tests"] is JsonArray tests ? [.. tests.Select(t => t!.GetValue<string>())] : throw new DriverFaultException("a cost with no tests"),
+        reply["seconds"]?.GetValue<double>() ?? throw new DriverFaultException("a cost with no seconds"),
+        reply["processorSeconds"]?.GetValue<double>() ?? throw new DriverFaultException("a cost with no processorSeconds"),
+        reply["memMb"]?.GetValue<int>(), reply["stall"]?.GetValue<double>() ?? 0);
 
     public static ImmutableArray<DriverTest> Tests(JsonObject reply) =>
         reply["tests"] is JsonArray tests

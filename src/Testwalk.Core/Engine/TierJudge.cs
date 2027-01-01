@@ -44,6 +44,15 @@ public sealed record TierVerdict(TestTier Tier, TierSelection Selection, TierMea
     /// <summary>What a <c>--reached</c> run left out of the tier; null in any other run.</summary>
     public LeftOut? LeftOut { get; init; }
 
+    /// <summary>What of its measure's wall was that run's: nothing of this one's ran in it.</summary>
+    public TimeSpan KeptWall { get; init; }
+
+    /// <summary>The processor time of all that the tier started and that has ended; null where the system measures none.</summary>
+    public TimeSpan? Processor { get; init; }
+
+    /// <summary>The groups of its tests that mostly waited (<see cref="Drivers.WaitingGroup"/>).</summary>
+    public ImmutableArray<Drivers.WaitingGroup> Waiting { get; init; } = [];
+
     /// <summary>How many of its tests a run that was cut short had proved: counted in its measure, not run again.</summary>
     public int Kept { get; init; }
 
