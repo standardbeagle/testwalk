@@ -296,7 +296,7 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
             {
                 // Each batch gets a driver of its own; the lister has done its part.
                 await listing.EndDriverAsync(ct);
-                runner = new FreshDrivers(this, processes, argv, variables, repo, batchesRoot);
+                runner = new FreshDrivers(this, processes, argv, variables, repo, batchesRoot, reports);
             }
             else
             {
@@ -734,13 +734,16 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
         }
     }
 
-    // A fresh driver per piece of work, in a place of its own: started, greeted, asked to run, closed, its place removed.
+    // A fresh driver per piece of work, in a place of its own: started, greeted, asked to run, closed, its place removed. What a piece
+    // with a failure wrote into its reports goes to the tier's first, in a directory named for the piece, where no report is read from.
     private sealed class FreshDrivers(DriverTier owner, LedgeredProcesses processes, ImmutableArray<string> argv,
-        IReadOnlyDictionary<string, string> variables, string repo, string root) : IBatchRunner
+        IReadOnlyDictionary<string, string> variables, string repo, string root, string reports) : IBatchRunner
     {
         public async Task<(string? Output, string? Void)> RunAsync(WorkItem item, int slot, TimeSpan stall, Func<DriverEvent, Task> onEvent, Action<ToolCost> onCost, CancellationToken ct)
         {
             var place = BatchPlace.Make(root, owner.RunId, owner.TierName, item.Name, processes.Temps);
+            var failed = false;
+            var unreported = item.Ids.ToHashSet(StringComparer.Ordinal);
             try
             {
                 DriverClient client;
@@ -754,7 +757,7 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
                 }
                 await using (client)
                 {
-                    var result = await owner.AskAsync(client, item, place.Reports, stall, onEvent, onCost, ct,
+                    var result = await owner.AskAsync(client, item, place.Reports, stall, Heard, onCost, ct,
                         async token => await client.HelloAsync(repo, owner.BuiltinArgs(place), token));
                     if (result.Void is null)
                     {
@@ -763,13 +766,34 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
                         catch (Exception e) when (e is IOException or InvalidOperationException) { }
                     }
                     owner.Keep(client);
+                    failed |= result.Void is not null || unreported.Count > 0;
                     return result;
                 }
             }
             finally
             {
+                if (failed) MoveReports(place.Reports, Path.Combine(reports, item.Name));
                 if (place.Remove() is { } why)
                     lock (owner._stderr) owner._stderr.AppendLine(why);
+            }
+
+            Task Heard(DriverEvent e)
+            {
+                failed |= e.Outcome == DriverOutcome.Fail;
+                unreported.Remove(e.Test);
+                return onEvent(e);
+            }
+        }
+
+        private void MoveReports(string from, string to)
+        {
+            try
+            {
+                if (Directory.Exists(from) && Directory.EnumerateFileSystemEntries(from).Any()) Directory.Move(from, to);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                lock (owner._stderr) owner._stderr.AppendLine($"could not keep the reports in {from}: {e.Message}");
             }
         }
     }

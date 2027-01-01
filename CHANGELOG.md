@@ -9,6 +9,9 @@
   and `cargo`. A tier that owns none of the selection does not run ([docs/config.md](docs/config.md#what---select-takes)).
 - **A selection starts only what it needs.** Services, the server, browsers and a tier's builds start only for tiers that hold a selected test.
   A driver tier that needs them is asked to list its tests before they are up.
+- **A failed tier keeps its files.** Its reports, route records and whatever else it wrote beside them (a stack, a screenshot) are in
+  `.testwalk/failed/<tier>/` after the run, and its line ends with that path. Git ignores the folder, and the tier's next failed run replaces it. Files that hold one of
+  the run's secrets are left out, and so is what does not fit in 100 MB ([docs/config.md](docs/config.md#measurement-and-the-verdict)).
 
 ## 0.9.1 (2027-01-01)
 

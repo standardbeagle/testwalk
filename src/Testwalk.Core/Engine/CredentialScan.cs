@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.IO.Compression;
 using System.Text;
 using Testwalk.Reports;
 
@@ -42,15 +43,78 @@ public sealed class CredentialScan(RunValues values)
     public void File(string where, string path)
     {
         if (values.Secrets.IsEmpty || !System.IO.File.Exists(path)) return;
-        var secrets = values.Secrets.Select(s => (s.Name, Bytes: Encoding.UTF8.GetBytes(s.Value))).ToArray();
+        using var file = System.IO.File.OpenRead(path);
+        foreach (var secret in In(file, Held)) Hit(where, secret);
+    }
+
+    /// <summary>
+    /// Why <paramref name="path"/>, named <paramref name="name"/>, may not be kept after the run: it holds a secret, or what it holds cannot
+    /// be looked into. Null when it may. A zip file (a Playwright trace) is looked into entry by entry. This is no finding of the run.
+    /// </summary>
+    public string? Withholds(string name, string path)
+    {
+        const string secret = "holding a secret", closed = "that cannot be checked for secrets";
+        if (values.Secrets.IsEmpty) return null;
+        if (values.Secrets.Any(s => name.Contains(s.Value, StringComparison.Ordinal))) return secret;
+        using var file = System.IO.File.OpenRead(path);
+        var held = In(file, [.. Held, EmbeddedZip]);
+        if (held.Any(h => h != EmbeddedZip.Name)) return secret;
+        if (!held.IsEmpty) return closed;
+        file.Position = 0;
+        switch (PackedAs(file))
+        {
+            case Packing.None: return null;
+            case Packing.Other: return closed;
+        }
+        try
+        {
+            file.Position = 0;
+            using var zip = new ZipArchive(file, ZipArchiveMode.Read);
+            foreach (var entry in zip.Entries)
+            {
+                using (var start = entry.Open())
+                    if (PackedAs(start) != Packing.None) return closed;
+                using var content = entry.Open();
+                if (!In(content, Held).IsEmpty) return secret;
+            }
+            return null;
+        }
+        catch (Exception e) when (e is InvalidDataException or NotSupportedException)
+        {
+            return closed;
+        }
+    }
+
+    // Playwright's HTML report carries its data so: a zip in base64, which shows none of what it holds.
+    private static readonly RunSecret EmbeddedZip = new("", "data:application/zip;base64,");
+
+    private ImmutableArray<RunSecret> Held => values.Secrets;
+
+    private enum Packing { None, Zip, Other }
+
+    // By its first bytes, never its name: gzip, zstd, xz, bzip2 and 7z hide a value as zip does, and only zip is opened.
+    private static Packing PackedAs(Stream content)
+    {
+        Span<byte> first = stackalloc byte[4];
+        first = first[..content.ReadAtLeast(first, first.Length, throwOnEndOfStream: false)];
+        if (first.StartsWith("PK\x03\x04"u8)) return Packing.Zip;
+        ReadOnlySpan<byte> gzip = [0x1f, 0x8b], zstd = [0x28, 0xb5, 0x2f, 0xfd], xz = [0xfd, 0x37, 0x7a, 0x58], sevenZip = [0x37, 0x7a, 0xbc, 0xaf];
+        return first.StartsWith(gzip) || first.StartsWith(zstd) || first.StartsWith(xz) || first.StartsWith(sevenZip) || first.StartsWith("BZh"u8)
+            ? Packing.Other
+            : Packing.None;
+    }
+
+    /// <summary>The names of those of <paramref name="wanted"/> that <paramref name="content"/>, read to its end, holds.</summary>
+    private static ImmutableArray<string> In(Stream content, ImmutableArray<RunSecret> wanted)
+    {
+        var secrets = wanted.Select(s => (s.Name, Bytes: Encoding.UTF8.GetBytes(s.Value))).ToArray();
         var found = new bool[secrets.Length];
         // Each chunk is read after the last (longest - 1) bytes of the one before, so a value split across two is still whole.
         var carry = secrets.Max(s => s.Bytes.Length) - 1;
         var buffer = new byte[carry + ChunkBytes];
-        using var file = System.IO.File.OpenRead(path);
         var kept = 0;
         int read;
-        while ((read = file.Read(buffer, kept, ChunkBytes)) > 0)
+        while ((read = content.Read(buffer, kept, ChunkBytes)) > 0)
         {
             var window = buffer.AsSpan(0, kept + read);
             for (var i = 0; i < secrets.Length; i++)
@@ -58,8 +122,7 @@ public sealed class CredentialScan(RunValues values)
             kept = Math.Min(carry, window.Length);
             window[^kept..].CopyTo(buffer);
         }
-        for (var i = 0; i < secrets.Length; i++)
-            if (found[i]) Hit(where, secrets[i].Name);
+        return [.. secrets.Where((_, i) => found[i]).Select(s => s.Name)];
     }
 
     /// <summary>One finding per place and secret, in the order they were found.</summary>
