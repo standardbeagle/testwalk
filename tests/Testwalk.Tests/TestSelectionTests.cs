@@ -141,7 +141,11 @@ public sealed class TestSelectionTests : IDisposable
         Assert.Equal(["-R", "^(smoke-run)$"], Of("smoke-run.smoke-run"));
         Assert.Equal(["-R", @"^(Math\.Adds)$"], Of("Math.Adds.Math.Adds"));
         Assert.Equal(["-R", @"^(Small/Ranges\.Holds/0)$"], Of("Small/Ranges.Holds/0.Small/Ranges.Holds/0"));
-        Assert.Null(Of("smoke.smoke"));
+        Assert.Null(Of("gone.gone"));
+        // A project's own CMake function may name a test, so any whole word of the file counts.
+        Write("cpp/more.cmake", "shop_test(till-opens till.cpp)\n");
+        Assert.Equal(["-R", "^(till-opens)$"], Of("till-opens.till-opens"));
+        Assert.Null(Of("till.till-opens"));
         // A suite and a test of one name are not a name printed twice.
         Write("cpp/twin_test.cpp", "TEST(Twin, Twin) {}\n");
         Assert.Equal(["-R", @"^(Twin\.Twin)$"], Of("Twin.Twin"));
