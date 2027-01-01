@@ -236,8 +236,11 @@ Run `testwalk`. On the first run, every test counts as new. testwalk keeps resul
 runs. `testwalk history` lists tests, likeliest to fail first. `testwalk --no-schedule` runs the tests in the plain
 order the driver lists them in, and still reports each failure as it happens.
 
-A batch is about 20 seconds of tests, longer in a long suite. A Go package or .NET test class stays whole. They run in
-six groups:
+A batch is about 20 seconds of tests, longer in a long suite. A .NET test class stays whole. A Go package stays whole
+too unless its slow tests take 5 s or more together; when they do, it runs in two parts so its quick tests, new tests,
+and recent failures go ahead and its slow ones run later. Both the .NET and Go drivers run several batches side by
+side. When Go packages share a port, a socket, or a file, they need `slots 1` or `alone` in `testwalk.kdl` (see [slots
+and batches](docs/scheduling.md#slots)). Batches run in six groups:
 
 1. New tests and tests in changed files.
 2. Recent failures.
@@ -278,41 +281,33 @@ Do not edit files while a run is going there.
 
 ### What we measured
 
-We ran seven commits that had broken the CI of [agnt](https://github.com/standardbeagle/agnt), our public Go project
-of about 5,400 to 6,700 tests. Each ran once per order to the end on four cores, with testwalk 0.8.0 and one earlier
-green run in history.
+On 31 December 2026, we replayed seven commits that broke CI in [agnt](https://github.com/standardbeagle/agnt), our
+open source Go project, on a Linux machine, with four cores for each run. We built testwalk from commit `0f1340139`,
+after 0.8.0 and before Go packages ran side by side, so these aren't release figures. Because agnt's CI runs one
+package at a time, we compared with `go test -p 1 -count=1 ./...` and didn't measure plain `go test`, which runs
+several at once.
 
-Six had a failure that also failed on retry, with testwalk reporting the first one 2% to 63% of the way through the
-run. The middle value was 145 s, while the middle full run took 774 s. These runs do not show that testwalk's order
-beats the plain order: each was sooner on three of the six, with one run per case. The table gives seconds to the
-first failure:
+Each commit ran three times with testwalk and twice with `go test`. testwalk had history from one whole run of the
+last green commit, like a CI cache. Runs stopped at the first failure CI also reported, ignoring earlier unrelated
+flaky failures. Here are the middle values in seconds:
 
-| commit | testwalk's order | plain order (`--no-schedule`) | testwalk's whole run |
-|---|---:|---:|---:|
-| `05dcbeabb` | 12 | 573 | 763 |
-| `cee47807c` | 27 | 21 | 779 |
-| `919ce3683` | 143 | 212 | 898 |
-| `308ad3776` | 146 | 19 | 443 |
-| `594d268e3` | 172 | 60 | 941 |
-| `cdb77fa04` | 487 | 537 | 769 |
+| commit | testwalk | `go test -p 1` |
+|---|---:|---:|
+| `05dcbeabb` | 16 | 611 |
+| `cdb77fa04` | 46 | 610 |
+| `919ce3683` | 33 | 220 |
+| `d723ce9e7` | 320 | 880 |
+| `594d268e3` | 54 | 120 |
+| `cee47807c` | 37 | 42 |
+| `308ad3776` | 159 | 39 |
 
-Plain-order runs took 445 to 922 s. The seventh commit, `d723ce9e7`, was genuinely broken and testwalk missed it. Its
-test failed nine times out of nine when run on its own with `go test`, though the failure depends on timing. Under
-testwalk it failed at 265 s, passed on retry, and was labelled a flake, leaving the run green; with `--no-schedule` it
-passed. Check the flakes a run reports. In `cdb77fa04`, `--no-schedule` hit an unrelated flake at 90 s; 537 is the
-first real failure.
+testwalk was sooner on six of the seven, and 2.8 times sooner in the middle case, `d723ce9e7`. On `308ad3776` it was
+about four times later. Seven commits of one project promise nothing for another suite. Ordering doesn't shorten a
+whole run, and the failure list is complete only at the end.
 
-On `919ce3683`, both failures came at 143 s and the run ended more than 12 minutes later. In this `stderr` excerpt we
-added the leading seconds, shortened the path and omitted the messages:
-
-```text
-143 s  FAIL unit TestStopAll_NamesWhatStillRuns (0.00 s) — repro: go test -count=1 -run '^TestStopAll_NamesWhatStillRuns$' .../internal/daemon
-143 s  FAIL unit TestSessionEnd_KeepsTheRecordsOfWhatStillRuns (0.11 s) — repro: go test -count=1 -run '^TestSessionEnd_KeepsTheRecordsOfWhatStillRuns$' .../internal/daemon
-898 s  unit  6676 tests  2 failed  845.99 s  8/s  wall 896.57 s  fail
-```
-
-See [failure-first scheduling](https://dev.standardbeagle.com/testwalk/concepts/failure-first/) and
-[scheduling](docs/scheduling.md).
+`d723ce9e7` depends on timing. Because its test passed on retry, testwalk 0.8.0 once labelled it a flake, leaving that
+run green. With `0f1340139`, it failed on retry in two whole runs and both were red, so check the flakes a run
+reports.
 
 ## A stopped run goes on
 
