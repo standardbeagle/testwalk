@@ -1,0 +1,131 @@
+WEBVTT
+
+00:00:00.003 --> 00:00:01.551
+Say your service runs background
+
+00:00:01.551 --> 00:00:02.954
+exports. A worker's finishing
+
+00:00:02.954 --> 00:00:04.550
+one when somebody presses Cancel.
+
+00:00:04.550 --> 00:00:05.905
+They're told it's cancelled,
+
+00:00:06.205 --> 00:00:07.812
+yet the job says completed.
+
+00:00:08.813 --> 00:00:10.969
+The five unit tests pass, and they're
+
+00:00:10.969 --> 00:00:13.241
+fine: four run calls one after another.
+
+00:00:13.241 --> 00:00:15.572
+Start both at once, and a test sometimes
+
+00:00:15.572 --> 00:00:17.553
+passes, sometimes fails. Nothing's
+
+00:00:17.553 --> 00:00:19.650
+wrong with the test; timing decides.
+
+00:00:20.146 --> 00:00:22.471
+If the worker reads after cancel saves,
+
+00:00:22.471 --> 00:00:24.259
+it drops its result. When both
+
+00:00:24.259 --> 00:00:26.107
+read first, the last save wins.
+
+00:00:26.107 --> 00:00:28.312
+You wish you could say who goes when.
+
+00:00:28.814 --> 00:00:30.084
+Pause points give you that:
+
+00:00:30.384 --> 00:00:32.041
+one line between read and save
+
+00:00:32.041 --> 00:00:34.031
+on each side. Once the worker reads,
+
+00:00:34.031 --> 00:00:36.240
+the test holds it while cancel finishes.
+
+00:00:36.240 --> 00:00:37.566
+Then the worker resumes,
+
+00:00:37.566 --> 00:00:39.224
+and it's the race, on purpose.
+
+00:00:39.717 --> 00:00:41.446
+A short file describes both
+
+00:00:41.446 --> 00:00:43.111
+sides and the cancel rule.
+
+00:00:43.111 --> 00:00:45.352
+Using those pause points, testwalk,
+
+00:00:45.352 --> 00:00:47.273
+a test runner, drives the real
+
+00:00:47.273 --> 00:00:49.258
+code through the file's orders.
+
+00:00:49.258 --> 00:00:51.819
+Six of 24 scenarios fail. Five runs give
+
+00:00:52.119 --> 00:00:53.635
+the same six failures,
+
+00:00:53.635 --> 00:00:55.014
+with the same steps.
+
+00:00:55.814 --> 00:00:56.982
+The fix is one line:
+
+00:00:56.982 --> 00:00:58.616
+cancel changed the job since
+
+00:00:58.616 --> 00:01:00.777
+the worker read it, so an out-of-date
+
+00:01:00.777 --> 00:01:02.645
+save is refused. Run them again,
+
+00:01:02.945 --> 00:01:04.239
+and all 24 pass.
+
+00:01:04.239 --> 00:01:06.990
+The cancelled job stays cancelled.
+
+00:01:08.107 --> 00:01:09.653
+And pause points don't ship.
+
+00:01:09.653 --> 00:01:10.923
+In a normal .NET build,
+
+00:01:10.923 --> 00:01:12.745
+the compiler leaves the call out,
+
+00:01:12.745 --> 00:01:14.567
+and a unit test checks it's gone.
+
+00:01:15.384 --> 00:01:17.106
+testwalk won't catch every race,
+
+00:01:17.106 --> 00:01:18.827
+just the orders your file names,
+
+00:01:18.827 --> 00:01:20.172
+at the places you marked.
+
+00:01:21.333 --> 00:01:23.312
+Try one race you already suspect;
+
+00:01:23.312 --> 00:01:24.751
+the guide is right here.
+

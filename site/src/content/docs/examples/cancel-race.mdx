@@ -23,6 +23,9 @@ before the first write, and replaces it. The person is told "cancelled" and the 
 worker is told its result was saved and the job ends up cancelled. `JobStore.Save` writes whatever copy it is
 given and never checks that the row is still the one the copy was read from.
 
+The [film on pause points](/testwalk/models/races/) shows this sample. It walks through repeating the lost
+cancel with a pause point and checking the one-line fix.
+
 All five unit tests pass, and every one runs the two calls one after the other.
 
 This is the bug fixed in [tman PR #50](https://github.com/standardbeagle/tman/pull/50), where a sweep saved a

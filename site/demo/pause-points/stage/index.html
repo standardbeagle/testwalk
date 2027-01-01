@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Pause points</title><link rel="stylesheet" href="stage.css"></head>
+<body>
+<h1 id="line"></h1>
+<main>
+<section id="job"><div class="page"><small>Your jobs</small><p class="item"><span>Export report</span><em class="state"><i class="running">Running</i><i class="cancelled">Cancelled</i><i class="completed">Completed</i></em></p><p class="bar"><span></span></p><p class="button">Cancel</p><p class="toast">Your job is cancelled.</p></div>
+<div class="worker"><small>Background worker</small><p class="work">Writing the export</p><p class="done">Done. About to save.</p><p class="saved">Result saved</p></div></section>
+<section id="tests"><p class="label">The sample: a small .NET service, cancel-race</p><ol id="tests-list"></ol></section>
+<section id="plain"><p class="label">A test that starts both calls at once, run 60 times, each in a new process</p><div id="plain-dots"></div><p class="key"><span class="good">passed</span><span class="bad">failed</span><b id="plain-count"></b></p></section>
+<section id="lanes"><ol id="lanes-path"></ol><div id="lanes-job"><small>The job says</small><b></b><small class="told">The person was told</small><b class="told">Cancelled</b></div></section>
+<section id="code"><p class="label" id="code-label"></p><pre class="code" id="code-lines"></pre><p class="label" id="code-other"></p></section>
+<section id="model"><p class="label">race.kdl, shortened</p><pre class="code" id="model-lines"></pre></section>
+<section id="run"><p class="label">A scenario: one path through the file, played in the real code</p><div class="term" id="run-out"></div><ol class="path" id="run-path"></ol><div class="verdict"><p class="good"><small>The model expects the job</small><b id="expected"></b></p><p class="bad"><small>The code left it</small><b id="observed"></b></p></div></section>
+<section id="repeat"><p class="label">Each column is one scenario, the failing ones first</p><ol id="repeat-rows"></ol></section>
+<section id="fix"><pre class="code" id="fix-lines"></pre><ol id="fix-copies"></ol><div id="fix-dots"></div><div class="term" id="fix-out"></div><p class="check" id="fix-job"><span>The person was told: Cancelled</span><span>The job says: <b id="fix-state"></b></span></p></section>
+<section id="ship"><div class="builds"><div><p class="label">Test build</p><pre class="code" id="ship-test"></pre></div><div><p class="label">Normal build</p><pre class="code" id="ship-normal"></pre></div></div><p class="check" id="ship-check"></p></section>
+<section id="limit"><div><p class="label">The orders your file names</p><p class="big" id="limit-orders"></p></div><div><p class="label">The places you marked</p><pre class="code" id="limit-places"></pre></div></section>
+</main>
+<script type="module" src="stage.js"></script>
+</body></html>

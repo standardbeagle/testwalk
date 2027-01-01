@@ -1,0 +1,99 @@
+{
+  "name": "testwalk-pause-points",
+  "viewport": {
+    "width": 1920,
+    "height": 1080
+  },
+  "captionBand": 100,
+  "fps": 30,
+  "capture": {
+    "scale": 2,
+    "slow": 2
+  },
+  "lint": {
+    "strict": true,
+    "maxOutro": 5.5
+  },
+  "setup": {
+    "upstream": "./upstream.mjs",
+    "waitFor": "http://127.0.0.1:8393/"
+  },
+  "brand": {
+    "image": "../sb-logo-light.png",
+    "position": "band",
+    "width": 150,
+    "opacity": 0.6
+  },
+  "cardBrand": {
+    "name": "testwalk"
+  },
+  "segments": [
+    {
+      "id": "story",
+      "type": "browser",
+      "script": "./take.mjs",
+      "raw": true,
+      "contentFrame": "top",
+      "url": "http://127.0.0.1:8393/"
+    },
+    {
+      "id": "end",
+      "type": "card",
+      "dur": 4.3,
+      "chip": "1-line fix · 24 of 24 pass",
+      "title": "Finding races with pause points",
+      "cta": {
+        "url": "dev.standardbeagle.com/testwalk/models/races"
+      }
+    }
+  ],
+  "narration": {
+    "provider": "minimax",
+    "voice": "English_captivating_female1",
+    "minimax": {
+      "model": "speech-2.8-hd",
+      "speed": 1.15,
+      "pitch": -1,
+      "timbre": -10
+    },
+    "segments": [
+      {
+        "id": "scene",
+        "text": "Say your service runs background exports. A worker's finishing one when somebody presses Cancel. They're told it's cancelled, <#0.2#> yet the job says completed."
+      },
+      {
+        "id": "tests",
+        "text": "The five unit tests pass, and they're fine: four run calls one after another. Start both at once, and a test sometimes passes, sometimes fails. Nothing's wrong with the test; timing decides."
+      },
+      {
+        "id": "why",
+        "text": "If the worker reads after cancel saves, it drops its result. When both read first, the last save wins. You wish you could say who goes when."
+      },
+      {
+        "id": "point",
+        "text": "Pause points give you that: <#0.2#> one line between read and save on each side. Once the worker reads, the test holds it while cancel finishes. Then the worker resumes, and it's the race, on purpose."
+      },
+      {
+        "id": "run",
+        "text": "A short file describes both sides and the cancel rule. Using those pause points, testwalk, a test runner, drives the real code through the file's orders. Six of 24 scenarios fail. Five runs give <#0.2#> the same six failures, with the same steps."
+      },
+      {
+        "id": "fix",
+        "text": "The fix is one line: cancel changed the job since the worker read it, so an out-of-date save is refused. Run them again, <#0.2#> and all 24 pass. The cancelled job stays cancelled."
+      },
+      {
+        "id": "ship",
+        "text": "And pause points don't ship. In a normal .NET build, the compiler leaves the call out, and a unit test checks it's gone."
+      },
+      {
+        "id": "limit",
+        "text": "testwalk won't catch every race, just the orders your file names, at the places you marked."
+      },
+      {
+        "id": "end",
+        "text": "Try one race you already suspect; the guide is right here.",
+        "at": "end+0.1"
+      }
+    ]
+  }
+}
