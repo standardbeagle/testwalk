@@ -26,7 +26,7 @@ const spec = {
 	cardBrand: {name: 'testwalk'},
 	segments: [
 		{id: 'story', type: 'browser', script: `../../${teaser}/take.mjs`, raw: true, contentFrame: 'top', url},
-		{id: 'end', type: 'card', dur: 3.2, title: last.screen, cta: {url: film.address}, ...(film.chip ? {chip: film.chip} : {})},
+		{id: 'end', type: 'card', dur: film.closing ?? 3.2, title: last.screen, cta: {url: film.address}, ...(film.chip ? {chip: film.chip} : {})},
 	],
 	narration: {
 		provider: 'minimax', voice: 'English_captivating_female1', minimax: {model: 'speech-2.8-hd', speed: 1.15, pitch: -1, timbre: -10},

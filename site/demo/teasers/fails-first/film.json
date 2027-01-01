@@ -1,0 +1,51 @@
+{
+  "title": "Put the tests likeliest to fail first",
+  "address": "dev.standardbeagle.com/testwalk/fails-first",
+  "closing": 3.7,
+  "figures": {
+    "replays": 7,
+    "sooner": 6,
+    "later": 1,
+    "middle": 2.8
+  },
+  "lines": [
+    {
+      "id": "scene",
+      "say": "Say you push a change. CI starts your test suite, and now you wait.",
+      "screen": "That test will fail. You wait minutes to hear."
+    },
+    {
+      "id": "late",
+      "say": "Your tests do their job and catch what broke, just near the end, so the news comes late.",
+      "screen": "Your tests catch what broke, late in the run."
+    },
+    {
+      "id": "pieces",
+      "say": "testwalk runs your suite in smaller batches, using history of what failed or changed to put likely failures first.",
+      "screen": "testwalk splits the suite you have into smaller batches.",
+      "then": "Ordered by what failed before and what you changed."
+    },
+    {
+      "id": "early",
+      "say": "Now that failure shows up early in the log, so you or your coding assistant start fixing while the rest runs.",
+      "screen": "Failure shows up early. Fixing starts while CI runs."
+    },
+    {
+      "id": "proof",
+      "say": "We replayed seven commits that broke CI in agnt, our open source Go project. testwalk reached the first failure sooner than go test on six, and later on one. Typically, it came 2.8 times sooner.",
+      "screen": "7 commits that broke CI: testwalk vs go test.",
+      "then": "First failure: 6 sooner, 1 later, typically 2.8x sooner."
+    },
+    {
+      "id": "all",
+      "say": "CI still runs to the end, so your assistant gets every failure to fix in one pass. Locally, --fail-fast stops after the first batch with a real failure.",
+      "screen": "CI still finishes with the full list of failures.",
+      "then": "--fail-fast stops after the first batch with a real failure."
+    },
+    {
+      "id": "end",
+      "say": "Replay one of the seven commits, and set testwalk up.",
+      "screen": "Replay one of the seven commits, and set testwalk up."
+    }
+  ]
+}

@@ -1,0 +1,224 @@
+{
+ "about": "Recorded on 31 December 2026 with testwalk 0f1340139 (after 0.8.0, before 0.9.0). See EVIDENCE.md, fails-first.",
+ "repo": "https://github.com/standardbeagle/agnt",
+ "replays": [
+  {
+   "broken": "05dcbeabb",
+   "lastGreen": "5f8ebb002",
+   "tests": [
+    "TestAuditMenuAnchorPositioningProgressiveEnhancement"
+   ],
+   "testwalk": [
+    16.2,
+    17.7,
+    16.1
+   ],
+   "goTest": [
+    609.3,
+    613.6
+   ]
+  },
+  {
+   "broken": "919ce3683",
+   "lastGreen": "44fee78a2",
+   "tests": [
+    "TestStopAll_NamesWhatStillRuns",
+    "TestSessionEnd_KeepsTheRecordsOfWhatStillRuns"
+   ],
+   "testwalk": [
+    31.4,
+    33.2,
+    33.0
+   ],
+   "goTest": [
+    221.4,
+    218.7
+   ]
+  },
+  {
+   "broken": "cdb77fa04",
+   "lastGreen": "c5d78f559",
+   "tests": [
+    "TestFlushConnections_KeepsTLSFallbackForSelfSignedBackend",
+    "TestNewProxyServer_DefaultVerifiesTLS",
+    "TestNewProxyServer_SkipTLSVerifyDisablesCertCheck",
+    "TestNewProxyServer_SkipTLSVerifyFalseVerifiesCerts",
+    "TestNewProxyServer_TLSBypassEmitsAgentVisibleDiagnostic",
+    "TestNewProxyServer_HTTPTargetNoTLSConfig"
+   ],
+   "testwalk": [
+    46.2,
+    49.5,
+    41.3
+   ],
+   "goTest": [
+    613.8,
+    605.3
+   ]
+  },
+  {
+   "broken": "594d268e3",
+   "lastGreen": "2058409a7",
+   "tests": [
+    "TestExitCodes",
+    "TestRunPlaybooks"
+   ],
+   "testwalk": [
+    54.1,
+    63.1,
+    48.7
+   ],
+   "goTest": [
+    121.2,
+    118.1
+   ]
+  },
+  {
+   "broken": "cee47807c",
+   "lastGreen": "77cafc430",
+   "tests": [
+    "TestListedInputSchemasTypeEveryParameter"
+   ],
+   "testwalk": [
+    36.8,
+    43.1,
+    34.0
+   ],
+   "goTest": [
+    41.6,
+    41.4
+   ]
+  },
+  {
+   "broken": "308ad3776",
+   "lastGreen": "d73898694",
+   "tests": [
+    "TestMCPToolInventory"
+   ],
+   "testwalk": [
+    158.9,
+    159.1,
+    156.2
+   ],
+   "goTest": [
+    36.4,
+    42.0
+   ]
+  },
+  {
+   "broken": "d723ce9e7",
+   "lastGreen": "d4108f22e",
+   "tests": [
+    "TestPortForwardManager_EndToEnd"
+   ],
+   "testwalk": [
+    319.8,
+    313.5,
+    320.5
+   ],
+   "goTest": [
+    876.1,
+    883.4
+   ]
+  }
+ ],
+ "run": {
+  "broken": "cdb77fa04",
+  "command": "go test -p 1 -count=1 ./...",
+  "seconds": 765.8,
+  "packages": [
+   {
+    "name": "cmd/agnt",
+    "seconds": 35.622,
+    "endsAt": 37.7,
+    "ok": true
+   },
+   {
+    "name": "internal/daemon",
+    "seconds": 91.519,
+    "endsAt": 133.9,
+    "ok": true
+   },
+   {
+    "name": "internal/httpcaps",
+    "seconds": 2.558,
+    "endsAt": 139.4,
+    "ok": true
+   },
+   {
+    "name": "internal/incident",
+    "seconds": 3.129,
+    "endsAt": 143.2,
+    "ok": true
+   },
+   {
+    "name": "internal/mocks",
+    "seconds": 379.614,
+    "endsAt": 523.6,
+    "ok": true
+   },
+   {
+    "name": "internal/overlay",
+    "seconds": 14.313,
+    "endsAt": 539.5,
+    "ok": true
+   },
+   {
+    "name": "internal/proxy",
+    "seconds": 41.846,
+    "endsAt": 583.2,
+    "ok": false
+   },
+   {
+    "name": "internal/replaytest",
+    "seconds": 2.243,
+    "endsAt": 587.6,
+    "ok": true
+   },
+   {
+    "name": "internal/seams/absence",
+    "seconds": 12.084,
+    "endsAt": 600.1,
+    "ok": true
+   },
+   {
+    "name": "internal/secaudit",
+    "seconds": 103.777,
+    "endsAt": 704.2,
+    "ok": true
+   },
+   {
+    "name": "internal/sessionhost",
+    "seconds": 4.932,
+    "endsAt": 709.4,
+    "ok": true
+   },
+   {
+    "name": "internal/sshclient",
+    "seconds": 37.732,
+    "endsAt": 748.8,
+    "ok": true
+   },
+   {
+    "name": "internal/sshclient/testenv",
+    "seconds": 10.274,
+    "endsAt": 760.2,
+    "ok": true
+   },
+   {
+    "name": "internal/tools",
+    "seconds": 2.483,
+    "endsAt": 764.7,
+    "ok": true
+   }
+  ]
+ },
+ "failed": [
+  "TestFlushConnections_KeepsTLSFallbackForSelfSignedBackend",
+  "TestNewProxyServer_DefaultVerifiesTLS",
+  "TestNewProxyServer_HTTPTargetNoTLSConfig",
+  "TestNewProxyServer_SkipTLSVerifyDisablesCertCheck",
+  "TestNewProxyServer_SkipTLSVerifyFalseVerifiesCerts",
+  "TestNewProxyServer_TLSBypassEmitsAgentVisibleDiagnostic"
+ ]
+}
