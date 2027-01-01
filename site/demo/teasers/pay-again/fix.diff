@@ -1,0 +1,11 @@
+--- a/Checkout.tla
++++ b/Checkout.tla
+@@ -42,7 +42,7 @@
+ Check(t) ==
+     /\ phase[t] = "sent"
+     /\ phase' = [phase EXCEPT ![t] = IF KeyOf(t) \in seen THEN "replayed" ELSE "checked"]
+-    /\ UNCHANGED seen
++    /\ seen' = seen \cup {KeyOf(t)}
+     /\ UNCHANGED <<client, sent, charges>>
+ 
+ \* The server charges the card and records the key with the result.

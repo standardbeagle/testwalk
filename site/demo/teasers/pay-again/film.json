@@ -1,0 +1,46 @@
+{
+  "title": "Why a safe payment retry can still charge twice",
+  "address": "dev.standardbeagle.com/testwalk/pay-again",
+  "figures": {
+    "states": 37
+  },
+  "lines": [
+    {
+      "id": "scene",
+      "say": "Say you run a small online shop. A customer clicks Pay. Checkout calls the payment service to charge the card, hears nothing, and tries again.",
+      "screen": "Online shop checkout gets no answer and tries again."
+    },
+    {
+      "id": "safe",
+      "say": "Both requests share a key, so the service knows it's the same payment. That feels safe.",
+      "screen": "Both requests share a payment key to spot repeats."
+    },
+    {
+      "id": "twice",
+      "say": "But the service can still charge <#0.2#> twice, because it only saves the key after charging.",
+      "screen": "The card's charged twice. The key's saved after charging."
+    },
+    {
+      "id": "model",
+      "say": "So how do you find that? Describe both sides in a short file, with one rule: never charge twice.",
+      "screen": "A short file describes both sides. No double charge."
+    },
+    {
+      "id": "walk",
+      "say": "testwalk, a test runner, has a checker try every way two requests overlap. <#0.2#> It catches both checking the key before either charges.",
+      "screen": "testwalk has a checker try every way requests overlap.",
+      "then": "Both requests look for the key before either charges."
+    },
+    {
+      "id": "fix",
+      "say": "So you change one line to claim the key at lookup. <#1.4#> Run it again. testwalk goes through all 37 situations without one double charge.",
+      "screen": "One line claims the key at lookup.",
+      "then": "None of the 37 states has a double charge."
+    },
+    {
+      "id": "end",
+      "say": "Try it yourself. The example and run command are here.",
+      "screen": "Try it yourself. The example and run command are here."
+    }
+  ]
+}

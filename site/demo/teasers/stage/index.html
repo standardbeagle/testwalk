@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>testwalk teasers</title>
+<link rel="stylesheet" href="stage.css"></head>
+<body>
+<h1 id="line"></h1>
+<main>
+<section id="app"><div class="window"><iframe id="frame" title="the sample app"></iframe><div id="ring"></div></div><ol class="path" id="app-path"></ol></section>
+<section id="tests"><div class="term" id="tests-out"></div><p class="huge good" id="tests-n"></p></section>
+<section id="model"><svg id="states"></svg><pre class="code" id="model-code"></pre></section>
+<section id="walk"><div class="field"><canvas id="dots"></canvas><div class="counts"><p class="good"><b id="ok">0</b> as the model says</p><p class="bad"><b id="bad">0</b> somewhere else</p></div></div><div class="term" id="walk-out"></div></section>
+<section id="found"><ol class="path big" id="found-path"></ol><div class="verdict"><p class="good"><small>the model says</small><b id="expected"></b></p><p class="bad"><small>the app says</small><b id="observed"></b></p></div></section>
+<section id="fix"><pre class="code big" id="fix-code"></pre><div class="field"><canvas id="dots2"></canvas><div class="counts"><p class="good"><b id="ok2">0</b> as the model says</p><p class="bad"><b id="bad2">0</b> somewhere else</p></div></div></section>
+<section id="shop"><div class="page"><small>Your order</small><p class="item"><span>Desk lamp</span><span>49.00</span></p><p class="pay">Pay 49.00</p><p class="status"><span class="wait">Waiting for an answer</span><span class="again">No answer. Trying again.</span></p></div>
+<ol class="sent"><li id="sent-1"><b>charge the card</b><em>same key</em></li><li id="sent-2"><b>charge the card</b><em>same key</em></li></ol>
+<div class="service"><small>Payment service</small><p id="charge-1">Card charged</p><p id="charge-2">Card charged</p></div></section>
+<section id="rule"><pre class="code" id="rule-code"></pre></section>
+<section id="ran"><div class="term" id="ran-out"></div></section>
+<section id="lanes"><ol id="lanes-path"></ol><p id="lanes-count"><small>card charged</small><b>0</b></p></section>
+</main>
+<script type="module" src="stage.js"></script>
+</body></html>

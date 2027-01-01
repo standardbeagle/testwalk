@@ -1,0 +1,98 @@
+WEBVTT
+
+00:00:00.000 --> 00:00:01.402
+Say you run a small online
+
+00:00:01.402 --> 00:00:02.912
+shop. A customer clicks Pay.
+
+00:00:02.912 --> 00:00:04.314
+Checkout calls the payment
+
+00:00:04.314 --> 00:00:05.770
+service to charge the card,
+
+00:00:05.770 --> 00:00:06.525
+hears nothing,
+
+00:00:06.525 --> 00:00:07.388
+and tries again.
+
+00:00:07.913 --> 00:00:09.409
+Both requests share a key,
+
+00:00:09.409 --> 00:00:10.560
+so the service knows
+
+00:00:10.560 --> 00:00:11.826
+it's the same payment.
+
+00:00:11.826 --> 00:00:12.747
+That feels safe.
+
+00:00:13.272 --> 00:00:14.100
+But the service
+
+00:00:14.100 --> 00:00:14.983
+can still charge
+
+00:00:15.283 --> 00:00:16.873
+twice, because it only saves
+
+00:00:16.873 --> 00:00:18.179
+the key after charging.
+
+00:00:18.700 --> 00:00:19.943
+So how do you find
+
+00:00:19.943 --> 00:00:21.256
+that? Describe both
+
+00:00:21.256 --> 00:00:22.775
+sides in a short file,
+
+00:00:22.775 --> 00:00:23.743
+with one rule:
+
+00:00:23.743 --> 00:00:25.055
+never charge twice.
+
+00:00:25.584 --> 00:00:27.180
+testwalk, a test runner,
+
+00:00:27.180 --> 00:00:28.976
+has a checker try every way
+
+00:00:28.976 --> 00:00:30.372
+two requests overlap.
+
+00:00:30.672 --> 00:00:31.995
+It catches both checking
+
+00:00:31.995 --> 00:00:33.648
+the key before either charges.
+
+00:00:35.048 --> 00:00:36.369
+So you change one line
+
+00:00:36.369 --> 00:00:37.990
+to claim the key at lookup.
+
+00:00:39.490 --> 00:00:41.252
+Run it again. testwalk goes
+
+00:00:41.252 --> 00:00:42.883
+through all 37 situations
+
+00:00:42.883 --> 00:00:44.579
+without one double charge.
+
+00:00:45.933 --> 00:00:46.767
+Try it yourself.
+
+00:00:46.767 --> 00:00:47.757
+The example and run
+
+00:00:47.757 --> 00:00:48.643
+command are here.
+

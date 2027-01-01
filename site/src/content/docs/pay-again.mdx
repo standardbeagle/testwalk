@@ -1,0 +1,56 @@
+---
+title: "A payment retry that charges twice with the same key"
+description: "An unanswered payment retry can still charge twice despite a shared key. testwalk, a test runner, starts the TLA+ checker TLC over a spec to find why."
+template: splash
+head:
+  - tag: meta
+    attrs: { property: og:image, content: https://dev.standardbeagle.com/testwalk/og-pay-again.png }
+  - tag: meta
+    attrs: { name: twitter:image, content: https://dev.standardbeagle.com/testwalk/og-pay-again.png }
+---
+
+import DemoVideo from '../../components/DemoVideo.astro';
+
+Say a shop's checkout calls a payment service, hears nothing, and tries again. Both requests carry one key so the service can recognise a repeat, which feels safe. Still, the service only saves the key after charging, so it can look up both before either finishes and charge twice. This small sample is written as a spec, and there's no shop running.
+
+[Run it yourself](#run-it-yourself)
+
+<DemoVideo scene="pay-again" title="A payment retry that charges twice with the same key" description="A checker tries every order of this spec to catch double charges." />
+
+## The real run
+
+testwalk is a test runner that runs your tests and starts TLC, a separate open source TLA+ checker, over the spec. For this spec of a payment and its retry, TLC tries every order of requests and answers between checkout and the payment service, and testwalk prints the shortest failure; on each line, `phase=<<first try, second try>>` shows the status of the first try and the second try.
+
+```
+$ testwalk
+FAIL models tlc Checkout.tla (fixed.cfg): invariant ChargedAtMostOnce is violated, shortest trace of 6 states:
+  1. Initial: phase=<<"sent", "unsent">>       charges=0
+  2. Retry:   phase=<<"sent", "sent">>         charges=0
+  3. Check:   phase=<<"checked", "sent">>      charges=0
+  4. Check:   phase=<<"checked", "checked">>   charges=0
+  5. Charge:  phase=<<"answered", "checked">>  charges=1
+  6. Charge:  phase=<<"answered", "answered">> charges=2
+```
+
+Once you see that trace, you change one line of the spec so the look-up claims the key at once and the second try finds it taken; TLC then checks 37 distinct states with no error.
+
+## Run it yourself
+
+You'll need git, docker, and the .NET 10 SDK; the sample fails on purpose to show the trace.
+
+```sh
+dotnet tool install -g Testwalk
+dotnet tool install -g Statewalk
+git clone https://github.com/standardbeagle/testwalk
+cd testwalk/samples/checkout-retry && testwalk
+```
+
+## One protocol first
+
+You can start with one protocol (two sides talking to each other) in one short file. Here the spec is 66 lines without blank and comment lines, with nothing connected to an app.
+
+## Next steps
+
+- [The checkout-retry sample](https://github.com/standardbeagle/testwalk/tree/main/samples/checkout-retry) explains the spec and SQL fix: an insert before charging that fails on an existing key.
+- [Quick start](/testwalk/start/quick-start/) shows how to add testwalk to your own project.
+- [Found in our own tools](/testwalk/start/our-own-tools/) shows other faults testwalk caught.
