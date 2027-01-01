@@ -21,16 +21,23 @@ public sealed record HostServiceImage(
     ImmutableArray<string> HealthCheck, ImmutableArray<string> Command)
 {
     /// <summary>
-    /// The container's memory caps, as <c>docker run</c> and <c>docker update</c> both take them; its CPU limit follows the machine
-    /// (<see cref="ServiceCpu"/>). No swap beyond the cap (swap equal to memory): a shared host ran out of memory with test
-    /// containers holding swap.
+    /// The memory limit a container is made with, and the least a kept one has: <c>up</c> leaves a higher limit that somebody set, since
+    /// a project may have raised it for the runs that share the container.
     /// </summary>
     // Keycloak's JVM once sized its heap at 70% of the container's memory, and the rest (metaspace, threads, the H2
     // store) came to more than 2 GB under a host's concurrent test runs: one was OOM-killed 19 times in a
     // day. With the fixed heap below (KeycloakJvm) its use is bounded by the heap, the metaspace cap and the
     // native rest, which fits 2 GB; an idle one holds ~600 MB. 4 GB per host was more than a
     // shared host could spare.
-    public static readonly ImmutableArray<string> MemoryCaps = ["--memory", "2g", "--memory-swap", "2g"];
+    public const long LeastMemoryBytes = 2L * 1024 * 1024 * 1024;
+
+    /// <summary>
+    /// A memory limit as <c>docker create</c> and <c>docker update</c> both take it; the CPU limit follows the machine
+    /// (<see cref="ServiceCpu"/>). No swap beyond the limit (swap equal to memory): a shared host ran out of memory with test
+    /// containers holding swap.
+    /// </summary>
+    public static ImmutableArray<string> MemoryCaps(long bytes) =>
+        ["--memory", bytes.ToString(CultureInfo.InvariantCulture), "--memory-swap", bytes.ToString(CultureInfo.InvariantCulture)];
 
     // A JVM sized as a share of its container grows its heap toward that share before it collects much, and its native
     // memory comes on top: at 2 GB and again at 4 GB a Keycloak reached the cap within a minute of a lifecycle
@@ -366,10 +373,15 @@ public static partial class ServicesCommand
                 {
                     // A kept container takes this build's caps and restart policy in place: docker update changes
                     // them on a running container without a restart, so a change reaches every host at its next `up`.
-                    await docker.RunAsync(["update", "--restart", RestartPolicy, .. HostServiceImage.MemoryCaps,
+                    // A memory limit above this build's stays: lowering it can get the service OOM-killed under other projects' runs.
+                    var memory = Math.Max(await docker.MemoryLimitAsync(service.Container, ct), HostServiceImage.LeastMemoryBytes);
+                    await docker.RunAsync(["update", "--restart", RestartPolicy, .. HostServiceImage.MemoryCaps(memory),
                         .. await ServiceCpu.UpdateOptionsAsync(docker, service, ct), service.Container], null, ct);
                     await ServiceLease.KeepAsync(docker, leases, service.Container, ct);
-                    await stdout.WriteLineAsync($"{service.Container}: kept");
+                    await stdout.WriteLineAsync($"{service.Container}: kept" + (memory > HostServiceImage.LeastMemoryBytes
+                        ? string.Create(CultureInfo.InvariantCulture,
+                            $", with its memory limit of {memory / (1024 * 1024)} MB, which is higher than testwalk's {HostServiceImage.LeastMemoryBytes / (1024 * 1024)} MB")
+                        : ""));
                 }
                 else
                 {
@@ -381,7 +393,7 @@ public static partial class ServicesCommand
                         : [];
                     await docker.RunAsync([
                         "create", "--name", service.Container, "--restart", RestartPolicy, .. owner, "--cpus", cpus.ToString(CultureInfo.InvariantCulture),
-                        .. HostServiceImage.MemoryCaps, .. image.CreateOptions,
+                        .. HostServiceImage.MemoryCaps(HostServiceImage.LeastMemoryBytes), .. image.CreateOptions,
                         "--label", $"{HostServiceImage.ConfigLabel}={image.ConfigDigest}", .. keycloakLabels,
                         "-p", $"{HostService.Host}:{service.Port}:{image.ContainerPort}", "--env-file", "/dev/stdin",
                         .. image.HealthCheck, image.Image, .. image.Command,
