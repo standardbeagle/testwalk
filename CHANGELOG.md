@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **`testwalk fast` no longer passes unchecked when git cannot tell what changed.** With a `--base` that is no commit, outside git, before the
+  first commit, or without a merge base with the remote, it now runs every fast check and says why
+  ([docs/config.md](docs/config.md#testwalk-fast-the-checks-a-change-reaches)).
 - **`--select` takes a test file or a folder.** `testwalk --select web/src/cart.test.ts` runs the tests in that file. An item that names an
   existing file or folder is now always a path: in a driver tier it no longer matches ids that contain it, unless the driver names no files.
 - **A failed test's printed command runs it again in tiers with a `run` command too.** Declare `runner "vitest"` and `tests "web/**/*.test.ts"`

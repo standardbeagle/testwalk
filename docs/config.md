@@ -1442,12 +1442,14 @@ violation and fails once it no longer does, so a fix that lands is noticed and t
 - in a models tier, each static node (`statewalk check` and `tlc`, `kw check` and `verify`, `tlc`) with a changed
   file beside its model (the model, its config, a module it extends), or whose tier's `watch` globs match one;
 - any other tier marked `fast #true`, whole, when its `watch` reaches the change, or always with no `watch`;
-- everything fast when the test file itself changed, or with `--all`.
+- everything fast when the test file itself changed, with `--all`, or when git cannot tell what changed.
 
 `statewalk run`, `kw conform` and `kw diff` never run there, and no build runs. The change is the staged files
 (`--staged`, what a pre-commit hook judges), else what differs from `--base` (default: the merge base with the
 remote's default branch) plus untracked files. Named-only tiers are in reach too. A change that reaches nothing
-passes at once.
+passes at once. Without `--staged`, git cannot tell the change when `--base` names no commit, outside git, before the
+first commit, and when a repository with a remote has no merge base with its default branch (a shallow clone). Every
+fast check runs then, and a line on stderr says why.
 
 `testwalk hook install` writes `.git/hooks/pre-commit` (honouring `core.hooksPath`) to run
 `testwalk fast --staged --events none` from the directory holding the test file; `git commit --no-verify` skips it
