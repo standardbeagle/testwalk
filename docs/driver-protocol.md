@@ -60,7 +60,10 @@ announce it; it then runs every batch in turn in the one process that listed the
 
 `id` is unique within the tier and stable across runs (the history is keyed by it); `run` takes it, and
 `--select` matches it (an item equal to the id or the name, or contained in the id). `file` is the test's
-source, relative to the repository root, when the driver knows it: a test in a changed file is run first.
+source, relative to the repository root, when the driver knows it: a test in a changed file is run first, and
+`--select` with a file or folder that exists selects by it alone ([config.md](config.md#what---select-takes)).
+With a selection, a tier that needs a service or a browser is listed before those are up, and its `env` and
+variables have no value of theirs yet; a driver without `parallel` is then started and asked to list again when its tests run.
 `group` is optional: the unit the driver's tool runs together at no extra cost (a .NET test class, a Go package).
 testwalk keeps a group in one batch (see [scheduling.md](scheduling.md#batches)); a test with no
 `group` is a unit of its own. A driver that sends no `group` works as before, with every test its own unit.

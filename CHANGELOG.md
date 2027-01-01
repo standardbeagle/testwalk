@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- **`--select` takes a test file or a folder.** `testwalk --select web/src/cart.test.ts` runs the tests in that file. An item that names an
+  existing file or folder is now always a path: in a driver tier it no longer matches ids that contain it, unless the driver names no files.
+- **A failed test's printed command runs it again in tiers with a `run` command too.** Declare `runner "vitest"` and `tests "web/**/*.test.ts"`
+  in the tier, and testwalk writes the runner's filters for paths and names. It knows `dotnet`, `go`, `gtest`, `ctest`, `vitest`, `playwright`
+  and `cargo`. A tier that owns none of the selection does not run ([docs/config.md](docs/config.md#what---select-takes)).
+- **A selection starts only what it needs.** Services, the server, browsers and a tier's builds start only for tiers that hold a selected test.
+  A driver tier that needs them is asked to list its tests before they are up.
+
 ## 0.9.1 (2027-01-01)
 
 - **`--fail-fast` stops on a small machine too.** In 0.9.0, once the history had measured the tests, batches could keep starting ahead of the
