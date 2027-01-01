@@ -1,0 +1,55 @@
+---
+title: "A member listed as active before signing in"
+description: "A member's listed as active before signing in. testwalk runs your tests and starts statewalk beside them. statewalk walks the app and finds the bug."
+template: splash
+head:
+  - tag: meta
+    attrs: { property: og:image, content: https://dev.standardbeagle.com/testwalk/og-never-signed-in.png }
+  - tag: meta
+    attrs: { name: twitter:image, content: https://dev.standardbeagle.com/testwalk/og-never-signed-in.png }
+---
+
+import DemoVideo from '../../components/DemoVideo.astro';
+
+In a small team-members sample app, the owner Sally invites Jeff, removes him before he signs in, and later restores him. The app lists him as active when he should be back to invited. All 7 unit tests pass, as you'd expect, because both restore tests check someone who'd signed in.
+
+[Run it yourself](#run-it-yourself)
+
+<DemoVideo scene="never-signed-in" title="A member listed as active before signing in" description="Walking 246 paths finds why a restored member is listed as active." />
+
+## The real run
+
+testwalk is a test runner that runs your tests and starts statewalk beside them. statewalk is a separate tool that also works alone. From a short model file of states and moves, it walks the app through sequences of moves and judges each path. 42 of the 246 paths go wrong, all from the same fault, and the shortest is invite, remove, restore.
+
+```
+$ testwalk
+unit  ok
+FAIL run members.kdl > remove jeff: Invited -> RemovedInvite, then restore jeff: RemovedInvite -> Invited
+  jeff expected Invited, observed Active
+  path: invite on jeff as sally → remove on jeff as sally → restore on jeff as sally
+  (41 more, all with these three steps)
+models  statewalk run members.kdl: 204 passed, 42 failed, 0 not checked
+```
+
+Since the run gives you the steps, the fix is one line: restore checks whether the person ever signed in. After that, all 246 pass.
+
+## Run it yourself
+
+You'll need git, Python 3, and the .NET 10 SDK. The sample fails on purpose so you can see the fault.
+
+```sh
+dotnet tool install -g Testwalk
+dotnet tool install -g Statewalk
+git clone https://github.com/standardbeagle/testwalk
+cd testwalk/samples/members && testwalk
+```
+
+## One feature first
+
+You keep your tests as they are and start with one feature and a short model beside them. Here the model is 41 lines and the code that connects it is about 50, without blank and comment lines.
+
+## Next steps
+
+- [The tutorial](/testwalk/start/tutorial/) covers this same bug step by step, with a 6:48 film.
+- [Quick start](/testwalk/start/quick-start/) shows how to add testwalk to your own project.
+- [Found in our own tools](/testwalk/start/our-own-tools/) shows other faults testwalk caught.

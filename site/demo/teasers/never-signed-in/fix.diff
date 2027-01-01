@@ -1,0 +1,11 @@
+--- a/app.py
++++ b/app.py
+@@ -54,7 +54,7 @@
+             m["status"] = "removed"
+         elif action == "restore" and status == "removed":
+             # A restored member gets their seat back.
+-            m["status"] = "active"
++            m["status"] = "active" if m["signed_in"] else "invited"
+         else:
+             raise Refused(409, "invalid_state")
+ 
