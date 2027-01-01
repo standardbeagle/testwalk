@@ -226,12 +226,10 @@ public static class TestCommand
             return CheckExitCodes.For(unknown);
         }
         // Before the builds: a host without a service the tiers need cannot run them, however long the builds take.
-        foreach (var service in ServiceSetup.Needed(plan, tiers))
+        // The lease it holds ends when this method is left, whichever way: the last run that lets go has the services it shares stopped.
+        using var hostServices = new RunServices(plan, services, servicesFile, home, environment, stderr);
+        if (hostServices.Missing(tiers) is { } missing)
         {
-            if (ServiceSetup.HostFor(plan, service, services) is not null) continue;
-            var major = service == TestService.Postgres ? plan.Postgres!.Major : plan.Keycloak!.Major;
-            var missing = new CheckResult.Missing(
-                $"this host has no {TestPlanFile.NameOf(service)} {major} test service ({servicesFile} names none); run `{ServicesCommand.UpCommand}`");
             status?.Ended(missing, stopped: false);
             await stdout.WriteLineAsync(CheckCli.Render(Noun, missing));
             return CheckExitCodes.For(missing);
@@ -239,32 +237,12 @@ public static class TestCommand
 
         if (TestAdapters.Stale(workingDirectory) is { } stale) return await UsageAsync(stderr, stale);
 
-        // Also before the builds: a shared service stopped because nothing used it is started now, and the
-        // run waits for its health check rather than failing its tiers on a refused connection. Without
-        // docker, or for a container the file names but docker does not have, nothing is started and the
-        // run goes on as before (its setup then names the service that does not answer).
-        var needed = ServiceSetup.Needed(plan, tiers).Select(s => ServiceSetup.HostFor(plan, s, services)!).ToArray();
-        var docker = needed.Length > 0 ? DockerCli.Find(environment("PATH")) : null;
-        // Held until this method is left, whichever way: the last run that lets go has the services it shares stopped.
-        using var lease = docker is null ? null : new ServiceLease(docker, ServiceLease.DirectoryUnder(home), needed.Select(s => s.Container));
-        ServiceThrottling? throttling = null;
-        if (docker is not null && lease is not null)
+        // Also before the builds: a service that does not start ends the run before they are paid for.
+        if (await hostServices.StartAsync(tiers, ct) is { } unready)
         {
-            try
-            {
-                var (started, absent) = await ServicesCommand.StartStoppedAsync(docker, lease, needed, ct);
-                foreach (var container in started) await stderr.WriteLineAsync($"testwalk: started {container}, which was stopped; it is healthy");
-                foreach (var container in absent)
-                    await stderr.WriteLineAsync($"testwalk: {servicesFile} names {container}, which docker does not have; `{ServicesCommand.UpCommand}` makes it");
-                throttling = await ServiceThrottling.StartAsync(docker, servicesFile, needed.Select(s => s.Container).Except(absent));
-            }
-            catch (Exception e) when (e is DockerException or IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
-            {
-                var unready = new CheckResult.Unreadable($"a test service this run needs could not be started: {e.Message}");
-                status?.Ended(unready, stopped: false);
-                await stdout.WriteLineAsync(CheckCli.Render(Noun, unready));
-                return CheckExitCodes.For(unready);
-            }
+            status?.Ended(unready, stopped: false);
+            await stdout.WriteLineAsync(CheckCli.Render(Noun, unready));
+            return CheckExitCodes.For(unready);
         }
 
         // Stale realms are swept only by a run that uses Keycloak, whose Keycloak is up by now: a project that uses none
@@ -319,7 +297,7 @@ public static class TestCommand
                 Tman = Batching.TmanCli.Find(environment, workingDirectory),
                 Environment = environment,
                 Checks = checks,
-                Throttling = throttling,
+                Throttling = hostServices.Throttling,
                 Duty = new Models.ModelDuty(declared, known, workingDirectory),
             }, ct);
         status?.Ended(result, stopped: false);     // the runner told it already, unless it never began
