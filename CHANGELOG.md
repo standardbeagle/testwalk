@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **A failed tier keeps its files.** Its reports, route records and whatever else it wrote beside them (a stack, a screenshot) are in
+  `.testwalk/failed/<tier>/` after the run, and its line ends with that path. Git ignores the folder, and the tier's next failed run replaces it. Files that hold one of
+  the run's secrets are left out, and so is what does not fit in 100 MB ([docs/config.md](docs/config.md#measurement-and-the-verdict)).
+
 ## 0.9.1 (2027-01-01)
 
 - **`--fail-fast` stops on a small machine too.** In 0.9.0, once the history had measured the tests, batches could keep starting ahead of the
