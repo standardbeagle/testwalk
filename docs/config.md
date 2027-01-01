@@ -1065,8 +1065,8 @@ under the original runner.
 | `driver-command <argv>...` | tier | the same, by any program that speaks the driver protocol |
 | `flake-retries N` | driver tier | a failed test runs again alone up to N times (0 to 5, default 1); passing then labels it a flake |
 | `slots N` | driver or models tier | how many batches (a `parallel` driver's, or a models tier's models) run at once (1 to 64; default as many as fit by their measured cores and memory, else what tman allows when it is on `PATH`, else half the cores; `--slots` overrides it; [scheduling.md](scheduling.md#slots)) |
-| `alone "<glob>"...` | driver tier | the groups (Go packages by import path, .NET test classes) that need the machine to themselves: nothing of the tier runs beside them (after 0.8.0; [scheduling.md](scheduling.md#what-a-batch-is-booked-with)) |
-| `side-by-side "<glob>"...` | driver tier | the groups of which two parts may run at once, such as the quick and the slow tests of a Go package (after 0.8.0; the same place) |
+| `alone "<glob>"...` | driver tier | the groups (Go packages by import path, .NET test classes) that need the machine to themselves: nothing of the tier runs beside them (since 0.9.0; [scheduling.md](scheduling.md#what-a-batch-is-booked-with)) |
+| `side-by-side "<glob>"...` | driver tier | the groups of which two parts may run at once, such as the quick and the slow tests of a Go package (since 0.9.0; the same place) |
 | `batch-stall "<duration>"` | driver tier | a batch with no test's result for this long is void and its tests run again (default `"10m"`; [scheduling.md](scheduling.md#void-and-drain)) |
 | `batch-target "<duration>"` | driver tier | the duration each of the driver's batches aims at, from the history's seconds per test (default `"20s"`, or longer in a long tier; `--batch-target` overrides it for every tier; [scheduling.md](scheduling.md#batches)) |
 | `fail-fast` | top level | a driver tier stops after the batch holding its first failure that is not a flake (also `--fail-fast`) |

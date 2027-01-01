@@ -80,14 +80,14 @@ result give how many tests or models were left out, and name the tiers that did 
   instead.
   Existing model and driver files are kept; the tiers are added to your test file, or printed for you to merge if it
   already has a `models` tier. `--seams` writes [pause points](/testwalk/models/races/) and a test
-  that fails when a normal build contains them: for Go into `internal/seams`, and, after testwalk 0.8.0, for `ts`, `python`,
+  that fails when a normal build contains them: for Go into `internal/seams`, and, since testwalk 0.9.0, for `ts`, `python`,
   `rust` and `cpp` into `models/seams`.
 - `testwalk fast` runs only the static model checks and `fast #true` tiers a change reaches, with no build.
   `--staged` judges the staged files; `--all` runs everything fast.
 - `testwalk hook install` writes a git pre-commit hook that runs `testwalk fast --staged --events none`;
   `uninstall` removes it. A hook testwalk did not write is left alone.
 - `testwalk services up` starts this machine's shared Postgres and Keycloak containers, at the major versions
-  the repository's file declares (Postgres 18 and Keycloak 26 without one); `status` shows them. After testwalk 0.8.0 their CPU limit
+  the repository's file declares (Postgres 18 and Keycloak 26 without one); `status` shows them. Since testwalk 0.9.0 their CPU limit
   is a quarter of the machine's cores and at least 2, `cpus` in `~/.config/testwalk/test-services.kdl` sets another, and `status`
   shows the limit and how often the service was throttled at it. Each run makes
   its own database, roles and realm inside them, and drops them after. A Keycloak made with other settings than this
@@ -95,7 +95,7 @@ result give how many tests or models were left out, and name the tiers that did 
 
 ## testwalk stats
 
-Not in a release yet: it comes after testwalk 0.8.0.
+It needs testwalk 0.9.0.
 
 Every run adds one line to a file beside the history: its time, commit, versions, machine, selection and result, and each tier's counts
 and times, with the seconds from the start until the first and the last failure were told. No test is named in it, and it stays on your machine. ([All fields](/testwalk/reference/scheduling/#the-runs))

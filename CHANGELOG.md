@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.9.0 (2026-12-31)
 
 - **Tests that mostly wait no longer hold a core.** On Linux testwalk measures the processor time and memory of each Go package and each
   `dotnet test`, and books the next run with that: groups that wait overlap, up to the memory, and computing ones stay within the cores.

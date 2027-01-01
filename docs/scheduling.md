@@ -68,11 +68,11 @@ The slot count is `--slots N` on the command line, else the tier's `slots N`, el
 use (its affinity, its cgroup's CPU limit, `DOTNET_PROCESSOR_COUNT`), at least one: a test tool is itself parallel, so
 a slot is counted as two cores. The tier's line says how many and why (`12 batches of about 20 s, 4 slots (8 cores,
 2 a slot)`). A driver that does not announce `parallel` runs its batches in turn, in the process that listed them. The built-in
-`dotnet` and `go` drivers announce it (`go` after 0.8.0, which runs one package at a time).
+`dotnet` and `go` drivers announce it (`go` since 0.9.0; 0.8.0 runs one package at a time).
 
 ### What a batch is booked with
 
-After testwalk 0.8.0. On Linux testwalk measures what each tool process of a driver tier takes, a Go package's `go test` with its build, or a
+Since 0.9.0, testwalk measures on Linux what each tool process of a driver tier takes, a Go package's `go test` with its build, or a
 `dotnet test`: the processor time and the most memory of the whole process tree. The history keeps, for each test, how many cores the
 process that ran it kept busy, and its memory. The next run books each batch with that and not with two cores, so tests that mostly wait
 (for a timer, a network, a database) run beside others:
