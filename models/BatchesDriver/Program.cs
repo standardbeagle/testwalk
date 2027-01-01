@@ -5,7 +5,7 @@ using Testwalk.Drivers;
 using Testwalk.Scheduling;
 
 // The adapter between batches.kdl and testwalk's BatchQueue: each step is the call the driver tier's loop makes
-// (Take, Finish, Void, Yield, Slots), and each state is read back from the queue. b1 and b2 are one-test batches (t1, t2); slots s1
+// (Take, Finish, Retry, Void, Yield, Slots), and each state is read back from the queue. b1 and b2 are one-test batches (t1, t2); slots s1
 // and s2 are the queue's slots 0 and 1. How the two stand to each other (Pair) is how the queue is made: with batches measured to use
 // three of its four cores each, of one group, or with b1 marked to run alone.
 return await DriverHost.RunAsync(new BatchesDriver());
@@ -21,6 +21,10 @@ sealed class BatchesDriver : IDriverHandler
     private readonly Dictionary<int, WorkItem> _running = [];
     private readonly HashSet<string> _done = new(StringComparer.Ordinal);
     private readonly HashSet<string> _stranded = new(StringComparer.Ordinal);
+    // The retries, and those of them that were voided: the queue tells neither of a queued test.
+    private readonly HashSet<string> _retries = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _voidedRetries = new(StringComparer.Ordinal);
+    private int? _firstFailedIn;
 
     private static BatchQueue Fresh(string pair) =>
         new([Batch(0, "t1", pair), Batch(1, "t2", pair)], new VoidLimits(MaxVoidsPerTest: 2, DrainVoids: 2, DrainWindow: TimeSpan.FromMinutes(10))) { Slots = 2, Room = new Room(4, 4096, false) };
@@ -40,6 +44,9 @@ sealed class BatchesDriver : IDriverHandler
         _running.Clear();
         _done.Clear();
         _stranded.Clear();
+        _retries.Clear();
+        _voidedRetries.Clear();
+        _firstFailedIn = null;
         return Task.FromResult(DriverHost.Ok());
     }
 
@@ -56,7 +63,7 @@ sealed class BatchesDriver : IDriverHandler
             return Task.FromResult(r.Action switch
             {
                 // The queue is made once, before its run: not when a slot has taken or ended anything, or the room has changed.
-                _ when _pair != "Fits" || _queue is not { Slots: 2, VoidCount: 0, QueuedCount: 2 } => DriverHost.Refused("has-begun"),
+                _ when _pair != "Fits" || _retries.Count > 0 || _queue is not { Slots: 2, VoidCount: 0, QueuedCount: 2 } => DriverHost.Refused("has-begun"),
                 "measureTooMuch" => Make("TooMuch"),
                 "cutOneGroup" => Make("OneGroup"),
                 "markAlone" => Make("OneAlone"),
@@ -65,11 +72,15 @@ sealed class BatchesDriver : IDriverHandler
         var test = TestOf[r.Instance!];
         return Task.FromResult(r.Action switch
         {
-            "take1" => Take(0, test),
-            "take2" => Take(1, test),
+            "take1" => Take(0, test, WorkKind.Batch),
+            "take2" => Take(1, test, WorkKind.Batch),
+            "retry1" => Take(0, test, WorkKind.Retry),
+            "retry2" => Take(1, test, WorkKind.Retry),
+            // The model fails a batch that was never voided, and no retry: a retry that fails has only ended.
+            "fail" => SlotOf(test) is { } bad && _running[bad] is { Kind: WorkKind.Batch, AvoidSlot: null } ? Fail(bad, test) : DriverHost.Refused("not-running"),
             "finish" => SlotOf(test) is { } slot ? Finish(slot, test) : DriverHost.Refused("not-running"),
-            "void" => SlotOf(test) is { } at ? Void(at) : DriverHost.Refused("not-running"),
-            "yield" => SlotOf(test) is { } held ? Yield(held) : DriverHost.Refused("not-running"),
+            "void" => SlotOf(test) is { } at ? Void(at, test) : DriverHost.Refused("not-running"),
+            "yield" => SlotOf(test) is { } held && _running[held].Kind == WorkKind.Batch ? Yield(held) : DriverHost.Refused("not-running"),
             "strand" => Strand(test),
             _ => DriverHost.Unsupported(r.Action!),
         });
@@ -77,9 +88,9 @@ sealed class BatchesDriver : IDriverHandler
 
     // A slot takes this batch only when it is what the queue would hand that slot: the slot is idle, the box takes work,
     // and nothing it may take is ahead of it. Otherwise the take is refused and the queue is left as it was.
-    private Reply Take(int slot, string test)
+    private Reply Take(int slot, string test, WorkKind kind)
     {
-        if (_queue.Peek(slot) is not { } next || !next.Ids.Contains(test)) return DriverHost.Refused("not-next");
+        if (_queue.Peek(slot) is not { } next || next.Kind != kind || !next.Ids.Contains(test)) return DriverHost.Refused("not-next");
         _running[slot] = _queue.Take(slot)!;
         return DriverHost.Done();
     }
@@ -92,8 +103,20 @@ sealed class BatchesDriver : IDriverHandler
         return DriverHost.Done();
     }
 
-    private Reply Void(int slot)
+    private Reply Fail(int slot, string test)
     {
+        var batch = _running[slot].Batch;
+        _queue.Finish(slot);
+        _running.Remove(slot);
+        _queue.Retry(test, batch, attempt: 1, failedInSlot: slot);
+        _retries.Add(test);
+        _firstFailedIn ??= slot;
+        return DriverHost.Done();
+    }
+
+    private Reply Void(int slot, string test)
+    {
+        if (_retries.Contains(test)) _voidedRetries.Add(test);
         _queue.Void(slot, new HashSet<string>(StringComparer.Ordinal), Now);
         _running.Remove(slot);
         return DriverHost.Done();
@@ -139,6 +162,7 @@ sealed class BatchesDriver : IDriverHandler
             "Slot2" => _running.ContainsKey(1) ? "Busy" : "Idle",
             "Room" => _queue.Slots switch { 0 => "None", 1 => "One", _ => "Two" },
             "Pair" => _pair,
+            "FirstFailure" => _firstFailedIn is { } failed ? $"InSlot{failed + 1}" : "None",
             "Box" => _queue.Drained ? "Drained" : _queue.VoidCount == 1 ? "OneVoid" : "Open",
             _ => BatchState(TestOf[r.Instance!]),
         };
@@ -149,12 +173,14 @@ sealed class BatchesDriver : IDriverHandler
     {
         if (_queue.GivenUp.Contains(test)) return "GivenUp";
         if (_done.Contains(test)) return "Done";
+        var voided = _voidedRetries.Contains(test);
         if (_running.FirstOrDefault(r => r.Value.Ids.Contains(test)) is { Value: { } item } running)
-            return (item.AvoidSlot is null ? "In" : item.AvoidSlot == running.Key ? "Same" : "Again") + (running.Key + 1);
+            return (item.Kind == WorkKind.Retry ? voided ? "RetryAgain" : "Retrying" : item.AvoidSlot is null ? "In" : item.AvoidSlot == running.Key ? "Same" : "Again") + (running.Key + 1);
         if (_stranded.Contains(test)) return "Unrun";
         if (!_queue.QueuedTests.Contains(test)) return "Lost";
         // A requeued remainder carries the slot it avoids; the queue's own record says which.
-        return _queue.AvoidedSlot(test) is { } avoided ? $"Back{avoided + 1}" : "Queued";
+        var back = voided ? "RetryBack" : _retries.Contains(test) ? "Retry" : "Back";
+        return _queue.AvoidedSlot(test) is { } avoided ? $"{back}{avoided + 1}" : "Queued";
     }
 
     public Task ShutdownAsync() => Task.CompletedTask;

@@ -31,6 +31,7 @@ public sealed class BatchesModelTests
 
         Assert.True(exit == 0, $"{stdout}\n{stderr}");
         Assert.Contains("booked-by-slots-alone", stdout);
+        Assert.Contains("a-batch-passes-a-waiting-retry", stdout);
     }
 
     [Theory]
