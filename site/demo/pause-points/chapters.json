@@ -1,0 +1,8 @@
+{
+  "scene": "The lost cancel and tests",
+  "why": "Both read, then both save",
+  "point": "Adding a pause point",
+  "run": "Same 6 failures each run",
+  "fix": "One line, all 24 pass",
+  "ship": "Gone in a normal build"
+}

@@ -1,0 +1,10 @@
+--- a/Jobs/JobStore.cs
++++ b/Jobs/JobStore.cs
+@@ -39,6 +39,7 @@
+         lock (_gate)
+         {
+             var stored = _rows[changed.Id];
++            if (stored.Version != changed.Version) return false;
+             _rows[changed.Id] = changed with { Version = stored.Version + 1 };
+             return true;
+         }

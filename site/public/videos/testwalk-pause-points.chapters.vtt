@@ -1,0 +1,19 @@
+WEBVTT
+
+00:00:00.000 --> 00:00:20.100
+The lost cancel and tests
+
+00:00:20.100 --> 00:00:28.800
+Both read, then both save
+
+00:00:28.800 --> 00:00:39.700
+Adding a pause point
+
+00:00:39.700 --> 00:00:55.800
+Same 6 failures each run
+
+00:00:55.800 --> 00:01:08.100
+One line, all 24 pass
+
+00:01:08.100 --> 00:01:25.500
+Gone in a normal build

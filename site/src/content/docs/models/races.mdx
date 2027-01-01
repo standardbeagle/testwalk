@@ -3,10 +3,14 @@ title: Finding races with pause points
 description: Model each thread as a machine, prove the model sees the bug, and drive every interleaving through the real code with pause points that never ship.
 ---
 
+import DemoVideo from '../../../components/DemoVideo.astro';
+
 A lifecycle model follows one entity through the states a person sees. A race model is about the code's own
 protections: two requests, a sweep and a runner, a poller and a timer, all touching one record or one lock. Its
 bugs are the interleavings nobody wrote a test for, because a test cannot make them happen on purpose: they show
 up as one failure in a hundred runs, on a busy machine, and vanish under a debugger.
+
+<DemoVideo scene="testwalk-pause-points" title="How pause points make a race repeatable" description="Holding a .NET job worker before saving lets testwalk repeat a lost cancel and check the fix." />
 
 The approach that finds them has four parts, and each is a check that fails until the code is right:
 
