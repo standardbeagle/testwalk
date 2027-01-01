@@ -32,7 +32,7 @@ testwalk --version
 | `--reached` | (since 0.8.0) run only what the change reaches, and say what was left out ([below](#testwalk---reached)); not with `--select`, `--no-schedule`, `--no-history` or `--resume` |
 | `--fail-fast` | stop a driver tier after the batch with its first failure that is not a flake |
 | `--no-schedule` | run a driver tier in the driver's listed order |
-| `--slots <n>` | how many batches of a `parallel` driver run at once, for every tier (default each tier's `slots`, else half the cores) |
+| `--slots <n>` | how many batches of a `parallel` driver run at once, for every tier (default each tier's `slots`, else as many as fit by their measured cores and memory, else half the cores) |
 | `--batch-target <duration>` | the duration each driver batch aims at, for every tier (default each tier's `batch-target`, else `20s`) |
 | `--no-history` | neither read nor write the history, and add no line to the file of runs |
 | `--resume` | go on from a run of the same inputs that was cut short: only the tests it had not proved run ([details](/testwalk/reference/scheduling/#going-on-from-a-run-that-was-cut-short)) |
@@ -101,7 +101,7 @@ Every run adds one line to a file beside the history: its time, commit, versions
 and times, with the seconds from the start until the first and the last failure were told. No test is named in it, and it stays on your machine. ([All fields](/testwalk/reference/scheduling/#the-runs))
 
 ```sh
-testwalk stats                       # each tier: runs, failures, median times, flakes, and how soon a red run told you
+testwalk stats                       # each tier: runs, failures, median times, cores used, flakes, and how soon a red run told you
 testwalk stats --since 2026-12-01    # the runs since a date (UTC)
 testwalk stats --since v1.4.0        # the runs since a commit, and that commit against HEAD
 testwalk stats --at v1.4.0           # the commands that measure that commit; run them yourself

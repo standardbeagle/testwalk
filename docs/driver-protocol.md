@@ -39,7 +39,7 @@ the run: in its own process group, named in the ledger before it starts, with th
 
 ```json
 {"id":1,"op":"hello","protocol":1,"root":"/abs/repo","args":["./..."]}
-{"id":1,"op":"hello","driver":"go","version":"0.2.5","protocol":1,"capabilities":["list","run","graph"]}
+{"id":1,"op":"hello","driver":"go","version":"0.2.5","protocol":1,"capabilities":["list","run","graph","parallel"]}
 ```
 
 `args` are the built-in driver's arguments from the tier (empty for `driver-command`, whose arguments are its
@@ -103,6 +103,18 @@ and tells it as a `fail` event. `done` ends the request; its `exitCode` is the t
 record (the verdict comes from the events). `reports` is a directory the driver may write to (the built-in
 JavaScript drivers put their reporter there).
 
+A driver may also say what each part of the request took, once the part has ended (after 0.8.0; an older testwalk refuses the line, so
+send it only when you know who asks):
+
+```json
+{"id":4,"op":"cost","tests":["example.com/m/calc.TestSub","example.com/m/calc.TestAdd"],"seconds":139.2,"processorSeconds":4.1,"memMb":210,"stall":0.02}
+```
+
+`tests` are those that one tool process ran, `seconds` its time by the clock, `processorSeconds` the processor time of its whole process
+tree, `memMb` the most memory that tree held (optional), and `stall` the share of that time in which work on the host waited for a processor
+(optional). testwalk books the group with it in the next run ([scheduling.md](scheduling.md#what-a-batch-is-booked-with)). The built-in
+drivers send it on Linux.
+
 testwalk sends one `run` per batch: the failure-first order cut into batches of about the tier's `batch-target`
 (20 s unless it says otherwise) from the history's seconds per test, a bucket boundary ending a batch, a group
 kept together unless it `splits` ([scheduling.md](scheduling.md#batches)). Then one `run` per failed test, alone, for each flake retry:
@@ -137,7 +149,7 @@ No reply. The driver exits. testwalk then closes its stdin and, past that, the r
 | driver | arguments | lists with | runs with | graph |
 |---|---|---|---|---|
 | `dotnet` (parallel) | the test project or solution, then `dotnet test` flags | `dotnet test --list-tests` (group: the test class) | `dotnet test --no-build --filter-method ...` (Microsoft.Testing.Platform, per `global.json`) or `--filter FullyQualifiedName=...` (VSTest), live from its per-test lines | namespace graph of the repository's C# |
-| `go` | package patterns (default `./...`), then `--` and `go test` flags | `go test -list . -json` (group: the package) | `go test -json -run '^(A\|B)$' <pkg>` | `go list -deps` and test imports |
+| `go` (parallel after 0.8.0) | package patterns (default `./...`), then `--` and `go test` flags | `go test -list . -json` (group: the package) | `go test -json -run '^(A\|B)$' <pkg>` | `go list -deps` and test imports |
 | `gtest` | test binaries, `--compile-commands <file>` | `--gtest_list_tests` (+ JSON for files) | `--gtest_filter=A.B:C.D`, live from `[ OK ]`/`[ FAILED ]` lines | includes, resolved with `compile_commands.json` |
 | `ctest` | build directory (default `build`), then ctest flags | `ctest --show-only=json-v1` | `ctest -R '^(a\|b)$' --output-on-failure`, live from its progress lines | none |
 | `vitest` | project directory, then vitest flags | `vitest list --json` | `vitest run` with testwalk's reporter | relative imports |

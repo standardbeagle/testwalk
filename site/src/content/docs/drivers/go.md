@@ -21,4 +21,8 @@ driver "go" "./internal/..." "./cmd/..." "--" "-race"
   that import it, directly or not, run early.
 - **Repro** for a failure is the plain command: `go test -count=1 -run '^TestSub$' example.com/m/calc`.
 
+After testwalk 0.8.0, packages run side by side, as `go test ./...` runs them. Each is booked with the cores and memory its last runs used,
+so packages that mostly wait overlap. If packages of yours share a port, a socket or a file, say so: `slots 1` runs them in turn, and
+`alone "**/internal/daemon"` runs only that one with nothing beside it.
+
 A test's id is `<import path>.<TestName>`.

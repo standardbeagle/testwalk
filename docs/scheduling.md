@@ -39,7 +39,7 @@ where that would make more than about four batches a slot: each batch pays the t
 project that is seconds of CPU. A batch's length is
 the sum of its tests' seconds from the history; a test the history has not timed counts as the whole target, so a
 new test gets a batch of its own rather than being guessed short. Where many are untimed, as in a first run, they count
-as four batches a slot together: a batch for each would be mostly the tool's start. Three rules keep the order's
+as four batches a slot together: a batch for each would be mostly the tool's start. These rules keep the order's
 point:
 
 - **A bucket boundary ends a batch**, so an early bucket's results are reported before a later bucket's tests start.
@@ -55,6 +55,9 @@ point:
   the last bucket alone stays whole. The driver says which groups may be cut (`splits`), and only the Go driver does. Tests of one package that count on
   another test of it having run before them can be parted by this, as by `go test -run`.
 - **A unit longer than the target is a batch of its own**; batches are never cut inside one.
+- **A group that mostly waits shares no batch with one that computes**, and shares one with others that wait only for 5 s of
+  tests together: they run beside each other instead. A group marked `alone` is a batch of its own
+  ([below](#what-a-batch-is-booked-with)).
 
 ## Slots
 
@@ -64,12 +67,56 @@ are still the likeliest failures, and each failure is told the moment its event 
 The slot count is `--slots N` on the command line, else the tier's `slots N`, else half the cores this process may
 use (its affinity, its cgroup's CPU limit, `DOTNET_PROCESSOR_COUNT`), at least one: a test tool is itself parallel, so
 a slot is counted as two cores. The tier's line says how many and why (`12 batches of about 20 s, 4 slots (8 cores,
-2 a slot)`). A driver that does not announce `parallel` runs its batches in turn, in the process that listed them.
+2 a slot)`). A driver that does not announce `parallel` runs its batches in turn, in the process that listed them. The built-in
+`dotnet` and `go` drivers announce it (`go` after 0.8.0, which runs one package at a time).
+
+### What a batch is booked with
+
+After testwalk 0.8.0. On Linux testwalk measures what each tool process of a driver tier takes, a Go package's `go test` with its build, or a
+`dotnet test`: the processor time and the most memory of the whole process tree. The history keeps, for each test, how many cores the
+process that ran it kept busy, and its memory. The next run books each batch with that and not with two cores, so tests that mostly wait
+(for a timer, a network, a database) run beside others:
+
+- Batches start as long as their cores and their memory together fit. The cores are those this process may use, or what tman lets it
+  use. The memory is what tman lets it use, else half of the machine's or the container's.
+- A batch is booked with the most that one of its groups uses, at least a tenth of a core and 128 MB. A group nobody has measured yet, and
+  every group on macOS and Windows, counts as a slot: two cores and 1 GB.
+- What a group is booked with rises at once and falls by half with each run. A crowded host makes a test look as if it used less, so the
+  share of the time in which work on the host waited for a processor is taken out.
+- A batch that does not fit keeps its place, and one behind it that fits may start first.
+- `slots N` and `--slots N` still say how many batches run at once, whatever they use. `slots 1` runs them in turn.
+
+Two parts of one group, the two of a Go package that is cut or a failed test's retry, never run at the same time. Two marks in a tier
+change what runs beside what. Each takes globs over the names of the groups (a Go import path, a .NET test class), as `watch` does over paths:
+
+```kdl
+tier "unit" {
+  driver "go" "./..."
+  alone "**/internal/daemon" "**/cmd/**"
+  side-by-side "**/internal/parser"
+}
+```
+
+- `alone`: the group needs the machine to itself. Nothing of the tier runs beside it, so it starts when nothing else runs: at the
+  beginning when it comes first in the order, else at the end.
+- `side-by-side`: two parts of the group may run at once.
+
+A glob that matches no group is told on the tier's output.
+
+**Which tests wait.** After the tier, testwalk names the tool processes that took 5 s or more and kept less than a fifth of a core busy, the
+most time lost first, ten at most. These are the tests worth fixing: no machine makes them faster.
+
+```
+unit  mostly waits  example.com/shop/pay: 139 s, 3 % processor; longest TestRetryGivesUp 60.0 s, TestTimeout 30.0 s
+```
+
+A line under the tier's says how well the cores were used (`unit  used 1.3 of 4 cores`): the processor time of all that the tier started, builds too, over
+its wall clock. What a container does is not in it.
 
 **With tman.** testwalk does not need [tman](https://github.com/standardbeagle/tman), but when `tman` is on `PATH`
 it asks it for room instead of guessing, and never stops or changes anything tman runs:
 
-- **Inside a tman run** (`TMAN_RUN_ID` set), the slots fit what that run was admitted with (`tman list --json`: its
+- **Inside a tman run** (`TMAN_RUN_ID` set), the batches fit what that run was admitted with (`tman list --json`: its
   admitted cores and memory, or those of the run it is nested in), two cores and 1 GB a slot, read again between
   waves: a capped run's grant can grow after it is admitted, and the slots widen with it. A run nested in a tman run
   books nothing of its own, so the batches live inside that booking.
@@ -183,7 +230,7 @@ files git does not ignore. The base is `--base <ref>`, else the merge base with 
 One JSON file per repository under `~/.local/state/testwalk/history/`, keyed by the repository's root commit,
 so every clone and worktree of a project shares it (outside git, by the repository's path). For each tier
 and test id it keeps the last 20 results (`P` pass, `F` fail, `S` skip, `K` a flake), a moving mean of its
-seconds, its file, when it was last seen and last failed, and its flake mark.
+seconds, the cores and memory its group uses (Linux), its file, when it was last seen and last failed, and its flake mark.
 
 It bounds and prunes itself: a test not seen for 45 days is dropped, and past 50,000 records the least
 recently seen go. A run merges what it saw under an exclusive lock and writes the file whole (a temporary
@@ -210,7 +257,7 @@ included. It is the record of runs over time, for comparing a suite before and a
 | `host`, `cores` | the machine's name, and the cores the run could use (an affinity mask, a container's CPU limit and `DOTNET_PROCESSOR_COUNT` count) |
 | `selection` | `mode` (`run`, `fast` or `reached`), the `tiers` that `--tier` named, and how many items `--select` had (`selected`) |
 | `result`, `wallSeconds` | the run's result, and its tiers' wall clocks together |
-| `tiers` | per tier `result`, `tests` (those that ran), `passed`, `failed`, `skipped`, `flaky`, `seconds` (its tests' times together), `wallSeconds`, `leftOut` by `--reached`, and its own `firstFailureSeconds` and `lastFailureSeconds` |
+| `tiers` | per tier `result`, `tests` (those that ran), `passed`, `failed`, `skipped`, `flaky`, `seconds` (its tests' times together), `wallSeconds`, `leftOut` by `--reached`, `processorSeconds` (the processor time of all it started, Linux only), and its own `firstFailureSeconds` and `lastFailureSeconds` |
 | `firstFailureSeconds`, `lastFailureSeconds` | the seconds from the start of testwalk until the run's first and last failure were told |
 | `notRun` | each tier that did not run, and `why` |
 | `models` | how many were `driven`, `undriven` and `concept` |

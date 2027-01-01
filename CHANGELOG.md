@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **Tests that mostly wait no longer hold a core.** On Linux testwalk measures the processor time and memory of each Go package and each
+  `dotnet test`, and books the next run with that: groups that wait overlap, up to the memory, and computing ones stay within the cores.
+  After a tier it names the groups that mostly waited (`139 s, 3 % processor`) and says how many cores were used. `summary.json` has
+  both, and `testwalk history --json` has each test's `cores` and `memMb`
+  ([docs/scheduling.md](docs/scheduling.md#what-a-batch-is-booked-with)).
+- **The `go` driver runs packages side by side**, as `go test ./...` does. **If your packages share a port, a socket or a file, change your
+  file:** `slots 1` runs them in turn as before, and the new `alone "<glob>"` runs only the ones that need it with nothing beside them. Two
+  parts of one package never run at once, unless `side-by-side "<glob>"` allows it.
 - **A quick Go test no longer waits behind its package's slow ones.** A package whose slow tests take 5 s or more together is run in two
   parts: ahead go its tests of 0.1 s or less, its new tests and its recent failures. That costs one more start of the package's test
   program. A driver of your own can allow it with `splits` ([docs/scheduling.md](docs/scheduling.md#batches),
