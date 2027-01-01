@@ -152,6 +152,13 @@ public abstract partial class HostServicesFixture : IAsyncLifetime
         }
     }
 
+    /// <summary>What <c>services status</c> prints for a healthy <paramref name="service"/>, whole: only the throttled share varies.</summary>
+    public static async Task<string> HealthyStatusLine(HostService service)
+    {
+        var limit = ServiceCpu.Said(await Docker.CpuLimitAsync(service.Container, CancellationToken.None));
+        return $"^{Regex.Escape($"{service.Container}  {service.Name}  127.0.0.1:{service.Port}  healthy  {limit}, throttled in ")}[0-9.]+% of its time slices since it started$";
+    }
+
     public async Task InitializeAsync()
     {
         await RemoveDeadOwnersContainersAsync();

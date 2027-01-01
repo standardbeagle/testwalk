@@ -288,9 +288,7 @@ public sealed class ServicesCommandTests(PostgresServiceFixture services) : ICla
         var status = await services.RunServices("status");
 
         Assert.True(status.Exit == 0, status.ToString());
-        var limit = ServiceCpu.Said(await Docker.CpuLimitAsync(services.Postgres.Container, CancellationToken.None));
-        Assert.Matches($"^{Regex.Escape($"{services.Postgres.Container}  postgres 18  127.0.0.1:{services.Postgres.Port}  healthy  {limit}, throttled in ")}[0-9.]+% of its time slices since it started$",
-            status.Stdout.Trim());
+        Assert.Matches(await HostServicesFixture.HealthyStatusLine(services.Postgres), status.Stdout.Trim());
         Assert.DoesNotContain(services.Postgres.AdminPassword, status.Stdout + status.Stderr);
     }
 
