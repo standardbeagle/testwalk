@@ -176,7 +176,7 @@ seams.Go("s1");
 
 ### Go, Node, Python, Rust and C++: `testwalk init models <language> --seams`
 
-Go works in testwalk 0.8.0; the other languages come after it.
+Go needs testwalk 0.8.0, the other languages 0.9.0.
 
 testwalk writes the pause points into your repository, as files of yours to change:
 
@@ -252,7 +252,7 @@ flags, folder or programs where the test says.
 Pause points cover the orders you name. A race detector finds unguarded access in whatever your tests run: put
 `go test -race`, or tests built with ThreadSanitizer, in a tier.
 
-After testwalk 0.8.0, testwalk reads the detector's reports and makes each race a failed result with a name, such as
+Since testwalk 0.9.0, testwalk reads the detector's reports and makes each race a failed result with a name, such as
 `data race at cache.go:41 and cache.go:58`, with both stacks:
 
 - The `go` driver (with `"--" "-race"`) and the `gtest` driver give a race to the test its stacks name, even when the

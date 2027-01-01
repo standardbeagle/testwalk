@@ -26,10 +26,10 @@ page lists what works well alongside them.
 
 | You want to | Use |
 |---|---|
-| Reproduce one order of two steps | [Pause points](/testwalk/models/races/) in a test build: `Statewalk.Seams` for .NET, `testwalk init models go --seams` for Go and, after testwalk 0.8.0, the same with `ts`, `python`, `rust` or `cpp`. In another language, write your own and check that your release build contains none. |
-| Stop a step in another process | `SeamDirectory` from `Statewalk.Seams` on .NET. After testwalk 0.8.0, the Node, Python, Rust and C++ pause points have one too, and it works across languages. Elsewhere, marker files in a shared directory do the same job. |
+| Reproduce one order of two steps | [Pause points](/testwalk/models/races/) in a test build: `Statewalk.Seams` for .NET, `testwalk init models go --seams` for Go and, since testwalk 0.9.0, the same with `ts`, `python`, `rust` or `cpp`. In another language, write your own and check that your release build contains none. |
+| Stop a step in another process | `SeamDirectory` from `Statewalk.Seams` on .NET. Since testwalk 0.9.0, the Node, Python, Rust and C++ pause points have one too, and it works across languages. Elsewhere, marker files in a shared directory do the same job. |
 | Run two operations at once | Model each actor as a machine of its own, put a pause point between the steps that can race, and let the driver play each order the model generates. |
-| Find races nobody modelled | Your language's race detector in a [tier](/testwalk/concepts/tiers/): `go test -race ./...`, or the tests built with ThreadSanitizer. The tier fails when the command does. After testwalk 0.8.0, each race is a failed result with its name and report. |
+| Find races nobody modelled | Your language's race detector in a [tier](/testwalk/concepts/tiers/): `go test -race ./...`, or the tests built with ThreadSanitizer. The tier fails when the command does. Since testwalk 0.9.0, each race is a failed result with its name and report. |
 | Know that every thread order was tried | Pause points cover the orders you name, and a race detector catches data races in what your tests run. A driver sees actions and states, not threads, so it cannot guarantee coverage of every thread order. |
 
 ## Rules and data

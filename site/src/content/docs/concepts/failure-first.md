@@ -26,13 +26,13 @@ depends only on the history and the change, so the same inputs give the same ord
 
 The ordered tests run in batches of about 20 seconds each (`batch-target` in the tier, `--batch-target` on the
 command line; longer by itself in a long suite, about four batches a slot), sized from the history's seconds per
-test. A batch ends at a bucket boundary, a driver's group (a .NET test class, a Go package) stays together, and a test with no history counts as long. After 0.8.0, a Go
+test. A batch ends at a bucket boundary, a driver's group (a .NET test class, a Go package) stays together, and a test with no history counts as long. Since 0.9.0, a Go
 package with slow tests is cut in two, so that its quick tests run ahead of them. A driver that can
 (the .NET one) runs several batches at once, each in its own process with its own `TMPDIR` and `TESTWALK_BATCH`
-name (the Go one too, after 0.8.0); a batch whose process dies or stalls is run again elsewhere, never counted as failed. Details are in the
+name (the Go one too, since 0.9.0); a batch whose process dies or stalls is run again elsewhere, never counted as failed. Details are in the
 [scheduling reference](/testwalk/reference/scheduling/#batches).
 
-After 0.8.0, on Linux, each batch is booked with the cores and memory its tests used in earlier runs. Tests that mostly wait for a timer or a
+Since 0.9.0, on Linux, each batch is booked with the cores and memory its tests used in earlier runs. Tests that mostly wait for a timer or a
 network then run beside others, computing ones stay within your cores, and testwalk names the ones that wait
 ([details](/testwalk/reference/scheduling/#what-a-batch-is-booked-with)).
 

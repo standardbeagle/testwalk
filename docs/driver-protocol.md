@@ -103,7 +103,7 @@ and tells it as a `fail` event. `done` ends the request; its `exitCode` is the t
 record (the verdict comes from the events). `reports` is a directory the driver may write to (the built-in
 JavaScript drivers put their reporter there).
 
-A driver may also say what each part of the request took, once the part has ended (after 0.8.0; an older testwalk refuses the line, so
+A driver may also say what each part of the request took, once the part has ended (since 0.9.0; an older testwalk refuses the line, so
 send it only when you know who asks):
 
 ```json
@@ -149,7 +149,7 @@ No reply. The driver exits. testwalk then closes its stdin and, past that, the r
 | driver | arguments | lists with | runs with | graph |
 |---|---|---|---|---|
 | `dotnet` (parallel) | the test project or solution, then `dotnet test` flags | `dotnet test --list-tests` (group: the test class) | `dotnet test --no-build --filter-method ...` (Microsoft.Testing.Platform, per `global.json`) or `--filter FullyQualifiedName=...` (VSTest), live from its per-test lines | namespace graph of the repository's C# |
-| `go` (parallel after 0.8.0) | package patterns (default `./...`), then `--` and `go test` flags | `go test -list . -json` (group: the package) | `go test -json -run '^(A\|B)$' <pkg>` | `go list -deps` and test imports |
+| `go` (parallel since 0.9.0) | package patterns (default `./...`), then `--` and `go test` flags | `go test -list . -json` (group: the package) | `go test -json -run '^(A\|B)$' <pkg>` | `go list -deps` and test imports |
 | `gtest` | test binaries, `--compile-commands <file>` | `--gtest_list_tests` (+ JSON for files) | `--gtest_filter=A.B:C.D`, live from `[ OK ]`/`[ FAILED ]` lines | includes, resolved with `compile_commands.json` |
 | `ctest` | build directory (default `build`), then ctest flags | `ctest --show-only=json-v1` | `ctest -R '^(a\|b)$' --output-on-failure`, live from its progress lines | none |
 | `vitest` | project directory, then vitest flags | `vitest list --json` | `vitest run` with testwalk's reporter | relative imports |
