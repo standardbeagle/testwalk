@@ -84,7 +84,7 @@ process that ran it kept busy, and its memory. The next run books each batch wit
 - What a group is booked with rises at once and falls by half with each run. A crowded host makes a test look as if it used less, so the
   share of the time in which work on the host waited for a processor is taken out.
 - A batch that does not fit keeps its place, and one behind it that fits may start first. A failed test's retry is the exception: while it
-  waits for room, no batch starts (after 0.9.0; in 0.9.0 batches could start ahead of it).
+  waits for room, no batch starts (since 0.9.1; in 0.9.0 batches could start ahead of it).
 - `slots N` and `--slots N` still say how many batches run at once, whatever they use. `slots 1` runs them in turn.
 
 Two parts of one group, the two of a Go package that is cut or a failed test's retry, never run at the same time. Two marks in a tier
