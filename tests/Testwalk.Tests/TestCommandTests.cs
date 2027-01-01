@@ -197,6 +197,78 @@ public sealed class TestCommandTests
         Assert.Contains("selected", output.Stderr);
     }
 
+    private const string GoTier = "  runner \"go\"\n  tests \"pay/*_test.go\"\n";
+
+    private static RunnerGround GoGround(string before = "", string after = "")
+    {
+        var ground = RunnerGround.Create(before + RunnerGround.Tier("unit", GoTier) + after);
+        ground.Write("pay/pay_test.go", "package pay\n\nfunc TestAdds(t *testing.T) {}\n\nfunc TestTakes(t *testing.T) {}\n");
+        ground.Cases("unit", "TestAdds passed 0.01");
+        return ground;
+    }
+
+    [Theory]
+    [InlineData("pay/pay_test.go", "^(TestAdds|TestTakes)$")]
+    [InlineData("pay", "^(TestAdds|TestTakes)$")]
+    [InlineData("shop/pay.TestAdds", "^(TestAdds)$")]
+    public async Task A_path_or_a_reported_name_reaches_a_tier_s_runner_as_its_filter_and_a_tier_that_owns_none_does_not_run(string item, string filter)
+    {
+        using var ground = GoGround(after: RunnerGround.Tier("web", "  runner \"vitest\"\n  tests \"web/**/*.test.ts\"\n"));
+
+        var output = await ground.Run("--select", item);
+
+        Assert.True(output.Exit == 0, output.ToString());
+        Assert.Equal(["-run", filter], ground.Argv("unit"));
+        Assert.False(ground.Exists("argv-web.txt"));
+        Assert.Contains("web  not run  no selected test is in it", output.Stderr);
+        Assert.Empty(output.Messages("disclosed"));
+    }
+
+    [Fact]
+    public async Task The_command_printed_for_a_failed_test_runs_that_test_again()
+    {
+        using var ground = GoGround();
+        ground.Cases("unit", "TestAdds/two_(2) failed 0.01");
+
+        var failed = await ground.Run();
+        var fix = failed.Json.GetProperty("findings")[0].GetProperty("fix").GetString()!;
+        Assert.Equal("testwalk --tier unit --select 'c.TestAdds/two_(2)'", fix);
+        await ground.Run("--tier", "unit", "--select", fix.Split('\'')[1]);
+
+        Assert.Equal(["-run", "^(TestAdds)$"], ground.Argv("unit"));
+    }
+
+    // The ground's host has no Postgres: a run that looked for one would end missing.
+    [Fact]
+    public async Task A_selection_in_a_tier_that_needs_nothing_starts_no_service_server_or_build_of_another()
+    {
+        const string owns = "  runner \"vitest\"\n  tests \"web/**/*.test.ts\"\n";
+        using var ground = GoGround(
+            WarmServerTests.Plan("ok", "") + "postgres \"18\" {\n  migrate \"sh\" \"-c\" \"echo > migrated\"\n  schema \"db\"\n  app-role \"app\"\n}\nbuild \"sh\" \"-c\" \"echo > built\"\n",
+            RunnerGround.Tier("db", owns + "  needs \"postgres\"\n") + RunnerGround.Tier("api", owns + WarmServerTests.NeedsServe)
+            + RunnerGround.Tier("web", owns + "  build \"sh\" \"-c\" \"echo > built-web\"\n"));
+        ground.Write("serve.py", "open('served', 'w')\n");
+
+        Assert.Equal("missing", (await ground.Run()).Result);
+        var output = await ground.Run("--select", "pay/pay_test.go");
+
+        Assert.True(output.Exit == 0, output.ToString());
+        Assert.True(ground.Exists("built"));
+        Assert.Equal([false, false, false], new[] { "migrated", "served", "built-web" }.Select(ground.Exists));
+    }
+
+    [Fact]
+    public async Task A_selection_no_tier_owns_builds_nothing_and_is_vacuous()
+    {
+        using var ground = GoGround("build \"sh\" \"-c\" \"echo > built\"\n");
+
+        var output = await ground.Run("--select", "TestGone");
+
+        Assert.Equal("vacuous", output.Result);
+        Assert.False(ground.Exists("built"));
+        Assert.False(ground.Exists("argv-unit.txt"));
+    }
+
     // The selection's tests all live in one tier; the run is vacuous only when no tier ran one.
     [Fact]
     public async Task A_selection_that_no_tier_ran_a_test_of_is_vacuous()

@@ -215,7 +215,7 @@ public sealed partial class DotnetDriver : IBuiltinDriver
     private ImmutableArray<string> Repro(string id) => ["dotnet", "test", .. Target(), .. Filter([id], _platform)];
 
     // A theory's display name carries its arguments, and a generic one's their types ("Holds<Int32>(x: 1)"): the method is the name before them.
-    private static string MethodOf(string id)
+    internal static string MethodOf(string id)
     {
         var name = id.IndexOf('(') is var paren and > 0 ? id[..paren] : id;
         return name.EndsWith('>') && name.IndexOf('<') is var types and > 0 ? name[..types] : name;

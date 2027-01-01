@@ -76,14 +76,20 @@ public sealed class DriverListing : IAsyncDisposable
     private DriverClient? _driver;
 
     internal DriverListing(DriverClient driver, BatchPlace place, DriverHello hello, ImmutableArray<ScheduledTest> order,
-        Dictionary<string, DriverTest> byId, Dictionary<string, KeptResult> kept, int leftOut) =>
-        (_driver, Place, Hello, Order, ById, Kept, LeftOut) = (driver, place, hello, order, byId, kept, leftOut);
+        Dictionary<string, DriverTest> byId, Dictionary<string, KeptResult> kept, int leftOut, TimeSpan wall) =>
+        (_driver, Place, Hello, Order, ById, Kept, LeftOut, Wall) = (driver, place, hello, order, byId, kept, leftOut, wall);
 
     public DriverHello Hello { get; }
 
     public ImmutableArray<ScheduledTest> Order { get; }
 
     public int LeftOut { get; }
+
+    /// <summary>How many tests were chosen, those a run that was cut short had proved among them.</summary>
+    public int Chosen => ById.Count;
+
+    /// <summary>How long the listing took, the tier's builds not included.</summary>
+    public TimeSpan Wall { get; }
 
     internal BatchPlace Place { get; }
 
@@ -162,6 +168,7 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
     private readonly List<ToolCost> _costs = [];
     private readonly HashSet<string> _finished = new(StringComparer.Ordinal);
     private long _started;
+    private TimeSpan _listing;
     private TimeSpan _keptWall;
     private TimeSpan _waited;
     private LostTime? _lost;
@@ -180,7 +187,7 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
     /// that was cut short had proved. What it returns holds the driver, which <see cref="RunAsync"/> takes over; one that is not run is disposed.
     /// </summary>
     public async Task<DriverListing> ListAsync(LedgeredProcesses processes, ImmutableArray<string> argv, IReadOnlyDictionary<string, string> variables,
-        string repo, string reports, ImmutableArray<string> selection, TestHistory history, CancellationToken ct)
+        string repo, string reports, TestSelection selection, TestHistory history, CancellationToken ct)
     {
         _started = _time.GetTimestamp();
         var place = BatchPlace.Make(BatchesRoot(reports), run, tier.Name, "list", processes.Temps);
@@ -199,7 +206,7 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
                     throw new CheckUnreadableException($"tier '{tier.Name}': driver {driver.Name} listed the test id '{twice.Key}' {twice.Count()} times; an id must be unique in its tier");
                 foreach (var unmatched in tier.Marks.Unmatched([.. listed.Select(t => t.Unit).Distinct(StringComparer.Ordinal)]))
                     await _lines.WriteLineAsync($"{tier.Name}  '{unmatched}' (alone, side-by-side) matches no group of its tests, so it does nothing");
-                var chosen = Select(listed, selection);
+                var chosen = selection.Of(listed);
                 var related = new HashSet<string>(await lister.GraphAsync(options.ChangedFiles, ct), StringComparer.Ordinal);
                 var modules = options.Modules.ReachedBy(options.ChangedFiles);
                 related.UnionWith(chosen.Where(t => t.File is { } file && modules.Any(m => m.Tests.Any(g => g.Matches(file)) || m.Owns(file))).Select(t => t.Id));
@@ -228,7 +235,7 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
                 await _lines.WriteLineAsync($"{tier.Name}  driver {hello.Driver} {hello.Version}: {listed.Length} tests listed, {order.Length} to run"
                     + (leftOut > 0 ? $", {leftOut} left out" : "")
                     + (options.Schedule ? "  " + string.Join(", ", order.GroupBy(o => o.Bucket).Select(g => $"{g.Key.ToString().ToLowerInvariant()} {g.Count()}")) : ""));
-                var listing = new DriverListing(lister, place, hello, order, byId, kept, leftOut);
+                var listing = new DriverListing(lister, place, hello, order, byId, kept, leftOut, _time.GetElapsedTime(_started));
                 lister = null;
                 return listing;
             }
@@ -252,6 +259,8 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
     public async Task<DriverTierRun> RunAsync(DriverListing listing, LedgeredProcesses processes, ImmutableArray<string> argv,
         IReadOnlyDictionary<string, string> variables, string repo, string reports, CancellationToken ct)
     {
+        // What came between the listing and now (the run's services) is not the tier's time.
+        (_started, _listing) = (_time.GetTimestamp(), listing.Wall);
         var (hello, order, byId, kept, leftOut) = (listing.Hello, listing.Order, listing.ById, listing.Kept, listing.LeftOut);
         var results = kept.Values.ToDictionary(k => k.Test,
             k => new Result(byId[k.Test], new DriverEvent(k.Test, DriverOutcome.Pass, k.Seconds, null, null, [])), StringComparer.Ordinal);
@@ -675,7 +684,7 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
 
         async Task NoteAsync(DriverEvent e)
         {
-            await Kept!.PassedAsync(tier.Name, e.Test, e.Seconds, _keptWall + _time.GetElapsedTime(_started) - Waited, ct, _squeezed,
+            await Kept!.PassedAsync(tier.Name, e.Test, e.Seconds, _keptWall + _listing + _time.GetElapsedTime(_started) - Waited, ct, _squeezed,
                 byId.GetValueOrDefault(e.Test)?.Inputs);
             await SayStoppedAsync();
         }
@@ -823,12 +832,6 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
             }
         }
     }
-
-    /// <summary>The listed tests a selection names: each item matches a test whose id or name equals it or whose id contains it.</summary>
-    public static ImmutableArray<DriverTest> Select(ImmutableArray<DriverTest> listed, ImmutableArray<string> selection) =>
-        selection.IsDefaultOrEmpty
-            ? listed
-            : [.. listed.Where(t => selection.Any(s => t.Id == s || t.Name == s || t.Id.Contains(s, StringComparison.Ordinal)))];
 
     private TestEvent Event(string kind, DriverTest test, DriverEvent e)
     {

@@ -23,8 +23,9 @@ public sealed class DriverTierTests
             req = json.loads(line)
             op, rid = req["op"], req["id"]
             if op == "hello":
-                send({"id": rid, "op": "hello", "driver": "fake", "version": "1", "protocol": 1, "capabilities": ["list", "run", "graph"]})
+                send({"id": rid, "op": "hello", "driver": "fake", "version": "1", "protocol": 1, "capabilities": ["list", "run", "graph"] + spec.get("capabilities", [])})
             elif op == "list":
+                with open("listed.txt", "a") as f: f.write("listed\n")
                 send({"id": rid, "op": "list", "tests": [{"id": t["id"], "file": t.get("file"), "group": t.get("group")} for t in spec["tests"]]})
             elif op == "graph":
                 send({"id": rid, "op": "graph", "related": spec.get("related", [])})
@@ -186,6 +187,60 @@ public sealed class DriverTierTests
 
         Assert.True(output.Exit == 0, output.ToString());
         Assert.Equal(["pkg.TestA"], ground.Read("order.txt").Split('\n', StringSplitOptions.RemoveEmptyEntries));
+    }
+
+    private const string Filed = """{"tests":[{"id":"A.adds","file":"pay/a.x","outcome":"pass"},{"id":"B.takes","file":"pay/b.x","outcome":"pass"},{"id":"C.runs","file":"payroll/c.x","outcome":"pass"}],"capabilities":[CAPS]}""";
+
+    [Theory]
+    [InlineData("pay/b.x", "B.takes")]
+    [InlineData("pay", "A.adds B.takes")]
+    [InlineData("payroll/", "C.runs")]
+    public async Task A_path_selects_the_tests_of_its_file_or_folder(string path, string expected)
+    {
+        using var ground = Ground(Filed.Replace("CAPS", ""));
+        foreach (var file in new[] { "pay/a.x", "pay/b.x", "payroll/c.x" }) ground.Write(file, "");
+
+        var output = await ground.Run("--select", path);
+
+        Assert.True(output.Exit == 0, output.ToString());
+        Assert.Equal(expected.Split(' '), ground.Read("order.txt").Split([' ', '\n'], StringSplitOptions.RemoveEmptyEntries).Order(StringComparer.Ordinal));
+    }
+
+    // The ground's host has no Postgres, so the run ends missing exactly when it gets as far as asking for one.
+    [Theory]
+    [InlineData("TestHere", "pass")]
+    [InlineData("A.adds", "missing")]
+    public async Task A_driver_lists_before_the_services_its_tier_needs_and_they_are_asked_for_only_by_a_selected_test(string item, string result)
+    {
+        using var ground = Ground(Filed.Replace("CAPS", ""));
+        ground.Write(TestPlan.FileName, "setup-budget \"30s\"\npostgres \"18\" {\n  migrate \"true\"\n  schema \"db\"\n  app-role \"app\"\n}\n"
+            + RunnerGround.Tier("first", "  select \"{select}\"\n") + "tier \"unit\" {\n  driver-command \"python3\" \"driver.py\"\n  needs \"postgres\"\n}\n");
+        ground.Cases("first", "TestHere passed 0.01");
+
+        var output = await ground.Run("--select", item);
+
+        Assert.True(output.Result == result, output.ToString());
+        Assert.Equal(result == "pass", output.Stderr.Contains("unit  not run  no selected test is in it", StringComparison.Ordinal));
+        Assert.Equal(result == "pass", ground.Exists("argv-first.txt"));
+        Assert.False(ground.Exists("order.txt"));
+    }
+
+    // A driver whose batches each get a process of their own is not asked twice; one that runs in the process that listed is.
+    [Theory]
+    [InlineData("", 2)]
+    [InlineData("\"parallel\"", 1)]
+    public async Task A_tier_listed_before_its_server_runs_its_selected_tests_with_it(string capabilities, int listings)
+    {
+        using var ground = WarmServerTests.Ground("ok", "tier \"unit\" {\n  driver-command \"python3\" \"driver.py\"\n  needs \"serve\"\n}\n");
+        ground.Write("driver.py", Driver);
+        ground.Write("tests.json", Filed.Replace("CAPS", capabilities));
+
+        var output = await ground.Run(TimeProvider.System, "--select", "B.takes");
+
+        Assert.True(output.Exit == 0, output.ToString());
+        Assert.Equal("B.takes", ground.Read("order.txt").Trim());
+        Assert.Equal(listings, ground.Read("listed.txt").Split('\n', StringSplitOptions.RemoveEmptyEntries).Length);
+        Assert.Contains("serve  stopped", output.Stderr);
     }
 
     [Fact]

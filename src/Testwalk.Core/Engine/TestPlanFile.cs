@@ -70,7 +70,7 @@ public static partial class TestPlanFile
     private static readonly string[] TopLevel = ["budget", "setup-budget", "tolerance", "build", "postgres", "keycloak", "serve", "tier", ModuleMap.NodeName, Models.KnownUndriven.Node, "fail-fast", "notify", "notify-command"];
     private static readonly string[] TierNodes =
         ["run", "select", "select-join", "reports", "floor", "budget", "needs", "named-only", "route-p95", "per-call", "tolerance", "bundle", "playwright", "query-cost",
-         "driver", "driver-command", "flake-retries", "batch-target", "batch-stall", "slots", "alone", "side-by-side", "statewalk", "kw", "tlc", "watch", "fast", "env", "build"];
+         "driver", "driver-command", "flake-retries", "batch-target", "batch-stall", "slots", "alone", "side-by-side", "statewalk", "kw", "tlc", "watch", "fast", "env", "build", "runner", "tests"];
 
     /// <summary>The services the placeholders in <paramref name="arg"/> name.</summary>
     public static IEnumerable<TestService> ServicesNamedBy(string arg) =>
@@ -372,6 +372,7 @@ public static partial class TestPlanFile
         if (node.Children.Count == 0) throw new TestPlanRefusedException(node.Line, $"tier '{name}' has no block; it needs at least `run` and `reports`");
 
         var once = new Once();
+        KdlNode? runnerNode = null, testsNode = null;
         KdlNode? run = null, select = null, selectJoin = null, reports = null, floor = null, budget = null, needs = null,
             namedOnly = null, routeP95 = null, perCall = null, tolerance = null, bundle = null, playwright = null, queryCost = null,
             driverNode = null, driverCommand = null, flakeRetries = null, batchTarget = null, batchStall = null, slotsNode = null, alone = null, sideBySide = null, watch = null, fast = null;
@@ -468,6 +469,8 @@ public static partial class TestPlanFile
                 case "side-by-side": sideBySide = child; break;
                 case "watch": watch = child; break;
                 case "fast": fast = child; break;
+                case "runner": runnerNode = child; break;
+                case "tests": testsNode = child; break;
                 default: throw Unknown(child, $"tier '{name}'", TierNodes);
             }
         }
@@ -557,6 +560,20 @@ public static partial class TestPlanFile
         if (tierDriver is null && models.Count == 0)
             foreach (var arg in runCommand.Argv) CheckPlaceholders(arg, run!.Line, declared, tierNeeds, name, inSelect: false);
 
+        TierRunner? runner = null;
+        if ((runnerNode ?? testsNode) is { } owning)
+        {
+            if (tierDriver is not null || models.Count > 0)
+                throw new TestPlanRefusedException(owning.Line, $"{owning.Name} says how a selection reaches a tier's `run`; tier '{name}' has none, and chooses among its own tests");
+            if (select is not null)
+                throw new TestPlanRefusedException(owning.Line, $"tier '{name}' has both `select` and `{owning.Name}`: testwalk writes a runner's filters itself, so leave `select` out");
+            if (runnerNode is null || testsNode is null)
+                throw new TestPlanRefusedException(owning.Line, "runner and tests go together: `runner \"vitest\"` says whose filters to write, `tests \"web/**/*.test.ts\"` which files are the tier's");
+            if (!Drivers.TierDriver.Builtins.Contains(StringOf(runnerNode)))
+                throw new TestPlanRefusedException(runnerNode.Line, $"'{StringOf(runnerNode)}' is not a runner testwalk knows; they are {string.Join(", ", Drivers.TierDriver.Builtins)} (for any other, `select`)");
+            runner = new TierRunner(StringOf(runnerNode), GlobsOf(testsNode));
+        }
+
         var selectArgs = ImmutableArray<string>.Empty;
         if (select is not null)
         {
@@ -632,6 +649,7 @@ public static partial class TestPlanFile
             Env = tierEnv.ToImmutable(),
             Builds = tierBuilds.ToImmutable(),
             Fast = fast is { Args: [true] },
+            Runner = runner,
         };
     }
 
