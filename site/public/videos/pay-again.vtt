@@ -1,0 +1,77 @@
+WEBVTT
+
+00:00:00.001 --> 00:00:01.714
+Say you run a small online shop.
+
+00:00:01.714 --> 00:00:02.892
+A customer clicks Pay.
+
+00:00:02.892 --> 00:00:04.284
+Checkout calls the payment
+
+00:00:04.284 --> 00:00:05.729
+service to charge the card,
+
+00:00:05.729 --> 00:00:07.389
+hears nothing, and tries again.
+
+00:00:07.911 --> 00:00:09.407
+Both requests share a key,
+
+00:00:09.407 --> 00:00:10.558
+so the service knows
+
+00:00:10.558 --> 00:00:11.824
+it's the same payment.
+
+00:00:11.824 --> 00:00:12.745
+That feels safe.
+
+00:00:13.269 --> 00:00:14.980
+But the service can still charge
+
+00:00:15.280 --> 00:00:16.870
+twice, because it only saves
+
+00:00:16.870 --> 00:00:18.176
+the key after charging.
+
+00:00:18.700 --> 00:00:20.931
+So how do you find that? Describe
+
+00:00:20.931 --> 00:00:22.756
+both sides in a short file,
+
+00:00:22.756 --> 00:00:25.055
+with one rule: never charge twice.
+
+00:00:25.582 --> 00:00:28.074
+testwalk, a test runner, has a checker
+
+00:00:28.074 --> 00:00:30.370
+try every way two requests overlap.
+
+00:00:30.670 --> 00:00:31.993
+It catches both checking
+
+00:00:31.993 --> 00:00:33.646
+the key before either charges.
+
+00:00:35.043 --> 00:00:36.364
+So you change one line
+
+00:00:36.364 --> 00:00:37.985
+to claim the key at lookup.
+
+00:00:39.485 --> 00:00:41.997
+Run it again. testwalk goes through all
+
+00:00:41.997 --> 00:00:44.574
+37 situations without one double charge.
+
+00:00:45.933 --> 00:00:46.751
+Try it yourself.
+
+00:00:46.751 --> 00:00:48.643
+The example and run command are here.
+

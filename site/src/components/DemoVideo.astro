@@ -1,7 +1,8 @@
 ---
 /**
- * A recorded film: public/videos/<scene>.webm (and .mp4 for Safari) with its poster, captions and chapters. The
- * chapter list under it jumps the player. No autoplay: the reader starts it.
+ * A recorded film: public/videos/<scene>.webm (and .mp4 for Safari) with its poster and captions. A film with a
+ * <scene>.chapters.vtt gets a list under it that jumps the player. One with a <scene>-tall.webm (1080x1350) shows that
+ * cut on a narrow screen. No autoplay: the reader starts it.
  */
 import fs from 'node:fs';
 interface Props {
@@ -11,23 +12,28 @@ interface Props {
 }
 const { scene, title, description } = Astro.props;
 const src = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/videos/${scene}`;
-const chapters = [...fs.readFileSync(`public/videos/${scene}.chapters.vtt`, 'utf8').matchAll(/^(\d+):(\d+):([\d.]+) --> .*\n(.+)$/gm)]
+const has = (file: string) => fs.existsSync(`public/videos/${scene}${file}`);
+const cuts = has('-tall.webm') ? [{ cut: 'wide', src, width: 1920, height: 1080 }, { cut: 'tall', src: `${src}-tall`, width: 1080, height: 1350 }]
+	: [{ cut: 'only', src, width: 1920, height: 1080 }];
+const chapters = !has('.chapters.vtt') ? [] : [...fs.readFileSync(`public/videos/${scene}.chapters.vtt`, 'utf8').matchAll(/^(\d+):(\d+):([\d.]+) --> .*\n(.+)$/gm)]
 	.map(([, h, m, s, name]) => ({ name, at: Number(h) * 3600 + Number(m) * 60 + Number(s) }));
 const clock = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 ---
 
 <figure class="demo-video not-content">
-	<video controls preload="none" playsinline poster={`${src}-poster.webp`} aria-label={title} width="1920" height="1080">
-		<source src={`${src}.webm`} type="video/webm" />
-		<source src={`${src}.mp4`} type="video/mp4" />
-		<track kind="captions" src={`${src}.vtt`} srclang="en" label="English" />
-		<track kind="chapters" src={`${src}.chapters.vtt`} srclang="en" label="Chapters" />
-		<p>Your browser cannot play this video. <a href={`${src}.mp4`}>Download it</a> instead.</p>
-	</video>
+	{cuts.map(({ cut, src, width, height }) => (
+		<video class={cut} controls preload="none" playsinline poster={`${src}-poster.webp`} aria-label={title} width={width} height={height}>
+			<source src={`${src}.webm`} type="video/webm" />
+			<source src={`${src}.mp4`} type="video/mp4" />
+			<track kind="captions" src={`${src}.vtt`} srclang="en" label="English" />
+			{chapters.length > 0 && <track kind="chapters" src={`${src}.chapters.vtt`} srclang="en" label="Chapters" />}
+			<p>Your browser cannot play this video. <a href={`${src}.mp4`}>Download it</a> instead.</p>
+		</video>
+	))}
 	<figcaption><strong>{title}</strong>{description && <span> · {description}</span>}</figcaption>
-	<ol aria-label="Chapters">
+	{chapters.length > 0 && <ol aria-label="Chapters">
 		{chapters.map(({ name, at }) => <li><button type="button" data-at={at}><span>{clock(at)}</span> {name}</button></li>)}
-	</ol>
+	</ol>}
 </figure>
 
 <script>
@@ -47,6 +53,8 @@ const clock = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60))
 <style>
 	.demo-video { margin: 1.5rem 0; }
 	.demo-video video { width: 100%; height: auto; display: block; border: 1px solid var(--sl-color-hairline); border-radius: 0.5rem; background: #0f1117; }
+	@media (max-width: 40rem) { .demo-video video.wide { display: none; } }
+	@media not (max-width: 40rem) { .demo-video video.tall { display: none; } }
 	.demo-video figcaption { margin-top: 0.5rem; font-size: var(--sl-text-sm); color: var(--sl-color-gray-2); }
 	ol { list-style: none; padding: 0; margin: 0.6rem 0 0; display: flex; flex-wrap: wrap; gap: 0.4rem; }
 	button { font: inherit; font-size: var(--sl-text-sm); color: var(--sl-color-white); background: var(--sl-color-bg-nav); border: 1px solid var(--sl-color-hairline); border-radius: 0.4rem; padding: 0.25rem 0.6rem; cursor: pointer; }
