@@ -55,11 +55,20 @@ public sealed record TestTier(
     long Tolerance,
     bool QueryCost)
 {
-    /// <summary>Whether a selection reaches the tier: its own <c>select</c>, or a driver (or statewalk) choosing among its tests.</summary>
-    public bool DeclaresSelect => !Select.IsDefaultOrEmpty || Driver is not null || !Models.IsEmpty;
+    /// <summary>Whether a selection reaches the tier: its own <c>select</c>, its <c>runner</c>'s filters, or a driver (or statewalk) choosing among its tests.</summary>
+    public bool DeclaresSelect => !Select.IsDefaultOrEmpty || Runner is not null || Driver is not null || !Models.IsEmpty;
+
+    /// <summary>What a <c>run</c> tier runs its tests with and the test files it owns, for testwalk to write the filters of a selection; null when it does not say.</summary>
+    public TierRunner? Runner { get; init; }
 
     /// <summary>The tier's driver (<c>driver</c> or <c>driver-command</c>), which lists, orders and runs its tests; null for a tier run whole.</summary>
     public Drivers.TierDriver? Driver { get; init; }
+
+    /// <summary>
+    /// Whether the tier's driver is asked for the selected tests before the run's services start: it alone knows them, and they start, or its
+    /// browser is installed, for nothing when there are none. Any other driver tier lists in its turn.
+    /// </summary>
+    public bool ListsBeforeServices => Driver is not null && (!Needs.IsEmpty || Playwright is not null);
 
     /// <summary>The duration a driver tier's batches aim at (<c>batch-target "20s"</c>); null for the default.</summary>
     public TimeSpan? BatchTarget { get; init; }

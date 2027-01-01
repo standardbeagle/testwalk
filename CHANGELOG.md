@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **`--select` takes a test file or a folder.** `testwalk --select web/src/cart.test.ts` runs the tests in that file. An item that names an
+  existing file or folder is now always a path: in a driver tier it no longer matches ids that contain it, unless the driver names no files.
+- **A failed test's printed command runs it again in tiers with a `run` command too.** Declare `runner "vitest"` and `tests "web/**/*.test.ts"`
+  in the tier, and testwalk writes the runner's filters for paths and names. It knows `dotnet`, `go`, `gtest`, `ctest`, `vitest`, `playwright`
+  and `cargo`. A tier that owns none of the selection does not run ([docs/config.md](docs/config.md#what---select-takes)).
+- **A selection starts only what it needs.** Services, the server, browsers and a tier's builds start only for tiers that hold a selected test.
+  A driver tier that needs them is asked to list its tests before they are up.
 - **A failed tier keeps its files.** Its reports, route records and whatever else it wrote beside them (a stack, a screenshot) are in
   `.testwalk/failed/<tier>/` after the run, and its line ends with that path. Git ignores the folder, and the tier's next failed run replaces it. Files that hold one of
   the run's secrets are left out, and so is what does not fit in 100 MB ([docs/config.md](docs/config.md#measurement-and-the-verdict)).

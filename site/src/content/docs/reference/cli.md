@@ -28,7 +28,7 @@ testwalk --version
 | option | does |
 |---|---|
 | `--tier a,b` | run only these tiers (a `named-only` tier runs only when named) |
-| `--select <item>...` | run only matching tests; takes the rest of the line |
+| `--select <item>...` | run only the tests of a file or folder, or those a name matches ([below](#what---select-takes)); takes the rest of the line |
 | `--reached` | (since 0.8.0) run only what the change reaches, and say what was left out ([below](#testwalk---reached)); not with `--select`, `--no-schedule`, `--no-history` or `--resume` |
 | `--fail-fast` | stop a driver tier after the batch with its first failure that is not a flake |
 | `--no-schedule` | run a driver tier in the driver's listed order |
@@ -42,6 +42,28 @@ testwalk --version
 | `--notify-command '<shell>'` | run a command per failure, with the event JSON on stdin |
 
 Options come before `--select`, which takes the rest of the line.
+
+## What --select takes
+
+```
+testwalk --select web/src/cart.test.ts            the tests in a file
+testwalk --select tests/Api                       the tests in the files under a folder
+testwalk --tier unit --select App.CartTests.Adds  a test, by the name testwalk printed when it failed
+```
+
+A path is relative to the directory `testwalk.kdl` is in. In a driver tier a name may also be a part of a test's id.
+
+A tier with a `run` command of its own takes paths and printed names once it declares its runner and its test files:
+
+```
+runner "vitest"
+tests "web/**/*.test.ts"
+```
+
+`runner` is `dotnet`, `go`, `gtest`, `ctest`, `vitest`, `playwright` or `cargo`. Without the two, or a `select` of its own, the tier runs whole.
+
+A tier that holds none of the selected tests does not run, and that is no failure. What only it needs (services, the server,
+browsers, its builds) is not started either. The run is `vacuous` when no tier ran a selected test.
 
 ## testwalk --reached
 

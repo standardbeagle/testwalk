@@ -2,7 +2,7 @@ using System.Collections.Immutable;
 
 namespace Testwalk.Engine;
 
-/// <summary>How a tier met the command line's selection: there was none, it got it, or it declares no select and ran whole.</summary>
+/// <summary>How a tier met the command line's selection: there was none, it got it, or it ran whole: it declares no select, or its runner has no filter for it.</summary>
 public enum TierSelection { None, Selected, Whole }
 
 /// <summary>
@@ -15,6 +15,16 @@ public enum TierSelection { None, Selected, Whole }
 /// </summary>
 public static class TierCommand
 {
+    /// <summary>The same for <paramref name="selection"/>, which a tier with a <c>runner</c> gets as that runner's filters (<see cref="RunnerFilter"/>).</summary>
+    public static (ImmutableArray<string> Argv, TierSelection Selection) Expand(
+        TestTier tier, IReadOnlyDictionary<string, string> values, string repo, TestSelection selection)
+    {
+        if (tier.Runner is not { } runner || selection.IsEmpty) return Expand(tier, values, [.. selection.Items.Select(i => i.Text)]);
+        var (run, _) = Expand(tier, values, []);
+        var kept = RunnerFilter.Of(runner, repo, run, selection) ?? throw new InvalidOperationException($"tier '{tier.Name}' owns none of the selection, which ruled it out");
+        return (kept, kept.SequenceEqual(run) ? TierSelection.Whole : TierSelection.Selected);
+    }
+
     public static (ImmutableArray<string> Argv, TierSelection Selection) Expand(
         TestTier tier, IReadOnlyDictionary<string, string> values, IReadOnlyList<string> selection)
     {

@@ -125,6 +125,53 @@ must declare `ready`, `ready-every` and `stop-grace`: nothing is defaulted. Size
 `reports` is `trx`, `junit` or `none` (a type check or a build, judged by its exit alone). Whatever it is, a race that
 `go test -race` or ThreadSanitizer reports in the command's output is a failed result ([Races nobody modelled](races.md#races-nobody-modelled)).
 
+### What `--select` takes
+
+An item is one of three things:
+
+- **A test file or a folder that exists**, relative to the directory the test file (`testwalk.kdl`) is in, or absolute:
+  `--select web/src/cart.test.ts`, `--select tests/Api`. It selects the tests in that file, or in the files under that
+  folder. In a driver tier those are the tests whose `file` the driver names there; a test whose driver names no file is
+  matched by its id.
+- **A test's name as testwalk prints it** for a failed test. The printed command runs that test again.
+- **A part of a test's id**, in a driver tier. A models tier matches its own ids.
+
+A tier with a command of its own (`run`) takes paths and printed names once it says what runs its tests and which files are its own:
+
+```
+tier "web" {
+  run "pnpm" "vitest" "run" "--reporter=junit" "--outputFile={reports}/web.xml" "--passWithNoTests"
+  reports "junit"
+  runner "vitest"
+  tests "web/**/*.test.ts"
+}
+```
+
+`runner` is `dotnet`, `go`, `gtest`, `ctest`, `vitest`, `playwright` or `cargo`, and testwalk appends that runner's own
+filters to `run` (ahead of a `--` where the runner needs them there). `run` must therefore end where the runner takes
+arguments: call the runner itself, not a script that drops them. What a selected file holds is read from its text, so
+nothing is built to find out:
+
+| runner | a file becomes | a name becomes |
+|---|---|---|
+| `dotnet` | its classes, by `--filter-method` (Microsoft.Testing.Platform) or one `--filter` (VSTest) | the method; every case of a theory runs |
+| `go` | its `Test`, `Example` and `Fuzz` functions, by `-run` | the function; its other subtests run too, and so does a test of that name in another package |
+| `gtest` | its `TEST`, `TEST_F`, `TEST_P` and `TYPED_TEST`, by `--gtest_filter` | that test |
+| `ctest` | its GoogleTests, or the `add_test` names of a `CMakeLists.txt`, by `-R` | that test |
+| `vitest` | the file | the file and `--testNamePattern` |
+| `playwright` | the file | the file and `--grep` |
+| `cargo` | its module, or the test functions of a file in `tests/`, as `cargo test` or nextest (`-E`) takes them | that test |
+
+A tier that owns none of the selected items does not run, and that is no failure: a line says `not run  no selected test is in it`.
+A selected file that is the tier's but names no test testwalk can read (a testify suite's methods) makes the tier run whole, and
+the pass says so. `runner` and `tests` go together, and not with `select`, which stays for any other runner: such a tier gets the
+items as typed.
+
+**Only what the selected tests need is started.** The host's services, the run's database and realm, the server, browsers and a
+tier's own builds follow from the tiers that hold a selected test. A driver tier that needs a service or a browser is built and
+lists its tests first, without the services' values, so its driver must be able to list without them; one that cannot is run as
+if it held a selected test. The top-level builds run unless every tier is ruled out without listing.
+
 ### The command
 
 ```
@@ -140,10 +187,11 @@ testwalk hook install | uninstall                    a git pre-commit hook runni
 
 With no `--tier`, every tier not marked `named-only`, in file order; `named-only` tiers (ops checks
 that start and stop servers, cap tests) run only when named, once per milestone. `--select` takes
-the rest of the line: a tier that declares `select` gets its arguments appended, with `{select}`
+the rest of the line; what an item means is under [What `--select` takes](#what---select-takes).
+A tier that declares `select` gets its arguments appended, with `{select}`
 standing for the items: with `select-join`, once, the items joined (`--grep A|B`); without it, once
 per item (`--filter-method A --filter-method B`, or `{select}` alone for a runner that takes test
-files). A tier that declares none runs whole, and the pass discloses it. A selection is vacuous only
+files). A tier that declares neither `select` nor `runner` runs whole, and the pass discloses it. A selection is vacuous only
 when no tier ran a test of it: the selected tests may all live in one tier. So a tier's `run`
 carries its runner's flag to exit 0 having run no test (`--ignore-exit-code 8` for
 Microsoft.Testing.Platform, which exits 8; `--passWithNoTests` for Vitest and `--pass-with-no-tests`
@@ -1095,6 +1143,8 @@ under the original runner.
 | `env "NAME" "<value>"` | tier (repeatable) | set for every process the tier runs (its command, driver, statewalk and the driver statewalk starts); takes the tier's placeholders, `{repo}` among them (`env "TMAN_BIN" "{repo}/build/tman"`); no shell expands it, so `$PWD` stays as written |
 | `build <argv>...` | tier (repeatable) | built before the tier, only when the tier runs (`--tier unit` does not pay for the models tier's driver); a failure fails the tier |
 | `statewalk "gen" <model> "--out" <dir>` | models tier | write the scenarios a later `run` node reads, so they are never stale; one test, `gen <model>` |
+| `runner "<name>"` | tier with a `run` | what runs its tests, for testwalk to write the filters of `--select`: `dotnet`, `go`, `gtest`, `ctest`, `vitest`, `playwright`, `cargo` ([above](#what---select-takes)) |
+| `tests "<glob>"...` | tier with a `runner` | the test files the tier owns; a selection of none of them leaves the tier out |
 | `watch "<glob>"...` | tier | the paths that reach the tier in `testwalk fast`, and, unless it has a driver, in `testwalk --reached` |
 | `fast #true` | tier (not a models tier) | `testwalk fast` runs the tier whole when its `watch` reaches the change (always, with no `watch`) |
 

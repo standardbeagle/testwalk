@@ -203,6 +203,13 @@ public static class TestCommand
             await stderr.WriteLineAsync($"testwalk fast: {string.Join(", ", tiers.Select(t => t.Models.IsEmpty ? t.Name : $"{t.Name} ({string.Join(", ", t.Models.Select(m => m.Id))})"))}");
         }
         if (tiers.IsEmpty) return await UsageAsync(stderr, "every tier is named-only; name the ones to run with --tier");
+        // What can hold no selected test is left out here, so that nothing below starts or looks for what only it needs.
+        var selected = TestSelection.Read(workingDirectory, selection);
+        var unselected = tiers.Where(t => selected.RulesOut(t, workingDirectory)).ToImmutableArray();
+        tiers = tiers.RemoveRange(unselected);
+        foreach (var tier in unselected) await stderr.WriteLineAsync($"{tier.Name}  not run  {TestSelection.NoTest}");
+        // Whether the others start anything may be for a driver to say, which the runner asks once the builds are done.
+        var listsFirst = !selected.IsEmpty && tiers.Any(t => t.ListsBeforeServices);
         var change = flags.Reached || flags.Schedule && tiers.Any(t => t.Driver is not null)
             ? await Scheduling.ChangeContext.ChangeAsync(workingDirectory, flags.Base, ct)
             : null;
@@ -228,7 +235,7 @@ public static class TestCommand
         // Before the builds: a host without a service the tiers need cannot run them, however long the builds take.
         // The lease it holds ends when this method is left, whichever way: the last run that lets go has the services it shares stopped.
         using var hostServices = new RunServices(plan, services, servicesFile, home, environment, stderr);
-        if (hostServices.Missing(tiers) is { } missing)
+        if (!listsFirst && hostServices.Missing(tiers) is { } missing)
         {
             status?.Ended(missing, stopped: false);
             await stdout.WriteLineAsync(CheckCli.Render(Noun, missing));
@@ -238,17 +245,17 @@ public static class TestCommand
         if (TestAdapters.Stale(workingDirectory) is { } stale) return await UsageAsync(stderr, stale);
 
         // Also before the builds: a service that does not start ends the run before they are paid for.
-        if (await hostServices.StartAsync(tiers, ct) is { } unready)
+        if (!listsFirst && await hostServices.StartAsync(tiers, ct) is { } unready)
         {
             status?.Ended(unready, stopped: false);
             await stdout.WriteLineAsync(CheckCli.Render(Noun, unready));
             return CheckExitCodes.For(unready);
         }
 
-        // Stale realms are swept only by a run that uses Keycloak, whose Keycloak is up by now: a project that uses none
+        // Stale realms are swept only by a run that uses Keycloak, whose Keycloak is up by now: one that uses none
         // never asks the host's (which may be stopped, and then answers nothing).
         var checks = Notify.CheckReporter.For(environment, workingDirectory, stderr);
-        await ReapAsync(ledgers, services, time, stderr, checks, sweepRealms: plan.Keycloak is not null, ct);
+        await ReapAsync(ledgers, services, time, stderr, checks, sweepRealms: !listsFirst && UsesKeycloak(tiers), ct);
         var reports = Runs.EarlierNames.Read(environment, TestRun.ReportsVariable);
         // The admin passwords are the host's, not the run's, but no output of the run may carry them either.
         ImmutableArray<RunSecret> held = [.. services.Select(s => new RunSecret($"{s.Name} admin password", s.AdminPassword))];
@@ -297,12 +304,23 @@ public static class TestCommand
                 Tman = Batching.TmanCli.Find(environment, workingDirectory),
                 Environment = environment,
                 Checks = checks,
-                Throttling = hostServices.Throttling,
+                Services = hostServices,
+                ReadyServices = listsFirst ? ReadyAsync : null,
                 Duty = new Models.ModelDuty(declared, known, workingDirectory),
             }, ct);
         status?.Ended(result, stopped: false);     // the runner told it already, unless it never began
         await stdout.WriteLineAsync(CheckCli.Render(Noun, result));
         return CheckExitCodes.For(result);
+
+        bool UsesKeycloak(ImmutableArray<TestTier> chosen) => ServiceSetup.Needed(plan, chosen).Contains(TestService.Keycloak);
+
+        async Task<CheckResult?> ReadyAsync(ImmutableArray<TestTier> chosen, CancellationToken stop)
+        {
+            if (hostServices.Missing(chosen) is { } lacking) return lacking;
+            if (await hostServices.StartAsync(chosen, stop) is { } unstarted) return unstarted;
+            if (UsesKeycloak(chosen)) await SweepRealmsAsync(ledgers, services, time, stderr, stop);
+            return null;
+        }
 
         async Task<string?> BaseAsync()
         {
@@ -319,7 +337,8 @@ public static class TestCommand
         ImmutableArray<TierNotRun> NotRun() =>
         [
             .. declared.Where(t => tiers.All(ran => ran.Name != t.Name)).Select(t =>
-                !fast || tierNames?.Contains(t.Name) == false ? TierNotRun.NotNamed(t)
+                unselected.Contains(t) ? TierNotRun.Of(t, TestSelection.NoTest)
+                : !fast || tierNames?.Contains(t.Name) == false ? TierNotRun.NotNamed(t)
                 : TierNotRun.Of(t, all ? "it has no fast check" : "the change reaches no fast check of it")),
         ];
     }
@@ -386,7 +405,13 @@ public static class TestCommand
             else
                 await stderr.WriteLineAsync($"testwalk: reaped run {reaped.Run}, whose runner is gone");
         }
-        if (!sweepRealms) return clean;
+        return sweepRealms ? await SweepRealmsAsync(ledgers, services, time, stderr, ct) && clean : clean;
+    }
+
+    /// <summary>Removes the run realms no ledger names and that are over a day old, a line each; false when one could not be.</summary>
+    private static async Task<bool> SweepRealmsAsync(string ledgers, ImmutableArray<HostService> services, TimeProvider time, TextWriter stderr, CancellationToken ct)
+    {
+        var clean = true;
         foreach (var realm in await RunRealmSweep.SweepAsync(ledgers, services, time.GetUtcNow(), ct, earlierLedgers: EarlierLedgers(ledgers)))
         {
             if (realm.Failure is { } why && realm.Realm == "*")

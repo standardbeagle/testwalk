@@ -43,8 +43,14 @@ public sealed record TestRunRequest(
     /// <summary>Where the run is shown as checks (<see cref="Notify.CheckReporter"/>): BeagleTerm's Checks panel, or nowhere.</summary>
     public Notify.CheckReporter Checks { get; init; } = Notify.CheckReporter.None;
 
-    /// <summary>What the CPU limits of the host services the run uses hold back while it runs; null in a run that uses none.</summary>
-    public ServiceThrottling? Throttling { get; init; }
+    /// <summary>This run's use of the host's services, whose CPU limits are asked what they held back; null in a run that uses none.</summary>
+    public RunServices? Services { get; init; }
+
+    /// <summary>
+    /// Readies the host's services for the tiers it is given; null, or why it could not. Set when only a tier's driver can say whether it
+    /// holds a selected test: the runner then calls it once those have listed. Null when the command has readied them before the run.
+    /// </summary>
+    public Func<ImmutableArray<TestTier>, CancellationToken, Task<CheckResult?>>? ReadyServices { get; init; }
 
     /// <summary>What each model owes the run; null judges by the plan's own tiers, with no <c>known-undriven</c> list.</summary>
     public Models.ModelDuty? Duty { get; init; }
@@ -106,6 +112,11 @@ public sealed partial class TestRunner(TimeProvider time, TextWriter lines, ICpu
     private Notify.FailureTimes _told = null!;
     // The run's record names the statewalk its models were checked with; null in a run without any.
     private Task<string?> _statewalk = Task.FromResult<string?>(null);
+    private TestSelection _selection = null!;
+    // The tiers whose drivers listed no selected test.
+    private readonly List<TierNotRun> _unselected = [];
+    // The tiers listed before the services were up, until each runs.
+    private readonly Dictionary<string, (Drivers.DriverTier Tier, Drivers.DriverListing Listing)> _listed = new(StringComparer.Ordinal);
     private bool _asksStatewalk;
 
     public async Task<CheckResult> RunAsync(TestRunRequest request, CancellationToken ct)
@@ -130,6 +141,7 @@ public sealed partial class TestRunner(TimeProvider time, TextWriter lines, ICpu
         values.Repo = Path.GetFullPath(request.Repo);
         _history = new(() => request.Options.HistoryPath is { } historyPath ? Scheduling.TestHistory.Load(historyPath) : Scheduling.TestHistory.Empty);
         _runId = run;
+        _selection = TestSelection.Read(request.Repo, request.Selection);
         (_statewalk, _asksStatewalk) = (Task.FromResult<string?>(null), asked is not null);
         var scan = new CredentialScan(values);
         _checks = new RunChecks(reporter, ledger, scan, values.Repo, request.Selection, request.Options.Reach);
@@ -145,7 +157,10 @@ public sealed partial class TestRunner(TimeProvider time, TextWriter lines, ICpu
             var processes = new LedgeredProcesses(ledger, request.Repo, scan, runDirectory);
             try
             {
-                if (await RunBuildsAsync(request, run, processes, builds, ct)
+                // Every tier was ruled out: nothing is left that a build would be for.
+                if (!request.Tiers.IsEmpty && await RunBuildsAsync(request, run, processes, builds, ct)
+                    && (request = await KeepSelectedAsync(request, run, runDirectory, processes, values, ct)) is { Tiers.IsEmpty: false }
+                    && await ReadyServicesAsync(request, setup, ct)
                     && await ProvisionFirstAsync(request, run, ledger, processes, values, setup, ct))
                     await RunTiersAsync(request, run, runDirectory, processes, values, setup, tiers, ct);
                 // Its line has just said so, and the teardown is still to come.
@@ -159,9 +174,13 @@ public sealed partial class TestRunner(TimeProvider time, TextWriter lines, ICpu
                 // Before the teardown, which whoever stopped the run may not wait for.
                 await SettleKeptAsync(request);
             }
+            finally
+            {
+                foreach (var (_, listing) in _listed.Values) await listing.DisposeAsync();
+            }
             // On a stop as well: nothing of the run starts a process once its teardown has begun.
             statewalk = await _statewalk;
-            if (interrupted is null && request.Throttling is { } throttling) throttled = await throttling.WarningsAsync();
+            if (interrupted is null && request.Services?.Throttling is { } throttling) throttled = await throttling.WarningsAsync();
             if (interrupted is null && request.CallerReports is { } caller) CopyReports(tiers, runDirectory, caller);
             // Before the teardown deletes the run's directory, which holds the tiers' reports.
             if (interrupted is null) ScanFiles(scan, request.Repo, tiers, runDirectory);
@@ -300,7 +319,7 @@ public sealed partial class TestRunner(TimeProvider time, TextWriter lines, ICpu
                 Math.Round(t.Measure.TestTime.TotalSeconds, 3), Math.Round(t.Measure.Wall.TotalSeconds, 3), t.LeftOut?.Count,
                 FailuresTold(t.Tier.Name, t.Result).First, FailuresTold(t.Tier.Name, t.Result).Last)
                 { ProcessorSeconds = t.Processor is { } used ? Math.Round(used.TotalSeconds, 3) : null })],
-            [.. asked.NotRun, .. request.Tiers.Where(t => tiers.All(ran => ran.Tier.Name != t.Name)).Select(t => TierNotRun.Of(t, "the run ended before it"))],
+            [.. asked.NotRun, .. _unselected, .. request.Tiers.Where(t => tiers.All(ran => ran.Tier.Name != t.Name)).Select(t => TierNotRun.Of(t, "the run ended before it"))],
             models.IsEmpty ? null : new(Standing(Models.ModelStanding.Driven), Standing(Models.ModelStanding.Undriven), Standing(Models.ModelStanding.Concept)),
             peak is { } bytes ? (int)Math.Ceiling(bytes / (1024.0 * 1024)) : null, first, last);
 
@@ -504,17 +523,8 @@ public sealed partial class TestRunner(TimeProvider time, TextWriter lines, ICpu
         var tierDirectory = Path.Combine(runDirectory, tier.Name);
         var reports = Path.Combine(tierDirectory, "reports");
         Directory.CreateDirectory(reports);
-        var (argv, selection) = TierCommand.Expand(tier, WithBatchPlaceholders(values.Placeholders(reports)), request.Selection);
-        var variables = new Dictionary<string, string>(values.Variables(tier.Needs), StringComparer.Ordinal)
-        {
-            [RunLedger.RunVariable] = run,
-            [TierVariable] = tier.Name,
-            [TestRun.ReportsVariable] = reports,
-            [RoutesVariable] = Path.Combine(tierDirectory, RouteRecords.FileName),
-        };
-        if (request.BrowsersPath is { } store) variables[BrowserStore.PathVariable] = store;
-        // A batch's own placeholders stay as written here; each batch fills them for its processes (Batching.BatchPlace).
-        foreach (var (name, value) in tier.Env) variables[name] = TierCommand.Replace(value, WithBatchPlaceholders(values.Placeholders(reports)));
+        var (argv, selection) = TierCommand.Expand(tier, WithBatchPlaceholders(values.Placeholders(reports)), request.Repo, _selection);
+        var variables = TierVariables(tier, request, run, tierDirectory, values, values.Variables(tier.Needs), tier.Env);
         var stalled = pressure.SomeTotal();
         var processor = RunProcesses.Host.EndedProcessorTime();
         var started = time.GetTimestamp();
@@ -536,25 +546,16 @@ public sealed partial class TestRunner(TimeProvider time, TextWriter lines, ICpu
             ImmutableArray<Drivers.WaitingGroup> waiting = [];
             if (tier.Driver is { } driver)
             {
-                var placeholders = WithBatchPlaceholders(values.Placeholders(reports));
-                var resolved = driver with { Args = [.. driver.Args.Select(a => TierCommand.Replace(a, placeholders))] };
-                var driverArgv = DriverArgv(resolved, request.Options);
-                // A batch's silence and the drain's window are real time, never the runner's (a test's fake clock).
-                var driverTier = new Drivers.DriverTier(tier, resolved, request.Options, request.Notifier, lines, run, null,
-                        request.Tman, request.Environment, pressure)
-                    {
-                        // A tier judged by the requests its tests made needs every test's requests, which are not kept.
-                        Kept = tier.RouteP95 is null && tier.PerCall is null && !tier.QueryCost ? kept : null,
-                        Progress = Progress("tests"),
-                        ServiceGone = stop => ServiceSetup.GoneAsync(request.Plan, tier, request.HostServices, stop),
-                    };
-                var listing = await driverTier.ListAsync(processes, driverArgv, variables, request.Repo, reports, request.Selection, _history.Value, ct);
+                var (driverTier, driverArgv) = DriverOf(tier, driver, request, run, values.Placeholders(reports), kept);
+                if (_listed.Remove(tier.Name, out var early))
+                    (driverTier, keptWall) = (early.Tier, early.Listing.Wall);
+                var listing = early.Listing ?? await driverTier.ListAsync(processes, driverArgv, variables, request.Repo, reports, _selection, _history.Value, ct);
                 var driven = await driverTier.RunAsync(listing, processes, driverArgv, variables, request.Repo, reports, ct);
                 if (leftOut is not null) leftOut = leftOut with { Count = driven.LeftOut };
                 selection = request.Selection.IsEmpty && driven.LeftOut == 0 ? TierSelection.None : TierSelection.Selected;
                 output = driven.Output;
                 flakes = driven.Flakes;
-                (keptHere, keptWall, waited, waitedStall, squeezed) = (driven.Kept, driven.KeptWall, driven.Waited, driven.WaitedStall, driven.Squeezed);
+                (keptHere, keptWall, waited, waitedStall, squeezed) = (driven.Kept, keptWall + driven.KeptWall, driven.Waited, driven.WaitedStall, driven.Squeezed);
                 _seen.AddRange(driven.Seen);
                 waiting = driven.Waiting;
                 // The infrastructure ended it and no test failed: no verdict on the change, never a pass.
@@ -573,7 +574,7 @@ public sealed partial class TestRunner(TimeProvider time, TextWriter lines, ICpu
                 var modelled = await new Models.ModelsTier(resolved, request.Notifier, lines, run, request.Options.Slots, request.Tman,
                         request.Environment, pressure)
                     {
-                        Progress = Progress("model checks"),
+                        Progress = Progress(request, tier, "model checks"),
                         Duty = request.Duty ?? new Models.ModelDuty(request.Plan.Tiers, Models.KnownUndriven.None, request.Repo),
                     }
                     .RunAsync(processes, variables, reports, request.Selection, Environment.GetEnvironmentVariable, ct, request.Repo);
@@ -631,10 +632,103 @@ public sealed partial class TestRunner(TimeProvider time, TextWriter lines, ICpu
         {
             return Unmeasured(tier, selection, time.GetElapsedTime(started), new CheckResult.Unreadable($"tier '{tier.Name}': {e.Message}"));
         }
+    }
 
-        Action<int, int>? Progress(string what) => request.Options.Status is { } status
-            ? (finished, total) => status.Working($"{tier.Name}: {finished} of {total} {what}", total == 0 ? null : (int)(100L * finished / total))
-            : null;
+    private static Action<int, int>? Progress(TestRunRequest request, TestTier tier, string what) => request.Options.Status is { } status
+        ? (finished, total) => status.Working($"{tier.Name}: {finished} of {total} {what}", total == 0 ? null : (int)(100L * finished / total))
+        : null;
+
+    /// <summary>What every process of the tier gets: the run's contract, the variables of its <paramref name="services"/>, and its own <paramref name="env"/>.</summary>
+    private static Dictionary<string, string> TierVariables(TestTier tier, TestRunRequest request, string run, string tierDirectory, RunValues values,
+        IReadOnlyDictionary<string, string> services, IEnumerable<KeyValuePair<string, string>> env)
+    {
+        var reports = Path.Combine(tierDirectory, "reports");
+        var variables = new Dictionary<string, string>(services, StringComparer.Ordinal)
+        {
+            [RunLedger.RunVariable] = run,
+            [TierVariable] = tier.Name,
+            [TestRun.ReportsVariable] = reports,
+            [RoutesVariable] = Path.Combine(tierDirectory, RouteRecords.FileName),
+        };
+        if (request.BrowsersPath is { } store) variables[BrowserStore.PathVariable] = store;
+        // A batch's own placeholders stay as written here; each batch fills them for its processes (Batching.BatchPlace).
+        foreach (var (name, value) in env) variables[name] = TierCommand.Replace(value, WithBatchPlaceholders(values.Placeholders(reports)));
+        return variables;
+    }
+
+    /// <summary>The tier's driver ready to list and run, and the argv that starts it.</summary>
+    private (Drivers.DriverTier Tier, ImmutableArray<string> Argv) DriverOf(TestTier tier, Drivers.TierDriver driver, TestRunRequest request, string run,
+        IReadOnlyDictionary<string, string> placeholders, Scheduling.KeptResults? kept)
+    {
+        var filled = WithBatchPlaceholders(placeholders);
+        var resolved = driver with { Args = [.. driver.Args.Select(a => TierCommand.Replace(a, filled))] };
+        // A batch's silence and the drain's window are real time, never the runner's (a test's fake clock).
+        return (new Drivers.DriverTier(tier, resolved, request.Options, request.Notifier, lines, run, null, request.Tman, request.Environment, pressure)
+        {
+            // A tier judged by the requests its tests made needs every test's requests, which are not kept.
+            Kept = tier.RouteP95 is null && tier.PerCall is null && !tier.QueryCost ? kept : null,
+            Progress = Progress(request, tier, "tests"),
+            ServiceGone = stop => ServiceSetup.GoneAsync(request.Plan, tier, request.HostServices, stop),
+        }, DriverArgv(resolved, request.Options));
+    }
+
+    /// <summary>
+    /// The request less the tiers whose driver lists no selected test, when that is not yet known and decides what starts
+    /// (<see cref="TestRunRequest.ReadyServices"/>). A tier is built and lists here without its services' values; one that cannot stays, and says why
+    /// in its turn. A listing is kept for that turn where each batch gets a driver of its own; any other driver lists again, with the services up,
+    /// since it may hold on to what it saw.
+    /// </summary>
+    private async Task<TestRunRequest> KeepSelectedAsync(TestRunRequest request, string run, string runDirectory, LedgeredProcesses processes,
+        RunValues values, CancellationToken ct)
+    {
+        if (request.ReadyServices is null) return request;
+        var left = new List<TestTier>();
+        foreach (var tier in request.Tiers)
+        {
+            request.Options.Status?.Working($"{tier.Name}: listing");
+            if (!tier.ListsBeforeServices || await ListEarlyAsync(tier) != 0) left.Add(tier);
+            else
+            {
+                await lines.WriteLineAsync(Line([tier.Name, "not run", TestSelection.NoTest]));
+                _unselected.Add(TierNotRun.Of(tier, TestSelection.NoTest));
+            }
+        }
+        return request with { Tiers = [.. left] };
+
+        // How many of its tests are selected; null when its driver cannot say without the services.
+        async Task<int?> ListEarlyAsync(TestTier tier)
+        {
+            static bool Free(string arg) => !TestPlanFile.ServicesNamedBy(arg).Any();
+            if (!tier.Driver!.Args.Concat(tier.Builds.SelectMany(b => b.Argv)).All(Free)) return null;
+            var tierDirectory = Path.Combine(runDirectory, tier.Name);
+            var reports = Path.Combine(tierDirectory, "reports");
+            Directory.CreateDirectory(reports);
+            var variables = TierVariables(tier, request, run, tierDirectory, values, ImmutableDictionary<string, string>.Empty, tier.Env.Where(e => Free(e.Value)));
+            try
+            {
+                if (await BuildTierAsync(tier, processes, values.Placeholders(reports), variables, ct) is not null) return null;
+                var (driverTier, argv) = DriverOf(tier, tier.Driver, request, run, values.Placeholders(reports), request.Options.Kept);
+                var listing = await driverTier.ListAsync(processes, argv, variables, request.Repo, reports, _selection, _history.Value, ct);
+                if (listing.Chosen > 0 && listing.Hello.Can("parallel")) _listed[tier.Name] = (driverTier, listing);
+                else await listing.DisposeAsync();
+                return listing.Chosen;
+            }
+            catch (Exception e) when (!ct.IsCancellationRequested && e is CheckToolMissingException or CheckUnreadableException)
+            {
+                return null;
+            }
+        }
+    }
+
+    /// <summary>Readies the host's services for the tiers that are left, where that waited for them; false when it could not.</summary>
+    private async Task<bool> ReadyServicesAsync(TestRunRequest request, List<SetupVerdict> setup, CancellationToken ct)
+    {
+        if (request.ReadyServices is not { } ready || await ready(request.Tiers, ct) is not { } failed) return true;
+        _checks.TierStarted(request.Tiers[0]);
+        setup.Add(new SetupVerdict("services", "not ready", TimeSpan.Zero, failed));
+        _checks.SetupFailed(failed);
+        await lines.WriteLineAsync(Line(["services", "not ready", Word(failed)]));
+        return false;
     }
 
     /// <summary>The tier's own builds, only when it runs: <c>--tier unit</c> never builds what <c>models</c> needs. Null when each exited 0, else what the first that did not means.</summary>
@@ -816,7 +910,7 @@ public sealed partial class TestRunner(TimeProvider time, TextWriter lines, ICpu
                 + (named.IsEmpty ? "" : $"; its output names {named.Length} failed test(s), listed apart") + $", {output.Cited(tier.Name)}",
                 "make the failing tests pass; the output says which"),
             .. named.Select(name => new Finding(tier.Name, $"{name} failed (by its output)",
-                tier.DeclaresSelect ? $"testwalk --tier {tier.Name} --select {name}" : $"run tier '{tier.Name}'")),
+                tier.DeclaresSelect ? $"testwalk --tier {tier.Name} --select {Drivers.Shell.Quote(name)}" : $"run tier '{tier.Name}'")),
         ])) with { Failures = [.. named.Select(name => new TestCaseResult(name, name, TestOutcome.Failed, null, ""))] };
     }
 
@@ -826,7 +920,7 @@ public sealed partial class TestRunner(TimeProvider time, TextWriter lines, ICpu
     /// budget included (judged as a tier's is, against the tiers' load together and the file's
     /// tolerance, its warnings added to <paramref name="warnings"/>); then a tier the host was too
     /// busy to judge; then vacuous (a tier that ran nothing, or a selection no tier ran a test of).
-    /// A pass discloses each tier that ran whole because it declares no select, and what each
+    /// A pass discloses each tier that ran whole for a selection, and what each
     /// tier's query cost could not judge, and what <c>--reached</c> left out.
     /// </summary>
     private static CheckResult Verdict(TestRunRequest request, List<BuildVerdict> builds, List<SetupVerdict> setup, List<TierVerdict> tiers,
@@ -858,12 +952,15 @@ public sealed partial class TestRunner(TimeProvider time, TextWriter lines, ICpu
 
         if (tiers.Select(t => t.Result).OfType<CheckResult.Vacuous>().ToArray() is { Length: > 0 } vacuous)
             return new CheckResult.Vacuous(string.Join("; ", vacuous.Select(v => v.Reason)));
-        if (!request.Selection.IsEmpty && tiers.Any(t => t.Tier.Reports != TestReport.None) && tiers.Sum(t => t.Measure.Ran) == 0)
+        if (!request.Selection.IsEmpty && (tiers.Count == 0 || tiers.Any(t => t.Tier.Reports != TestReport.None)) && tiers.Sum(t => t.Measure.Ran) == 0)
             return new CheckResult.Vacuous($"the selection {string.Join(' ', request.Selection)} ran no test in any tier");
 
         return new CheckResult.Pass([.. tiers.Where(t => t.Selection == TierSelection.Whole).Select(t =>
-            new Finding(t.Tier.Name, "declares no select, so it ran whole for the selection",
-                "add `select` (and `select-join` for a runner that reads one filter) to run only the selected tests")),
+            t.Tier.Runner is { } runner
+                ? new Finding(t.Tier.Name, $"ran whole for the selection: {runner.Name} cannot be kept to what it selects here",
+                    "a selected file names no test testwalk can read, or the filters are longer than a command line; select its tests by name")
+                : new Finding(t.Tier.Name, "declares no select, so it ran whole for the selection",
+                    "add `runner` and `tests`, or `select` (and `select-join` for a runner that reads one filter), to run only the selected tests")),
             .. tiers.SelectMany(t => t.Disclosed),
             .. request.Options.Reach?.Disclose(tiers) ?? []]);
     }
@@ -1028,7 +1125,7 @@ public sealed partial class TestRunner(TimeProvider time, TextWriter lines, ICpu
             tier.Floor is { } floor ? $"floor {floor}" : null,
             $"wall {TierJudge.Seconds(m.Wall)}",
             tier.Budget is { } budget ? $"budget {budget}" : null,
-            v.Selection == TierSelection.Whole ? "whole (declares no select)" : v.Selection == TierSelection.Selected && v.LeftOut is null ? "selected" : null,
+            v.Selection == TierSelection.Whole ? tier.Runner is null ? "whole (declares no select)" : "whole (no filter for the selection)" : v.Selection == TierSelection.Selected && v.LeftOut is null ? "selected" : null,
             TimesJudged(tier) ? HostLoad.Describe(v.Load) : null,
             v.FirstMeasure is { } first ? $"re-measured (first wall {TierJudge.Seconds(first.Measure.Wall)}, {HostLoad.Describe(first.Load)})" : null,
             Word(v.Result),
