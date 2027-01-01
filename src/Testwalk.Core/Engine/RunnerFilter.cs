@@ -203,7 +203,7 @@ public static class RunnerFilter
             m.Groups["kind"].Value is "TEST_P" or "TYPED_TEST_P", m.Groups["kind"].Value.StartsWith("TYPED", StringComparison.Ordinal)));
 
         /// <summary>Whether <paramref name="name"/> (<c>Prefix/Suite.Test/0</c>) is a run of this test.</summary>
-        public bool Runs(string name) => name.IndexOf('.') is var dot and > 0
+        public bool Runs(string name) => name.IndexOf('.') is var dot and > 0 && dot == name.LastIndexOf('.')
             && name[..dot].Split('/').Contains(Suite) && name[(dot + 1)..].Split('/')[0] == Test;
     }
 

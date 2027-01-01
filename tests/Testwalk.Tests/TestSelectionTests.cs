@@ -142,6 +142,9 @@ public sealed class TestSelectionTests : IDisposable
         Assert.Equal(["-R", @"^(Math\.Adds)$"], Of("Math.Adds.Math.Adds"));
         Assert.Equal(["-R", @"^(Small/Ranges\.Holds/0)$"], Of("Small/Ranges.Holds/0.Small/Ranges.Holds/0"));
         Assert.Null(Of("smoke.smoke"));
+        // A suite and a test of one name are not a name printed twice.
+        Write("cpp/twin_test.cpp", "TEST(Twin, Twin) {}\n");
+        Assert.Equal(["-R", @"^(Twin\.Twin)$"], Of("Twin.Twin"));
     }
 
     [Fact]
