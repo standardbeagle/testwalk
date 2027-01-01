@@ -69,7 +69,7 @@ public sealed record SetupVerdict(string Step, string Detail, TimeSpan Wall, Che
 /// from its reports; the first tier that does not pass (a vacuous one aside) ends the tiers. A
 /// Playwright project's browser is installed, when the host's store lacks it, before the first
 /// tier that names the project; the warm server starts before the first tier that needs it and
-/// stops after the last. Then
+/// stops after the last. A tier that does not pass leaves its files in the checkout (<see cref="KeptReports"/>). Then
 /// the reports are copied to the caller, everything the ledger names is torn down (on every way
 /// out, a signal's cancel included), and whatever survived is a leak that fails the run.
 /// </summary>
@@ -102,6 +102,7 @@ public sealed partial class TestRunner(TimeProvider time, TextWriter lines, ICpu
     private readonly List<Scheduling.TestObservation> _seen = [];
     private string _runId = "";
     private RunChecks _checks = null!;
+    private KeptReports _failed = null!;
     private Notify.FailureTimes _told = null!;
     // The run's record names the statewalk its models were checked with; null in a run without any.
     private Task<string?> _statewalk = Task.FromResult<string?>(null);
@@ -132,6 +133,7 @@ public sealed partial class TestRunner(TimeProvider time, TextWriter lines, ICpu
         (_statewalk, _asksStatewalk) = (Task.FromResult<string?>(null), asked is not null);
         var scan = new CredentialScan(values);
         _checks = new RunChecks(reporter, ledger, scan, values.Repo, request.Selection, request.Options.Reach);
+        _failed = new KeptReports(scan, values.Repo, run);
         CheckResult? interrupted = null;
         string? statewalk = null;
         ImmutableArray<string> throttled = [];
@@ -459,7 +461,9 @@ public sealed partial class TestRunner(TimeProvider time, TextWriter lines, ICpu
                 }
                 tiers.Add(verdict);
                 _checks.TierEnded(verdict);
-                await lines.WriteLineAsync(TierLine(verdict));
+                // Now, not at the teardown: the line names where they are, and a run stopped from here on has them.
+                var kept = verdict.Result is CheckResult.Pass or CheckResult.Vacuous ? null : _failed.Keep(tier, Path.Combine(runDirectory, tier.Name), ct);
+                await lines.WriteLineAsync(Line([TierLine(verdict), kept]));
                 if (CoresUsed(verdict) is { } used)
                     await lines.WriteLineAsync(string.Create(CultureInfo.InvariantCulture, $"{verdict.Tier.Name}  used {used:0.0} of {Environment.ProcessorCount} cores"));
                 if (verdict.Result is CheckResult.Fail) _told.Red(tier.Name);
