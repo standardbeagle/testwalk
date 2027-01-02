@@ -1,3 +1,5 @@
+using System.Collections.Immutable;
+using Testwalk.Drivers.Builtin;
 using Testwalk.Reports;
 
 namespace Testwalk.Tests;
@@ -163,6 +165,62 @@ public sealed class RaceReportsTests
 
     [Fact]
     public void A_heading_without_a_stack_is_no_report() => Assert.Empty(RaceReports.Read("WARNING: DATA RACE\nis what go prints\n"));
+
+    private const string GoLine = "    testing.go:1712: race detected during execution of test\n";
+
+    /// <summary>What go 1.26 told of a test that only ran beside a race: its line, and nothing else of the test's.</summary>
+    private const string Beside = "=== RUN   TestBeside\n=== PAUSE TestBeside\n=== CONT  TestBeside\n" + GoLine + "--- FAIL: TestBeside (0.00s)\n";
+
+    private static string? Caught(string output, string printed, params (string, string)[] subtests) =>
+        GoDriver.CaughtBeside("TestBeside", [("TestBeside", output), .. subtests], ["TestBeside", "TestPar1", "TestPar2"], RaceReports.Read(printed));
+
+    [Fact]
+    public void A_test_with_only_gos_line_is_caught_beside_another_tests_race()
+    {
+        const string told = "caught beside data race: read at a.go:5 in example.com/r/a.Bump.func1, write at a.go:6 in example.com/r/a.Bump";
+
+        Assert.Equal(told, Caught(Beside, GoInATest));
+        Assert.Equal(told, Caught(Beside.ReplaceLineEndings("\r\n"), GoInATest));
+        // go gives the report to whichever test prints, so this one's output can hold the whole of it.
+        Assert.Equal(told, Caught(Beside.Replace(GoLine, GoInATest[GoInATest.IndexOf("=====", StringComparison.Ordinal)..] + "\n"), GoInATest));
+    }
+
+    // As go cut its reports on a busy machine, between lines and within one.
+    [Theory]
+    [InlineData(GoLine + "==================\n")]
+    [InlineData("WARNING: DATA RACE" + GoLine)]
+    [InlineData("Previous write at 0x00c000286008 by " + GoLine + "goroutine 23:\n  example.com/r/a.Bump()\n      /home/dev/r/a/a.go:6 +0xfa\n\nGoroutine 15 (running) created at:\n")]
+    public void A_piece_of_the_races_report_is_not_the_tests_own_failure(string printed) => Assert.NotNull(Caught(Beside.Replace(GoLine, printed), GoInATest));
+
+    [Theory]
+    [InlineData("    a_test.go:9: want 3\n" + GoLine)]
+    [InlineData(GoLine + "panic: want 3\n")]
+    [InlineData("Read at 0x00c000286008 by     a_test.go:9: want 3\n" + GoLine)]
+    [InlineData("==================\nWARNING: DATA RACE\n    a_test.go:9: want foo()\n==================\n" + GoLine)]
+    [InlineData("")]
+    public void A_test_with_another_failure_line_or_without_gos_stays_a_failure(string printed) => Assert.Null(Caught(Beside.Replace(GoLine, printed), GoInATest));
+
+    [Fact]
+    public void A_test_stays_a_failure_unless_every_race_is_another_tests()
+    {
+        Assert.Null(Caught(Beside, ""));
+        Assert.Null(Caught(Beside, GoOutside));
+        Assert.Null(Caught(Beside, GoInATest + "\n" + GoOutside));
+        Assert.Null(Caught(Beside, GoInATest.Replace("TestPar1", "TestBeside")));
+        Assert.Null(Caught(Beside, GoInATest.Replace("TestPar1", "TestMain")));
+    }
+
+    // go prints its line under the test or a subtest, and a subtest's own words only under the subtest.
+    [Fact]
+    public void A_subtest_that_failed_by_itself_keeps_its_test_a_failure()
+    {
+        const string failed = "--- FAIL: TestBeside/bad (0.00s)\n";
+
+        Assert.Null(Caught(Beside, GoInATest, ("TestBeside/bad", "    a_test.go:9: want 3\n" + failed)));
+        Assert.Null(Caught(Beside, GoInATest, ("TestBeside/bad", failed)));
+        Assert.NotNull(Caught(Beside.Replace(GoLine, ""), GoInATest, ("TestBeside/bad", GoLine + failed)));
+        Assert.NotNull(Caught(Beside.Replace(GoLine, ""), GoInATest, ("TestBeside/bad", failed), ("TestBeside/bad/deep", GoLine + failed)));
+    }
 
     [Fact]
     public void Output_with_no_report_has_none() => Assert.Empty(RaceReports.Read("==================\nthe data race we fixed\n==================\n"));

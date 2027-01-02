@@ -57,6 +57,13 @@ public static partial class RaceReports
     /// <summary>Whether a report begins somewhere in <paramref name="text"/>.</summary>
     public static bool Starts(string text) => text.Contains(GoHead, StringComparison.Ordinal) || text.Contains(TsanHead, StringComparison.Ordinal);
 
+    /// <summary>
+    /// Whether <paramref name="line"/> is a line of Go's report or a piece of one. On a busy machine go cuts a report, also within
+    /// a line, and prints another test's lines between, so a test can hold any part of it. The line's shape is what
+    /// counts, not that it stands within a report: a test's own failure can stand there too.
+    /// </summary>
+    public static bool IsPieceOfGo(string line) => GoPiece().IsMatch(line);
+
     private const string GoHead = "WARNING: DATA RACE";
     private const string TsanHead = "WARNING: ThreadSanitizer: ";
 
@@ -130,6 +137,11 @@ public static partial class RaceReports
     // "    #0 Suite_Name_Test::TestBody() /src/a_test.cpp:4:62 (a_test+0x157b)", or "<null>" for a file that is not known.
     [GeneratedRegex(@"^\s*#\d+ (?<function>.+?) (?:<null>|(?<file>(?:[A-Za-z]:)?[^\s:]+):(?<line>\d+)(?::\d+)?)(?: \(\S.*)?$")]
     private static partial Regex TsanFrame();
+
+    // An empty line, the rule, the heading, an access and its goroutine (cut apart or whole), a goroutine's origin, a function, its place.
+    [GeneratedRegex(@"^(?:\s*|={10,}|WARNING: DATA RACE|(?:(?:Previous )?(?:atomic )?(?:read|write) at 0x[0-9a-f]+ by ?)?(?:(?:goroutine \d+|main goroutine):)?"
+        + @"|Goroutine \d+ \(\w+\) created at:|  \[failed to restore the stack\]|  [^\s\[]+(?:\[.*\]\S*)?\(\)|      \S.*:\d+ \+0x[0-9a-f]+)$", RegexOptions.IgnoreCase)]
+    private static partial Regex GoPiece();
 
     [GeneratedRegex(@"^\s+(?<function>\S.*)\(\)$")]
     private static partial Regex GoFunction();

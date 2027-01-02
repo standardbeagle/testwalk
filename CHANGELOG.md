@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **A Go test that only ran beside a race is no longer told as a failure or a flake.** With `-race`, Go fails every test that was running when
+  a race was seen. The `go` driver now tells such a test as skipped and names the race; the race still fails the run
+  ([docs/races.md](docs/races.md#races-nobody-modelled)).
 - **`testwalk fast` no longer passes unchecked when git cannot tell what changed.** With a `--base` that is no commit, outside git, before the
   first commit, or without a merge base with the remote, it now runs every fast check and says why
   ([docs/config.md](docs/config.md#testwalk-fast-the-checks-a-change-reaches)).

@@ -41,6 +41,7 @@ public sealed class DriverTierTests
                     if out == "silent": continue
                     ev = {"id": rid, "op": "event", "test": i, "outcome": out, "seconds": t.get("seconds", 0.01)}
                     if out == "fail": ev["message"] = i + " broke"
+                    if out == "skip" and t.get("why"): ev["message"] = t["why"]
                     if t.get("final") and out == "fail": ev["final"] = True
                     send(ev)
                     if t.get("beside") and out == "pass": send({"id": rid, "op": "event", "test": t["beside"], "outcome": "fail", "message": "a race", "final": True})
@@ -60,13 +61,14 @@ public sealed class DriverTierTests
     [Fact]
     public async Task A_driver_tier_passes_counts_its_tests_and_hands_junit_to_the_caller()
     {
-        using var ground = Ground("""{"tests":[{"id":"a","outcome":"pass"},{"id":"b","outcome":"pass"},{"id":"c","outcome":"skip"}]}""");
+        using var ground = Ground("""{"tests":[{"id":"a","outcome":"pass"},{"id":"b","outcome":"pass"},{"id":"c","outcome":"skip","why":"caught beside a race"}]}""");
 
         var output = await ground.Run();
 
         Assert.True(output.Exit == 0, output.ToString());
         Assert.Equal("pass", output.Result);
         Assert.Contains("driver fake 1: 3 tests listed, 3 to run", output.Stderr);
+        Assert.Contains(Directory.EnumerateFiles(ground.Caller, "*.xml", SearchOption.AllDirectories), f => File.ReadAllText(f).Contains("<skipped message=\"caught beside a race\"", StringComparison.Ordinal));
         Assert.Equal(2, TestRun.TestsRun(TestReport.Junit, ground.Caller));
         Assert.Empty(output.Events);
     }

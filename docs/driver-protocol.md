@@ -95,7 +95,7 @@ announced `graph`, and only when the change touched something.
 
 Run the ids, in the given order as far as the tool allows, and send each test's `event` the moment the tool
 reports it: testwalk tells a failure as soon as its event arrives. `outcome` is `pass`, `fail` or `skip`;
-`seconds`, `message`, `output` and `repro` (the argv that runs the test alone) are optional. `"final":true` on a
+`seconds`, `message`, `output` and `repro` (the argv that runs the test alone) are optional; a skip's `message` says why, in the results. `"final":true` on a
 `fail` says that no later pass takes it back, so testwalk does not retry it (a detected race). A test that was
 asked for and never reported must be reported `fail` (a package that did not build, a binary that crashed), unless
 the tool was killed from outside before it got there: then `done` carries `"void":"<why>"` (the built-in .NET

@@ -254,6 +254,9 @@ testwalk reads the detector's reports and makes each race a failed result with a
 
 - The `go` driver (with `"--" "-race"`) and the `gtest` driver give a race to the test its stacks name, even when the
   tool printed it under another test or called the test passed. A race of no test is a result of its own.
+- Go also fails every test that was running when a race was seen. When such a test printed no other failure, and every race of
+  its package belongs to another test, the `go` driver tells it as skipped, not failed: `caught beside data race: ...` in the results.
+  The run still fails by the race itself, and the next run runs the skipped test again. This is decided when the package has ended.
 - The `ctest` driver adds the race to its failed test. ctest shows no output of a test that passed, so keep
   ThreadSanitizer's exit code (66) as it is.
 - In a tier with a plain command, every race in the command's output fails the tier, also when the command exits 0. A

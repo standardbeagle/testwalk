@@ -12,7 +12,8 @@ namespace Testwalk.Drivers.Builtin;
 /// and <c>go list -deps</c> for the graph: a changed file reaches every test package that is its package or
 /// depends on it. Arguments: the package patterns (default <c>./...</c>), then, after <c>--</c>, flags for
 /// <c>go test</c>. A test id is <c>&lt;import path&gt;.&lt;TestName&gt;</c>. With <c>-race</c> among the flags, a race fails the
-/// test its stacks name, and one of no test is a failed result of its own (<see cref="RaceReports"/>).
+/// test its stacks name, and one of no test is a failed result of its own (<see cref="RaceReports"/>). Go also fails the
+/// tests that only ran beside a race: those are told as skipped (<see cref="CaughtBeside"/>).
 /// </summary>
 public sealed partial class GoDriver : IBuiltinDriver
 {
@@ -73,6 +74,9 @@ public sealed partial class GoDriver : IBuiltinDriver
             var printed = new StringBuilder();
             var told = new HashSet<(string Race, string? Test)>();
             var raced = false;
+            // Failed with go's word of a race and none of their own. Whose race it was is known when the package has printed every one.
+            var wordless = new Dictionary<string, double?>(StringComparer.Ordinal);
+            var subtestsFailed = new HashSet<string>(StringComparer.Ordinal);
             var pattern = $"^({string.Join('|', names.Select(Regex.Escape))})$";
             var result = await ToolProcess.RunAsync(["go", "test", "-json", "-count=1", "-run", pattern, .. _flags, package], _root, async line =>
             {
@@ -85,30 +89,46 @@ public sealed partial class GoDriver : IBuiltinDriver
                     printed.Append(said);
                     raced |= RaceReports.Starts(said);
                 }
-                if (Str(e, "Test") is not { } test || test.Contains('/')) return;
+                if (Str(e, "Test") is not { } test) return;
                 if (action == "output")
                 {
                     (output.TryGetValue(test, out var b) ? b : output[test] = new StringBuilder()).Append(Str(e, "Output"));
                     return;
                 }
+                if (test.Contains('/'))
+                {
+                    if (action == "fail") subtestsFailed.Add(test);
+                    return;
+                }
                 DriverOutcome? outcome = action switch { "pass" => DriverOutcome.Pass, "fail" => DriverOutcome.Fail, "skip" => DriverOutcome.Skip, _ => null };
                 if (outcome is not { } o) return;
                 reported.Add(test);
-                var text = output.TryGetValue(test, out var kept) ? kept.ToString() : null;
-                string? message = null;
-                var raceFailed = false;
-                if (o != DriverOutcome.Fail) text = null;
-                else
-                {
-                    failed.Add($"{package}.{test}");
-                    RaceReport[] races = raced ? RaceReports.Read(printed.ToString()).Where(r => r.Functions.Select(TestIn).Contains(test) && told.Add((r.Name, test))).ToArray() : [];
-                    raceFailed = races.Length > 0;
-                    message = races.Length > 0 ? RaceEvents.Message(races) : FirstFailureLine(text);
-                    foreach (var race in races.Where(r => text?.Contains(r.Report, StringComparison.Ordinal) != true)) text += race.Report + "\n";
-                }
-                await emit(new DriverEvent($"{package}.{test}", o, e.TryGetProperty("Elapsed", out var el) ? el.GetDouble() : null, message, text, Again(test), raceFailed));
+                double? seconds = e.TryGetProperty("Elapsed", out var el) ? el.GetDouble() : null;
+                if (o != DriverOutcome.Fail) await emit(new DriverEvent($"{package}.{test}", o, seconds, null, null, Again(test)));
+                else if (OnlyGoLine(FailedOutputs(test)) && !Races().Any(r => r.Functions.Select(TestIn).Contains(test))) wordless[test] = seconds;
+                else await FailAsync(test, seconds);
             }, ct);
             worst = Math.Max(worst, result.ExitCode);
+            foreach (var (test, seconds) in wordless)
+            {
+                if (CaughtBeside(test, FailedOutputs(test), names, Races()) is { } beside)
+                    await emit(new DriverEvent($"{package}.{test}", DriverOutcome.Skip, seconds, beside, null, Again(test)));
+                else await FailAsync(test, seconds);
+            }
+            ImmutableArray<RaceReport> Races() => raced ? RaceReports.Read(printed.ToString()) : [];
+            string? OutputOf(string test) => output.TryGetValue(test, out var said) ? said.ToString() : null;
+            // The test's own, and those of its subtests that failed: go prints their words under their names.
+            ImmutableArray<(string Test, string Output)> FailedOutputs(string test) =>
+                [.. subtestsFailed.Where(s => s.StartsWith(test + "/", StringComparison.Ordinal)).Prepend(test).Select(t => (t, OutputOf(t) ?? ""))];
+            async Task FailAsync(string test, double? seconds)
+            {
+                failed.Add($"{package}.{test}");
+                var text = OutputOf(test);
+                var races = Races().Where(r => r.Functions.Select(TestIn).Contains(test) && told.Add((r.Name, test))).ToArray();
+                var message = races.Length > 0 ? RaceEvents.Message(races) : FirstFailureLine(text);
+                foreach (var race in races.Where(r => text?.Contains(r.Report, StringComparison.Ordinal) != true)) text += race.Report + "\n";
+                await emit(new DriverEvent($"{package}.{test}", DriverOutcome.Fail, seconds, message, text, Again(test), races.Length > 0));
+            }
             ImmutableArray<string> Again(string? test) => ["go", "test", "-count=1", "-run", test is null ? pattern : $"^{test}$", .. _flags, package];
             await RaceEvents.TellAsync(RaceReports.Read(printed.ToString()).Where(r => !r.Functions.Any(f => told.Contains((r.Name, TestIn(f))))),
                 r => r.Functions.Select(TestIn).Where(names.Contains).Select(t => $"{package}.{t}").FirstOrDefault(t => !failed.Contains(t)),
@@ -183,13 +203,46 @@ public sealed partial class GoDriver : IBuiltinDriver
     /// <summary>The first name after the package in a function's (<c>example.com/shop/pay.TestPays.func1</c>): the test, when it is one's.</summary>
     private static string? TestIn(string function) => function[(function.LastIndexOf('/') + 1)..].Split('.').ElementAtOrDefault(1);
 
-    // Another test's race can stand in this one's output: it is no reason for this failure.
+    /// <summary>
+    /// Go fails every test that runs while a race is seen, also one that has no part in it. This says so of a failed test
+    /// (<c>caught beside data race: ...</c>), or is null when the failure may be its own: a failed output holds another line than
+    /// Go's, a race names this test or none of those asked for, or there is no race.
+    /// </summary>
+    /// <param name="failed">What the test printed, and each of its subtests that failed.</param>
+    /// <param name="asked">The tests that ran: a race is another test's when its stacks name one of these.</param>
+    /// <param name="races">Every race the package printed.</param>
+    internal static string? CaughtBeside(string test, ImmutableArray<(string Test, string Output)> failed, IReadOnlyCollection<string> asked, ImmutableArray<RaceReport> races)
+    {
+        if (races.IsEmpty || !OnlyGoLine(failed)) return null;
+        // Go says it once, of the test or of a subtest. A subtest that failed without it, and with no failed one below, did so by itself.
+        if (failed.Any(f => f.Test != test && !HasGoLine(f.Output) && !failed.Any(below => below.Test.StartsWith(f.Test + "/", StringComparison.Ordinal)))) return null;
+        foreach (var race in races)
+        {
+            var tests = race.Functions.Select(TestIn).ToArray();
+            if (tests.Contains(test) || !tests.Any(t => t is not null && asked.Contains(t))) return null;
+        }
+        return $"caught beside {RaceEvents.Message(races)}";
+    }
+
+    private static bool OnlyGoLine(ImmutableArray<(string Test, string Output)> failed) => failed.Any(f => HasGoLine(f.Output)) && !failed.Any(f => OwnLines(f.Output).Any());
+
+    private static bool HasGoLine(string output) => RaceDetected().IsMatch(output);
+
+    // What a test printed itself: not go's framing, not go's word of a race, and not a race's report, which can be another test's.
+    private static IEnumerable<string> OwnLines(string output) =>
+        output.Split('\n').Select(l => RaceDetected().Replace(l.TrimEnd('\r'), "")).Where(l => !Framing().IsMatch(l) && !RaceReports.IsPieceOfGo(l)).Select(l => l.Trim());
+
     private static string? FirstFailureLine(string? output) =>
-        output is null ? null : RaceReports.Read(output).Aggregate(output, (text, race) => text.Replace(race.Report, "", StringComparison.Ordinal))
-            .Split('\n').Select(l => l.Trim()).FirstOrDefault(l => l.Length > 0 && !l.StartsWith("=====", StringComparison.Ordinal)
-                && !l.StartsWith("=== ", StringComparison.Ordinal) && !l.StartsWith("--- ", StringComparison.Ordinal));
+        output is null ? null : OwnLines(output).FirstOrDefault() ?? (RaceDetected().Match(output) is { Success: true } go ? go.Value.Trim() : null);
 
     private static string? Str(JsonElement e, string name) => e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+
+    // A report that is cut can hold it at the end of a line: "Read at 0x00c000286008 by     testing.go:1712: race detected ...".
+    [GeneratedRegex(@"[ \t]*\btesting\.go:\d+: race detected during execution of test\r?$", RegexOptions.Multiline)]
+    private static partial Regex RaceDetected();
+
+    [GeneratedRegex(@"^\s*(?:=== [A-Z]+ |--- [A-Z]+: )")]
+    private static partial Regex Framing();
 
     [GeneratedRegex(@"^(Test|Example)[A-Za-z0-9_]*$")]
     private static partial Regex TestName();
