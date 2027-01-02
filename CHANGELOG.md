@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **A Go test that only ran beside a race is no longer told as a failure or a flake.** With `-race`, Go fails every test that was running when
+  a race was seen. The `go` driver now tells such a test as skipped and names the race; the race still fails the run
+  ([docs/races.md](docs/races.md#races-nobody-modelled)).
 - **`testwalk services up` no longer lowers a shared container's memory limit.** A limit above 2 GB that you or a project set with
   `docker update` stays, and `up` names it ([docs/config.md](docs/config.md#host-test-services)).
 - **`testwalk fast` no longer passes unchecked when git cannot tell what changed.** With a `--base` that is no commit, outside git, before the

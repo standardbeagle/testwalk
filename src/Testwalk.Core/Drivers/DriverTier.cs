@@ -879,7 +879,7 @@ public sealed class DriverTier(TestTier tier, TierDriver driver, RunOptions opti
             if (r.Event.Outcome == DriverOutcome.Fail)
                 element.Add(new XElement("failure", new XAttribute("message", X(r.Event.Message ?? "failed")), X(r.Event.Output ?? r.Event.Message)));
             else if (r.Event.Outcome == DriverOutcome.Skip)
-                element.Add(new XElement("skipped"));
+                element.Add(new XElement("skipped", r.Event.Message is { } why ? new XAttribute("message", X(why)) : null));
             if (flakes.Contains(r.Event.Test)) element.Add(new XElement("system-out", X($"flaky: failed, then passed alone ({r.Event.Message})")));
             if (kept.TryGetValue(r.Event.Test, out var k))
                 element.Add(new XElement("system-out", X($"kept: passed in run {k.Run}, which was cut short; not run again")));
