@@ -107,3 +107,19 @@ jobs:
           EOF
           dotnet tool install Testwalk --tool-path tool --configfile nuget.config
           ./tool/testwalk --version
+      # `--version` says only that the program starts. A native one can still die where it first writes what a run keeps, as one did
+      # on JSON built by reflection. The second run reads what the first one wrote.
+      - name: two runs, and the history they keep
+        run: |
+          tool="$PWD/tool/testwalk"
+          mkdir -p sample home
+          export HOME="$PWD/home"
+          cd sample
+          printf '%s' '<testsuites><testsuite name="s" tests="1"><testcase classname="c" name="t" time="0.001"/></testsuite></testsuites>' > report.xml
+          printf '%s\n' 'tier "t" {' '  run "cp" "report.xml" "{reports}"' '  reports "junit"' '}' > testwalk.kdl
+          git init -q
+          git add -A
+          git -c user.name=ci -c user.email=ci@example.invalid commit -qm sample
+          "$tool"
+          "$tool"
+          grep -l '"tests"' "$HOME"/.local/state/testwalk/history/*.json
