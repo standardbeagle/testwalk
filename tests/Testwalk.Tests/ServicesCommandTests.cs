@@ -89,6 +89,33 @@ public sealed class ServicesCommandTests(PostgresServiceFixture services) : ICla
         Assert.Equal(started, await Docker.RunAsync(["container", "inspect", "-f", "{{.State.StartedAt}}", services.Postgres.Container], null, CancellationToken.None));
     }
 
+    // A project raises the shared container's memory for its runs; another project's `up` must not take it back under them.
+    [Fact]
+    public async Task Up_again_keeps_a_higher_memory_limit_and_says_so()
+    {
+        var container = services.Postgres.Container;
+        await Docker.RunAsync(["update", "--memory", "3g", "--memory-swap", "3g", container], null, CancellationToken.None);
+        try
+        {
+            var before = await MemoryAndStart();
+
+            var again = await services.RunServices("up");
+
+            Assert.True(again.Exit == 0, again.ToString());
+            Assert.StartsWith("3221225472 3221225472 ", before);
+            Assert.Equal(before, await MemoryAndStart());
+            Assert.Contains($"{container}: kept, with its memory limit of 3072 MB", again.Stdout);
+        }
+        finally
+        {
+            // The other tests of this class expect the limit it was made with.
+            await Docker.RunAsync(["update", "--memory", "2g", "--memory-swap", "2g", container], null, CancellationToken.None);
+        }
+
+        Task<string> MemoryAndStart() => Docker.RunAsync(
+            ["container", "inspect", "-f", "{{.HostConfig.Memory}} {{.HostConfig.MemorySwap}} {{.State.StartedAt}}", container], null, CancellationToken.None);
+    }
+
     // `up` and the start of a run both give a kept container the machine's limit, and neither lowers one an operator raised.
     [Theory]
     [InlineData("up")]
